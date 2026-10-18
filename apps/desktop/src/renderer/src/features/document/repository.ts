@@ -1,8 +1,14 @@
-import { COLLAB_PATH, type DocRef } from '@co-write/shared'
+import {
+  COLLAB_PATH,
+  type DocRef,
+  type Role,
+  type WsTicketRequest,
+  type WsTicketResponse,
+} from '@co-write/shared'
 import { Awareness } from 'y-protocols/awareness'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
-import { desktopApi, SERVER_URL } from '@/server/repository'
+import { ApiError, apiRequest, desktopApi, requireApi, serverUrl } from '@/server/repository'
 
 /** What CodeMirror binds to. The Y.Doc itself never leaves this file. */
 export interface Binding {
@@ -52,11 +58,14 @@ export interface RemoteSession extends BaseSession {
   /** The server ended the session for good (4401/4403/4404); no reconnect follows. */
   onClosed(listener: (code: number, reason: string) => void): () => void
   onPeers(listener: (peers: readonly Peer[]) => void): () => void
+  /** The server told us our role on (re)connecting; it can change while the document is open. */
+  onRole(listener: (role: Role) => void): () => void
 }
 
 export interface DocumentRepository {
   openLocal(path: string, user: UserInfo): Promise<LocalSession>
-  openRemote(docId: string, token: string, user: UserInfo): Promise<RemoteSession>
+  /** `token` is null on servers without accounts. */
+  openRemote(docId: string, token: string | null, user: UserInfo): Promise<RemoteSession>
 }
 
 /** Transaction origins. Only edits made through CodeMirror are undoable. */
@@ -139,18 +148,66 @@ function baseSession(doc: Y.Doc, binding: Binding, persistence: { close(): Promi
   }
 }
 
-function requireApi() {
-  const api = desktopApi()
-  if (!api) throw new Error('Local files need the desktop app')
-  return api
+/** A ticket refused with these statuses means the same as the socket closing with these codes. */
+const REFUSED: Record<number, number> = { 401: 4401, 403: 4403, 404: 4404 }
+
+/**
+ * A WebSocket that first trades the session for a single-use ticket, then connects with it.
+ * y-websocket constructs one per (re)connect, so each attempt gets a fresh ticket, and the token
+ * itself never appears in a URL. A refused ticket closes the socket like the server would.
+ */
+export function ticketSocket(ticket: () => Promise<string>) {
+  return class TicketSocket {
+    readonly OPEN = WebSocket.OPEN
+    binaryType: BinaryType = 'arraybuffer'
+    onopen: ((event: Event) => void) | null = null
+    onmessage: ((event: MessageEvent) => void) | null = null
+    onclose: ((event: CloseEvent | { code: number; reason: string }) => void) | null = null
+    onerror: ((event: Event) => void) | null = null
+    private socket: WebSocket | null = null
+    private closed = false
+
+    constructor(url: string) {
+      ticket().then(
+        (value) => {
+          if (this.closed) return
+          const socket = new WebSocket(
+            `${url}${url.includes('?') ? '&' : '?'}ticket=${encodeURIComponent(value)}`,
+          )
+          socket.binaryType = this.binaryType
+          socket.onopen = (event) => this.onopen?.(event)
+          socket.onmessage = (event) => this.onmessage?.(event)
+          socket.onclose = (event) => this.onclose?.(event)
+          socket.onerror = (event) => this.onerror?.(event)
+          this.socket = socket
+        },
+        (error: unknown) => {
+          if (this.closed) return
+          const code = (error instanceof ApiError && REFUSED[error.status]) || 1006
+          this.onclose?.({ code, reason: error instanceof Error ? error.message : '' })
+        },
+      )
+    }
+
+    get readyState(): number {
+      return this.socket?.readyState ?? WebSocket.CONNECTING
+    }
+
+    send(data: Uint8Array): void {
+      this.socket?.send(data)
+    }
+
+    close(): void {
+      this.closed = true
+      this.socket?.close()
+    }
+  }
 }
 
-export function createDocumentRepository(serverUrl: string): DocumentRepository {
-  const wsBase = new URL(COLLAB_PATH, serverUrl.replace(/^http/, 'ws')).href
-
+export function createDocumentRepository(server: () => string | null): DocumentRepository {
   return {
     async openLocal(path, user) {
-      const api = requireApi()
+      const api = requireApi('Local files need the desktop app')
       const disk = await api.readFile(path)
       const doc = new Y.Doc()
       const persistence = persistDoc(doc, { kind: 'local', path })
@@ -188,12 +245,30 @@ export function createDocumentRepository(serverUrl: string): DocumentRepository 
     },
 
     async openRemote(docId, token, user) {
+      const url = server()
+      if (!url) throw new Error('Choose a server first.')
+      const wsBase = new URL(COLLAB_PATH, url.replace(/^http/, 'ws')).href
       const doc = new Y.Doc()
       const persistence = persistDoc(doc, { kind: 'remote', docId })
       await persistence.load()
       const binding = newBinding(doc, user)
+      const roles = new Set<(role: Role) => void>()
+      // Servers without accounts need no ticket.
+      const socket =
+        token === null
+          ? WebSocket
+          : ticketSocket(async () => {
+              const body: WsTicketRequest = { documentId: docId }
+              const answer = await apiRequest<WsTicketResponse>('/api/ws-ticket', {
+                method: 'POST',
+                token,
+                body,
+              })
+              roles.forEach((listener) => listener(answer.role))
+              return answer.ticket
+            })
       const provider = new WebsocketProvider(wsBase, encodeURIComponent(docId), doc, {
-        params: { token },
+        WebSocketPolyfill: socket as typeof WebSocket,
         awareness: binding.awareness,
         disableBc: true,
         maxBackoffTime: 10_000,
@@ -235,6 +310,10 @@ export function createDocumentRepository(serverUrl: string): DocumentRepository 
           binding.awareness.on('change', handler)
           return () => binding.awareness.off('change', handler)
         },
+        onRole(listener) {
+          roles.add(listener)
+          return () => roles.delete(listener)
+        },
         async close() {
           provider.destroy()
           await base.close()
@@ -244,4 +323,4 @@ export function createDocumentRepository(serverUrl: string): DocumentRepository 
   }
 }
 
-export const documentRepository = createDocumentRepository(SERVER_URL)
+export const documentRepository = createDocumentRepository(serverUrl)

@@ -1,8 +1,10 @@
 import { useEffect } from 'react'
 import { accountIntents } from '@/features/account/intent'
 import { commandIntents } from '@/features/commands/intent'
+import { documentIntents } from '@/features/document/intent'
 import { SourceView } from '@/features/document/view'
 import { PreviewView } from '@/features/preview/view'
+import { serverStatusIntents } from '@/features/server-status/intent'
 import { FilesView } from '@/features/project/view'
 import { SharedDocsView } from '@/features/shared-docs/view'
 import { Workbench } from '@/features/workbench/view'
@@ -13,8 +15,16 @@ import { Toolbar } from './Toolbar'
 /** Composition root of the renderer: toolbar, the three columns, status bar. */
 export function App() {
   useEffect(() => {
-    void accountIntents.restore()
-    return commandIntents.listen()
+    // The account needs to know how the server signs people in, so it waits for the first check.
+    void serverStatusIntents.start().then(() => accountIntents.restore())
+    // The window is going away: write the open document's draft now, not after the persist delay.
+    const flush = () => void documentIntents.close()
+    window.addEventListener('beforeunload', flush)
+    const stopCommands = commandIntents.listen()
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      stopCommands()
+    }
   }, [])
 
   return (

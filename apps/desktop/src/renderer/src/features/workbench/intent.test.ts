@@ -51,6 +51,8 @@ describe('workbench intents', () => {
     intents.setVisible('files', false, { remember: false })
     expect(state()).toMatchObject({ columns: { files: false } })
     expect(stored).toEqual([])
+    intents.toggle('preview')
+    expect(stored).toEqual([{ files: true, source: true, preview: false }])
   })
 
   it('never hides both source and preview', () => {

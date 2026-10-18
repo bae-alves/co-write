@@ -12,7 +12,11 @@ export const RelativePathSchema = z
   .max(1024)
   .refine((p) => !p.includes('\0'), 'NUL in path')
 
-export const FileContentSchema = z.string().max(MAX_FILE_BYTES)
+/** Limited in UTF-8 bytes, like reading: anything saved can be opened again. */
+export const FileContentSchema = z
+  .string()
+  .max(MAX_FILE_BYTES)
+  .refine((s) => new TextEncoder().encode(s).byteLength <= MAX_FILE_BYTES, 'File too large')
 
 export const ServerDocIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 
@@ -26,6 +30,56 @@ export type DocRef = z.infer<typeof DocRefSchema>
 export const DocStateSchema = z
   .instanceof(Uint8Array)
   .refine((bytes) => bytes.byteLength <= MAX_DOC_STATE_BYTES, 'Document state too large')
+
+/**
+ * The co-write server the user chose, as an origin (`https://write.example.org`). Paths are
+ * dropped: the API lives at the root of the origin.
+ */
+export const ServerUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .transform((value, ctx) => {
+    try {
+      const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`)
+      if ((url.protocol === 'http:' || url.protocol === 'https:') && url.hostname) return url.origin
+    } catch {
+      // reported below
+    }
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Enter the server address, e.g. https://write.example.org',
+    })
+    return z.NEVER
+  })
+
+/** A sign-in nonce from `POST /api/auth/challenge`; main signs nothing else. */
+export const NonceSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
+
+/** An OAuth provider id as `/api/instance` lists them (`github`, `oidc`). */
+export const ProviderIdSchema = z.string().regex(/^[a-z0-9-]{1,32}$/)
+
+/** What the browser brought back from an OAuth sign-in, to redeem at `POST /api/oauth/token`. */
+export interface OAuthCode {
+  readonly code: string
+  readonly verifier: string
+}
+
+/** This machine's key, as far as the renderer may know it: the public half. */
+export interface KeyInfo {
+  /** Ed25519, SPKI PEM. */
+  readonly publicKey: string
+  /** `SHA256:<base64>`, as the server shows it. */
+  readonly fingerprint: string
+}
+
+/** What main returns for a nonce: everything the server needs to check the signature. */
+export interface SignedLogin {
+  readonly publicKey: string
+  /** The server the nonce was signed for: the chosen server. */
+  readonly origin: string
+  readonly signature: string
+}
 
 export const CredentialsSchema = z
   .object({
@@ -80,8 +134,30 @@ export interface CoWriteApi {
   saveFile(path: string, content: string): Promise<void>
   /** Creates an empty file; fails if it already exists. */
   createFile(path: string): Promise<void>
+  /** Moves a Markdown file to the system trash, where the user can restore it from. */
+  trashFile(path: string): Promise<void>
   loadDocState(ref: DocRef): Promise<Uint8Array | null>
   storeDocState(ref: DocRef, state: Uint8Array): Promise<void>
+  /**
+   * Signs in with an OAuth provider in the user's browser, through the chosen server. Resolves
+   * with the one-time code the browser brought back and the PKCE verifier to redeem it with.
+   */
+  oauthSignIn(provider: string): Promise<OAuthCode>
+  /** The server chosen in this app (an origin), or null before one is chosen. */
+  getServer(): Promise<string | null>
+  /** Chooses another server (null: none). Every window reloads, since the CSP follows the server. */
+  setServer(url: string | null): Promise<void>
+  /** This machine's key (public half), or null before one is generated or imported. */
+  keyInfo(): Promise<KeyInfo | null>
+  /** Makes this machine's key; fails if it already has one. */
+  generateKey(): Promise<KeyInfo>
+  /** Replaces this machine's key with one from a PEM file the user picks; null if cancelled. */
+  importKey(): Promise<KeyInfo | null>
+  /** Writes the private key to a file the user picks; false if cancelled. */
+  exportKey(): Promise<boolean>
+  /** Signs a login challenge for the chosen server. The private key never reaches the renderer. */
+  signLogin(nonce: string): Promise<SignedLogin>
+  /** Credentials are kept per server: these are the current server's. */
   loadCredentials(): Promise<Credentials | null>
   storeCredentials(credentials: Credentials): Promise<void>
   clearCredentials(): Promise<void>

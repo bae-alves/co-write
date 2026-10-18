@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { createHash, generateKeyPairSync, verify } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { IpcChannel } from '@co-write/shared'
+import { IpcChannel, type KeyInfo, type OAuthCode, type SignedLogin } from '@co-write/shared'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { isTrustedSender, registerIpc, UntrustedSenderError } from './ipc'
+import { credentialsFile } from './storage'
 
 const APP = 'app://co-write'
 const FILE_URL = `${APP}/index.html`
@@ -38,6 +40,10 @@ let base: string
 let root: string
 let handlers: Map<string, Handler>
 let ipc: ReturnType<typeof registerIpc>
+let server: string | null
+let keyFilePick: string | null
+let opened: string[]
+let trashed: string[]
 
 function fakeEvent(url = FILE_URL, mainFrame = true): IpcMainInvokeEvent {
   const frame = { url }
@@ -60,16 +66,35 @@ beforeEach(async () => {
   await writeFile(join(root, 'readme.md'), '# hi')
   await writeFile(join(base, 'outside.md'), 'secret')
   handlers = new Map()
+  server = 'https://one.example'
+  keyFilePick = null
+  opened = []
+  trashed = []
   ipc = registerIpc({
     ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
     windowFor: () => null,
     pickFolder: async () => root,
+    pickKeyFile: async () => keyFilePick,
+    // Plays the browser: the server would send it back to the desktop's port with a code.
+    openExternal: async (url: string) => {
+      opened.push(url)
+      const port = new URL(url).searchParams.get('port')
+      void fetch(`http://127.0.0.1:${port}/?code=one-time`)
+    },
+    trashItem: async (path: string) => {
+      trashed.push(path)
+      await rm(path)
+    },
     appOrigin: APP,
     userDataDir: join(base, 'user-data'),
     cipher: {
       available: true,
       encrypt: (plain: string) => new TextEncoder().encode([...plain].reverse().join('')),
       decrypt: (bytes: Uint8Array) => [...new TextDecoder().decode(bytes)].reverse().join(''),
+    },
+    server: {
+      current: () => server,
+      change: async (url: string | null) => void (server = url),
     },
   } as never)
 })
@@ -134,6 +159,23 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.createFile, 'notes/new.md')).rejects.toThrow()
   })
 
+  it('moves Markdown files inside the project to the trash, nothing else', async () => {
+    await call(IpcChannel.openProject)
+    await mkdir(join(root, 'folder.md'))
+    await writeFile(join(root, 'run.sh'), '')
+    await writeFile(join(root, 'notes.txt'), 'not markdown')
+    await symlink(join(root, 'notes.txt'), join(root, 'link.md'))
+    await expect(call(IpcChannel.trashFile, '../outside.md')).rejects.toThrow('outside the project')
+    await expect(call(IpcChannel.trashFile, 'run.sh')).rejects.toThrow('Markdown')
+    await expect(call(IpcChannel.trashFile, 'folder.md')).rejects.toThrow('Not a file')
+    await expect(call(IpcChannel.trashFile, 'link.md')).rejects.toThrow('Not a file in the project')
+    expect(trashed).toEqual([])
+
+    await call(IpcChannel.trashFile, 'readme.md')
+    expect(trashed).toEqual([join(root, 'readme.md')])
+    await expect(stat(join(root, 'readme.md'))).rejects.toThrow()
+  })
+
   it('file mode: only the launched file is reachable until its folder is opened', async () => {
     await writeFile(join(root, 'other.md'), 'other')
     ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
@@ -146,6 +188,7 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.readFile, 'other.md')).rejects.toThrow('Only readme.md is open')
     await expect(call(IpcChannel.saveFile, 'other.md', 'x')).rejects.toThrow('Only readme.md')
     await expect(call(IpcChannel.createFile, 'new.md')).rejects.toThrow('Only readme.md')
+    await expect(call(IpcChannel.trashFile, 'other.md')).rejects.toThrow('Only readme.md')
     const otherState = { kind: 'local', path: 'other.md' }
     await expect(call(IpcChannel.loadDocState, otherState)).rejects.toThrow('Only readme.md')
     expect(await readFile(join(root, 'other.md'), 'utf8')).toBe('other')
@@ -173,13 +216,152 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.loadDocState, { kind: 'remote', docId: '../x' })).rejects.toThrow()
   })
 
+  it('reports document state writes in flight, so quitting can wait for them', async () => {
+    const remote = { kind: 'remote', docId: 'doc1' }
+    expect(ipc.pendingWrites()).toBeNull()
+    const write = call(IpcChannel.storeDocState, remote, new Uint8Array([7]))
+    const pending = ipc.pendingWrites()
+    expect(pending).not.toBeNull()
+    await pending
+    expect(await call(IpcChannel.loadDocState, remote)).toEqual(new Uint8Array([7]))
+    await write
+    expect(ipc.pendingWrites()).toBeNull()
+  })
+
   it('stores credentials encrypted and clears them', async () => {
     const credentials = { username: 'ana', token: 'secret-token' }
     await call(IpcChannel.storeCredentials, credentials)
-    const raw = await readFile(join(base, 'user-data', 'credentials.bin'), 'utf8')
+    const raw = await readFile(credentialsFile(join(base, 'user-data'), server!), 'utf8')
     expect(raw).not.toContain('secret-token')
     expect(await call(IpcChannel.loadCredentials)).toEqual(credentials)
     await call(IpcChannel.clearCredentials)
     expect(await call(IpcChannel.loadCredentials)).toBeNull()
+  })
+
+  it('keeps credentials per server, and none without a server', async () => {
+    await call(IpcChannel.storeCredentials, { username: 'ana', token: 'one' })
+    await call(IpcChannel.setServer, 'two.example/ignored/path')
+    expect(server).toBe('https://two.example')
+    expect(await call(IpcChannel.getServer)).toBe('https://two.example')
+    expect(await call(IpcChannel.loadCredentials)).toBeNull()
+    await call(IpcChannel.storeCredentials, { username: 'bo', token: 'two' })
+    await call(IpcChannel.setServer, 'https://one.example')
+    expect(await call(IpcChannel.loadCredentials)).toEqual({ username: 'ana', token: 'one' })
+
+    await call(IpcChannel.setServer, null)
+    expect(await call(IpcChannel.loadCredentials)).toBeNull()
+    await expect(
+      call(IpcChannel.storeCredentials, { username: 'ana', token: 't' }),
+    ).rejects.toThrow()
+  })
+
+  it('refuses server addresses that are not http(s)', async () => {
+    await expect(call(IpcChannel.setServer, 'file:///etc')).rejects.toThrow()
+    await expect(call(IpcChannel.setServer, 42)).rejects.toThrow()
+    expect(server).toBe('https://one.example')
+  })
+
+  it('makes one key per machine and signs login challenges for the chosen server only', async () => {
+    expect(await call(IpcChannel.keyInfo)).toBeNull()
+    await expect(call(IpcChannel.signLogin, 'nonce')).rejects.toThrow(/no key/)
+    const info = (await call(IpcChannel.generateKey)) as KeyInfo
+    expect(info.fingerprint).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/)
+    expect(info.publicKey).toContain('BEGIN PUBLIC KEY')
+    expect(JSON.stringify(info)).not.toContain('PRIVATE')
+    await expect(call(IpcChannel.generateKey)).rejects.toThrow(/already has a key/)
+
+    const signed = (await call(IpcChannel.signLogin, 'abc_123')) as SignedLogin
+    expect(signed.origin).toBe('https://one.example')
+    expect(signed.publicKey).toBe(info.publicKey)
+    const message = Buffer.from('co-write-login\nhttps://one.example\nabc_123')
+    expect(verify(null, message, info.publicKey, Buffer.from(signed.signature, 'base64'))).toBe(
+      true,
+    )
+
+    // Only nonces: nothing that could smuggle another message in.
+    await expect(call(IpcChannel.signLogin, 'abc\nhttps://evil')).rejects.toThrow()
+    server = null
+    await expect(call(IpcChannel.signLogin, 'abc')).rejects.toThrow(/server/)
+  })
+
+  it('keeps the private key encrypted at rest', async () => {
+    await call(IpcChannel.generateKey)
+    const stored = await readFile(join(base, 'user-data', 'key.bin'), 'utf8')
+    expect(stored).not.toContain('PRIVATE KEY')
+  })
+
+  it('exports the private key to a file only the user can read, and imports it again', async () => {
+    const info = (await call(IpcChannel.generateKey)) as KeyInfo
+    expect(await call(IpcChannel.exportKey)).toBe(false) // cancelled
+    keyFilePick = join(base, 'my-key.pem')
+    expect(await call(IpcChannel.exportKey)).toBe(true)
+    expect((await stat(keyFilePick)).mode & 0o777).toBe(0o600)
+    expect(await readFile(keyFilePick, 'utf8')).toContain('BEGIN PRIVATE KEY')
+
+    // Another machine (fresh user data) imports it and has the same identity.
+    handlers = new Map()
+    registerIpc({
+      ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
+      windowFor: () => null,
+      pickFolder: async () => root,
+      pickKeyFile: async () => keyFilePick,
+      appOrigin: APP,
+      userDataDir: join(base, 'other-machine'),
+      cipher: {
+        available: true,
+        encrypt: (p: string) => Buffer.from(p),
+        decrypt: (b: Uint8Array) => Buffer.from(b).toString(),
+      },
+      server: { current: () => server, change: async () => {} },
+    } as never)
+    expect(await call(IpcChannel.importKey)).toEqual(info)
+    expect(await call(IpcChannel.keyInfo)).toEqual(info)
+  })
+
+  it('imports only Ed25519 private keys', async () => {
+    keyFilePick = join(base, 'rsa.pem')
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).privateKey
+    await writeFile(keyFilePick, rsa.export({ format: 'pem', type: 'pkcs8' }))
+    await expect(call(IpcChannel.importKey)).rejects.toThrow(/Ed25519/)
+    await writeFile(keyFilePick, 'hello')
+    await expect(call(IpcChannel.importKey)).rejects.toThrow(/PEM/)
+    expect(await call(IpcChannel.keyInfo)).toBeNull()
+  })
+
+  it('without a keychain, keeps the key as SSH does: a file only its owner can read', async () => {
+    handlers = new Map()
+    const noKeychain = {
+      ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
+      windowFor: () => null,
+      pickFolder: async () => root,
+      pickKeyFile: async () => keyFilePick,
+      appOrigin: APP,
+      userDataDir: join(base, 'no-keychain'),
+      cipher: { available: false, encrypt: () => new Uint8Array(), decrypt: () => '' },
+      server: { current: () => server, change: async () => {} },
+    }
+    registerIpc(noKeychain as never)
+    const info = await call(IpcChannel.generateKey)
+    const file = join(base, 'no-keychain', 'key.bin')
+    expect((await stat(file)).mode & 0o777).toBe(0o600)
+    expect(await readFile(file, 'utf8')).toContain('BEGIN PRIVATE KEY')
+    // The next run finds it again.
+    handlers = new Map()
+    registerIpc(noKeychain as never)
+    expect(await call(IpcChannel.keyInfo)).toEqual(info)
+  })
+
+  it('signs in with a provider in the browser, through the chosen server only', async () => {
+    const result = (await call(IpcChannel.oauthSignIn, 'github')) as OAuthCode
+    const url = new URL(opened[0]!)
+    expect(url.origin + url.pathname).toBe('https://one.example/api/oauth/github/start')
+    expect(result.code).toBe('one-time')
+    const challenge = createHash('sha256').update(result.verifier).digest('base64url')
+    expect(url.searchParams.get('code_challenge')).toBe(challenge)
+
+    await expect(call(IpcChannel.oauthSignIn, '../evil')).rejects.toThrow()
+    server = null
+    await expect(call(IpcChannel.oauthSignIn, 'github')).rejects.toThrow(/server/)
+    expect(opened).toHaveLength(1)
   })
 })

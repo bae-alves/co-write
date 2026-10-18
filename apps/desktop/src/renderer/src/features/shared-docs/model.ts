@@ -24,3 +24,25 @@ export const useSharedDocs = createDfaModel<SharedDocs>(
     failed: ['loading', 'hidden'],
   },
 )
+
+/** The signed-in user's documents in the server's trash, loaded when the Trash dialog opens. */
+export type Trash =
+  | { readonly tag: 'idle' }
+  | { readonly tag: 'loading' }
+  | { readonly tag: 'ready'; readonly docs: readonly DocumentSummary[] }
+  | { readonly tag: 'failed'; readonly reason: string }
+
+/**
+ *   idle ─► loading ─► ready ─┐
+ *              ▲  └──► failed ┤
+ *              └──────────────┘
+ */
+export const useTrash = createDfaModel<Trash>(
+  { tag: 'idle' },
+  {
+    idle: ['loading'],
+    loading: ['ready', 'failed'],
+    ready: ['loading'],
+    failed: ['loading'],
+  },
+)

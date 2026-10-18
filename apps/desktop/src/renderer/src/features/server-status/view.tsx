@@ -1,17 +1,25 @@
 import { RefreshCw } from 'lucide-react'
-import { useEffect } from 'react'
 import { IconButton } from '@/components/ui/section'
+import { workbenchIntents } from '@/features/workbench/intent'
 import { cn } from '@/lib/utils'
 import { serverStatusIntents } from './intent'
 import { useServerStatus } from './model'
 
+const chooseServer = () => workbenchIntents.openDialog('server')
+
+/** The chosen server and whether it is up. Clicking its name changes the server. */
 export function ServerStatusView() {
   const status = useServerStatus((s) => s.state)
+  if (status.tag === 'loading') return null
+  if (status.tag === 'none') {
+    return (
+      <button type="button" className="hover:text-foreground" onClick={chooseServer}>
+        No server · Connect…
+      </button>
+    )
+  }
 
-  useEffect(() => {
-    void serverStatusIntents.checkServer()
-  }, [])
-
+  const host = new URL(status.url).host
   return (
     <div className="flex items-center gap-1.5">
       <span
@@ -25,16 +33,17 @@ export function ServerStatusView() {
               : 'bg-muted-foreground',
         )}
       />
-      <span
+      <button
+        type="button"
         role="status"
-        className="max-w-64 truncate"
-        title={status.tag === 'offline' ? status.reason : undefined}
+        className="max-w-64 truncate hover:text-foreground"
+        title={status.tag === 'offline' ? `${status.reason} · Change server…` : 'Change server…'}
+        onClick={chooseServer}
       >
-        {status.tag === 'idle' && 'Server not checked'}
-        {status.tag === 'checking' && 'Checking server…'}
-        {status.tag === 'online' && `Server online (v${status.version})`}
-        {status.tag === 'offline' && `Server offline: ${status.reason}`}
-      </span>
+        {status.tag === 'checking' && `Checking ${host}…`}
+        {status.tag === 'online' && `${host} (v${status.version})`}
+        {status.tag === 'offline' && `${host} offline: ${status.reason}`}
+      </button>
       <IconButton
         label="Check server"
         className="size-5"

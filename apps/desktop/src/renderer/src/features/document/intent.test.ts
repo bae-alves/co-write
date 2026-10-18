@@ -1,3 +1,4 @@
+import type { Role } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
@@ -73,6 +74,7 @@ function fakeRemote(docId: string, initial = '') {
   const synced = emitter<[]>()
   const closed = emitter<[number, string]>()
   const peers = emitter<[readonly Peer[]]>()
+  const role = emitter<[Role]>()
   const session = {
     ...base,
     kind: 'remote' as const,
@@ -81,6 +83,8 @@ function fakeRemote(docId: string, initial = '') {
     onSynced: synced.on,
     onClosed: closed.on,
     onPeers: peers.on,
+    onRole: role.on,
+    role,
     status,
     synced,
     closed,
@@ -103,7 +107,7 @@ function setup(options: { repository?: Partial<DocumentRepository>; token?: stri
   const intents = createDocumentIntents({
     model: useDocument,
     repository,
-    identity: () => ({ username: token ? 'ana' : null, token }),
+    identity: () => (token ? { username: 'ana', token } : null),
     preview,
     sessionRejected,
   })
@@ -197,10 +201,14 @@ describe('local documents', () => {
     const first = fakeLocal('a.md', 'a')
     const second = fakeLocal('b.md', 'b')
     const sessions = [first, second]
-    const { intents } = setup({ repository: { openLocal: async () => sessions.shift()! } })
+    const { intents, preview } = setup({
+      repository: { openLocal: async () => sessions.shift()! },
+    })
     await intents.openLocal('a.md')
+    preview.clear.mockClear()
     await intents.openLocal('b.md')
     expect(first.close).toHaveBeenCalled()
+    expect(preview.clear).toHaveBeenCalled() // the new preview starts at the top
     expect(state()).toMatchObject({ title: 'b.md' })
   })
 
@@ -295,6 +303,16 @@ describe('remote documents', () => {
     session.closed.emit(4403, '')
     expect(state()).toMatchObject({ tag: 'closed', reason: expect.stringContaining('access') })
     expect(sessionRejected).not.toHaveBeenCalled()
+  })
+
+  it('follows a role change the server reports on reconnecting', async () => {
+    const session = fakeRemote('d1')
+    const { intents } = setup({ repository: { openRemote: async () => session } })
+    await intents.openRemote('d1', 'Doc', 'viewer')
+    session.status.emit('connected')
+    session.synced.emit()
+    session.role.emit('editor')
+    expect(state()).toMatchObject({ tag: 'synced', role: 'editor' })
   })
 
   it('unsubscribes and clears the preview on close', async () => {

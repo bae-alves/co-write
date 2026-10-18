@@ -1,16 +1,22 @@
 import type { DocumentSummary, MemberRequest } from '@co-write/shared'
-import { apiRequest } from '@/server/repository'
+import { apiRequest, serverUrl } from '@/server/repository'
 
+/** `token` is null on servers without accounts. */
 export interface SharedDocsRepository {
-  list(token: string): Promise<DocumentSummary[]>
-  /** The last list fetched for `username`, so shared documents stay reachable offline. */
+  list(token: string | null): Promise<DocumentSummary[]>
+  /** The last list fetched for `username` on this server, so shared documents stay reachable offline. */
   cachedList(username: string): DocumentSummary[]
   cacheList(username: string, docs: readonly DocumentSummary[]): void
-  create(token: string, title: string): Promise<DocumentSummary>
-  addMember(token: string, docId: string, member: MemberRequest): Promise<void>
+  create(token: string | null, title: string): Promise<DocumentSummary>
+  addMember(token: string | null, docId: string, member: MemberRequest): Promise<void>
+  removeMember(token: string | null, docId: string, username: string): Promise<void>
+  /** Moves the document to the server's trash. */
+  trash(token: string | null, docId: string): Promise<void>
+  listTrash(token: string | null): Promise<DocumentSummary[]>
+  restore(token: string | null, docId: string): Promise<void>
 }
 
-const cacheKey = (username: string) => `co-write.shared-docs.${username}`
+const cacheKey = (username: string) => `co-write.shared-docs.${serverUrl()}.${username}`
 
 export const sharedDocsRepository: SharedDocsRepository = {
   list: (token) => apiRequest('/api/docs', { token }),
@@ -36,4 +42,14 @@ export const sharedDocsRepository: SharedDocsRepository = {
       token,
       body: member,
     }),
+  removeMember: (token, docId, username) =>
+    apiRequest(`/api/docs/${encodeURIComponent(docId)}/members/${encodeURIComponent(username)}`, {
+      method: 'DELETE',
+      token,
+    }),
+  trash: (token, docId) =>
+    apiRequest(`/api/docs/${encodeURIComponent(docId)}`, { method: 'DELETE', token }),
+  listTrash: (token) => apiRequest('/api/docs/trash', { token }),
+  restore: (token, docId) =>
+    apiRequest(`/api/docs/${encodeURIComponent(docId)}/restore`, { method: 'POST', token }),
 }

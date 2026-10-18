@@ -11,8 +11,17 @@ import kotlinx.coroutines.sync.withLock
 interface Peer {
     val id: Long
 
+    /** Whose connection it is ([dev.cowrite.server.features.auth.User.id]). */
+    val userId: Long
+
     /** Queues a frame for this connection. Must not block: it is called with the room locked. */
     fun send(frame: ByteArray)
+
+    /** Ends the connection with a close code. Must not block either. */
+    fun close(
+        code: Short,
+        reason: String,
+    )
 }
 
 /**
@@ -216,6 +225,31 @@ class CollabIntents(
         room.broadcast(frame)
         val clientIds = me.clientIds + entries.filterNot { it.removed }.map { it.clientId }
         return state.copy(awareness = awareness, peers = state.peers + (peer.id to me.copy(clientIds = clientIds)))
+    }
+
+    /**
+     * Ends connections whose access changed: `userId`'s in the document, or everyone's when null.
+     * With a reconnectable code the client comes back and gets its new role.
+     */
+    suspend fun revoke(
+        documentId: String,
+        userId: Long?,
+        code: Short,
+        reason: String,
+    ) {
+        val room = room(documentId) ?: return
+        room.lock.withLock {
+            room.connections.values.filter { userId == null || it.userId == userId }.forEach { it.close(code, reason) }
+        }
+    }
+
+    /** Ends every connection of `userId`, in every room (their account is gone). */
+    suspend fun revokeUser(
+        userId: Long,
+        code: Short,
+        reason: String,
+    ) {
+        registry.withLock { rooms.keys.toList() }.forEach { revoke(it, userId, code, reason) }
     }
 
     suspend fun leave(

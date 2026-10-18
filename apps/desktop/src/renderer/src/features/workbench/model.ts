@@ -2,7 +2,16 @@ import { createDfaModel } from '@/kit/dfa'
 
 export type Column = 'files' | 'source' | 'preview'
 
-export type DialogKind = 'new-file' | 'new-shared' | 'share' | 'sign-in'
+export type DialogKind =
+  | 'new-file'
+  | 'new-shared'
+  | 'share'
+  | 'sign-in'
+  | 'account'
+  | 'delete-account'
+  | 'server'
+  | 'delete-shared'
+  | 'trash'
 
 export interface Dialog {
   readonly kind: DialogKind

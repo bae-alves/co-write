@@ -27,7 +27,7 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'api')
 })
 
-const repository = createDocumentRepository('http://localhost:8080')
+const repository = createDocumentRepository(() => 'http://localhost:8080')
 
 describe('local sessions', () => {
   it('starts from the file on disk', async () => {

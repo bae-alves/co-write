@@ -1,5 +1,6 @@
-import type { ProjectChange, ProjectInfo } from '@co-write/shared'
+import type { FileNode, ProjectChange, ProjectInfo } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
+import { useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { useProject, type Project } from './model'
 import { projectRepository, type ProjectRepository } from './repository'
@@ -12,12 +13,26 @@ export interface ProjectDeps {
     fileChangedOnDisk(path: string): Promise<void>
     close(): Promise<void>
   }
+  /** The local file open in the editor, if any. */
+  readonly openPath: () => string | null
   readonly revealSource: () => void
   /** File mode starts with the files column hidden, without changing the remembered layout. */
   readonly hideFiles: () => void
 }
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/** Main's error, without Electron's "Error invoking remote method …" wrapping. */
+const remoteMessage = (error: unknown): string =>
+  message(error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+/** `tree` without the file at `path`, and without folders that only held it (as main lists them). */
+function withoutFile(tree: readonly FileNode[], path: string): FileNode[] {
+  return tree.flatMap((node) => {
+    if (node.kind === 'file') return node.path === path ? [] : [node]
+    const children = withoutFile(node.children ?? [], path)
+    return children.length > 0 ? [{ ...node, children }] : []
+  })
+}
 
 /** `name` → a safe relative Markdown path: no leading slashes, no `..`, `.md` added if missing. */
 export function normalizeNewFileName(name: string): string | null {
@@ -34,6 +49,7 @@ export function createProjectIntents({
   model,
   repository,
   documents,
+  openPath,
   revealSource,
   hideFiles,
 }: ProjectDeps) {
@@ -46,6 +62,7 @@ export function createProjectIntents({
       tree: info.tree,
       file: info.file ?? null,
       collapsed: now.tag === 'open' && now.name === info.name ? now.collapsed : [],
+      error: null,
     })
   }
 
@@ -91,7 +108,7 @@ export function createProjectIntents({
     applyChange(change: ProjectChange): void {
       const now = model.getState().state
       if (now.tag !== 'open') return
-      if (change.kind === 'tree') go({ ...now, tree: change.tree })
+      if (change.kind === 'tree') go({ ...now, tree: change.tree, error: null })
       else void documents.fileChangedOnDisk(change.path)
     },
 
@@ -118,10 +135,32 @@ export function createProjectIntents({
       try {
         await repository.createFile(path)
       } catch (error) {
-        return message(error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+        return remoteMessage(error)
       }
       await this.openFile(path)
       return null
+    },
+
+    /**
+     * Moves `path` to the system trash at once, without asking: the trash is the undo. An open
+     * file is closed first, so its unsaved edits are kept as a draft that comes back with it.
+     */
+    async trashFile(path: string): Promise<void> {
+      const now = model.getState().state
+      if (now.tag !== 'open' || now.file !== null) return
+      const wasOpen = openPath() === path
+      if (wasOpen) await documents.close()
+      try {
+        await repository.trashFile(path)
+      } catch (error) {
+        const after = model.getState().state
+        if (after.tag === 'open') go({ ...after, error: remoteMessage(error) })
+        if (wasOpen) await this.openFile(path)
+        return
+      }
+      // Don't wait for the watcher (it may not be running at all).
+      const after = model.getState().state
+      if (after.tag === 'open') go({ ...after, tree: withoutFile(after.tree, path), error: null })
     },
 
     /** Wires main-process events (file system changes) into intents. Returns a stop function. */
@@ -135,6 +174,10 @@ export const projectIntents = createProjectIntents({
   model: useProject,
   repository: projectRepository,
   documents: documentIntents,
+  openPath: () => {
+    const state = useDocument.getState().state
+    return 'ref' in state && state.ref.kind === 'local' ? state.ref.path : null
+  },
   revealSource: () => workbenchIntents.reveal('source'),
   hideFiles: () => workbenchIntents.setVisible('files', false, { remember: false }),
 })

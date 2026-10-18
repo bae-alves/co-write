@@ -6,6 +6,18 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
  * The renderer's entire view of the privileged world. Each function maps to one validated
  * handler in main; nothing generic (no channel names, no raw ipcRenderer) crosses the bridge.
  */
+/** Electron prefixes errors from main ("Error invoking remote method 'x': Error: …"); drop that. */
+async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try {
+    return await ipcRenderer.invoke(channel, ...args)
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error)
+    throw new Error(text.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, ''), {
+      cause: error,
+    })
+  }
+}
+
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value)
   ipcRenderer.on(channel, wrapped)
@@ -15,17 +27,26 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 const api: CoWriteApi = {
-  openProject: () => ipcRenderer.invoke(IpcChannel.openProject),
-  listProject: () => ipcRenderer.invoke(IpcChannel.listProject),
-  openFileFolder: () => ipcRenderer.invoke(IpcChannel.openFileFolder),
-  readFile: (path) => ipcRenderer.invoke(IpcChannel.readFile, path),
-  saveFile: (path, content) => ipcRenderer.invoke(IpcChannel.saveFile, path, content),
-  createFile: (path) => ipcRenderer.invoke(IpcChannel.createFile, path),
-  loadDocState: (ref) => ipcRenderer.invoke(IpcChannel.loadDocState, ref),
-  storeDocState: (ref, state) => ipcRenderer.invoke(IpcChannel.storeDocState, ref, state),
-  loadCredentials: () => ipcRenderer.invoke(IpcChannel.loadCredentials),
-  storeCredentials: (credentials) => ipcRenderer.invoke(IpcChannel.storeCredentials, credentials),
-  clearCredentials: () => ipcRenderer.invoke(IpcChannel.clearCredentials),
+  openProject: () => invoke(IpcChannel.openProject),
+  listProject: () => invoke(IpcChannel.listProject),
+  openFileFolder: () => invoke(IpcChannel.openFileFolder),
+  readFile: (path) => invoke(IpcChannel.readFile, path),
+  saveFile: (path, content) => invoke(IpcChannel.saveFile, path, content),
+  createFile: (path) => invoke(IpcChannel.createFile, path),
+  trashFile: (path) => invoke(IpcChannel.trashFile, path),
+  loadDocState: (ref) => invoke(IpcChannel.loadDocState, ref),
+  storeDocState: (ref, state) => invoke(IpcChannel.storeDocState, ref, state),
+  oauthSignIn: (provider) => invoke(IpcChannel.oauthSignIn, provider),
+  getServer: () => invoke(IpcChannel.getServer),
+  setServer: (url) => invoke(IpcChannel.setServer, url),
+  keyInfo: () => invoke(IpcChannel.keyInfo),
+  generateKey: () => invoke(IpcChannel.generateKey),
+  importKey: () => invoke(IpcChannel.importKey),
+  exportKey: () => invoke(IpcChannel.exportKey),
+  signLogin: (nonce) => invoke(IpcChannel.signLogin, nonce),
+  loadCredentials: () => invoke(IpcChannel.loadCredentials),
+  storeCredentials: (credentials) => invoke(IpcChannel.storeCredentials, credentials),
+  clearCredentials: () => invoke(IpcChannel.clearCredentials),
   onProjectChanged: (listener) => subscribe<ProjectChange>(IpcChannel.projectChanged, listener),
   onMenuCommand: (listener) => subscribe<MenuCommand>(IpcChannel.menuCommand, listener),
 }

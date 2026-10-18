@@ -1,8 +1,7 @@
 package dev.cowrite.server.features.collab
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.sql.Connection
+import dev.cowrite.server.db.db
+import dev.cowrite.server.db.transaction
 import java.sql.Timestamp
 import javax.sql.DataSource
 
@@ -29,22 +28,8 @@ interface CollabRepository {
 class JdbcCollabRepository(
     private val dataSource: DataSource,
 ) : CollabRepository {
-    private suspend fun <T> db(block: (Connection) -> T): T = withContext(Dispatchers.IO) { dataSource.connection.use(block) }
-
-    private fun <T> Connection.transaction(block: () -> T): T {
-        autoCommit = false
-        try {
-            return block().also { commit() }
-        } catch (e: Exception) {
-            rollback()
-            throw e
-        } finally {
-            autoCommit = true
-        }
-    }
-
     override suspend fun load(documentId: String): List<StoredUpdate> =
-        db { connection ->
+        dataSource.db { connection ->
             connection.prepareStatement("SELECT seq, data FROM document_updates WHERE document_id = ? ORDER BY seq").use { statement ->
                 statement.setString(1, documentId)
                 statement.executeQuery().use { rows ->
@@ -59,7 +44,7 @@ class JdbcCollabRepository(
         data: ByteArray,
         now: Long,
     ) {
-        db { connection ->
+        dataSource.db { connection ->
             connection.transaction {
                 connection.prepareStatement("INSERT INTO document_updates (document_id, seq, data) VALUES (?, ?, ?)").use { statement ->
                     statement.setString(1, documentId)
@@ -81,7 +66,7 @@ class JdbcCollabRepository(
         upTo: Long,
         snapshot: ByteArray,
     ) {
-        db { connection ->
+        dataSource.db { connection ->
             connection.transaction {
                 connection.prepareStatement("DELETE FROM document_updates WHERE document_id = ? AND seq <= ?").use { statement ->
                     statement.setString(1, documentId)

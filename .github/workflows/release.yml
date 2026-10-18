@@ -1,0 +1,53 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 publishes that version: the AppImage and the .deb on a GitHub
+# Release, and the server image as ghcr.io/bae-alves/co-write-server:v0.1.0 and :latest.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @co-write/desktop build
+      - name: Package (the version comes from the tag)
+        working-directory: apps/desktop
+        run: pnpm exec electron-builder --linux --publish never -c.extraMetadata.version="${GITHUB_REF_NAME#v}"
+      - name: Attach to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" apps/desktop/dist/*.AppImage apps/desktop/dist/*.deb --clobber
+
+  server:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: apps/server
+          push: true
+          build-args: VERSION=${{ github.ref_name }}
+          tags: |
+            ghcr.io/bae-alves/co-write-server:${{ github.ref_name }}
+            ghcr.io/bae-alves/co-write-server:latest

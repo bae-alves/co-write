@@ -3,8 +3,11 @@ import {
   CredentialsSchema,
   DocRefSchema,
   DocStateSchema,
+  FileContentSchema,
+  MAX_FILE_BYTES,
   MenuCommandSchema,
   RelativePathSchema,
+  ServerUrlSchema,
 } from './ipc'
 
 describe('IPC payload schemas', () => {
@@ -13,6 +16,11 @@ describe('IPC payload schemas', () => {
     expect(RelativePathSchema.safeParse('').success).toBe(false)
     expect(RelativePathSchema.safeParse('a\0b.md').success).toBe(false)
     expect(RelativePathSchema.safeParse(42).success).toBe(false)
+  })
+
+  it('limits file content in UTF-8 bytes, as reading does', () => {
+    expect(FileContentSchema.safeParse('a'.repeat(MAX_FILE_BYTES)).success).toBe(true)
+    expect(FileContentSchema.safeParse('語'.repeat(MAX_FILE_BYTES / 3 + 1)).success).toBe(false)
   })
 
   it('accepts exactly the two doc ref shapes', () => {
@@ -27,6 +35,18 @@ describe('IPC payload schemas', () => {
     expect(DocStateSchema.safeParse(new Uint8Array([1, 2])).success).toBe(true)
     expect(DocStateSchema.safeParse([1, 2]).success).toBe(false)
     expect(DocStateSchema.safeParse('AQI=').success).toBe(false)
+  })
+
+  it('reduces server addresses to an origin', () => {
+    const parse = (value: unknown) => ServerUrlSchema.safeParse(value).data ?? null
+    expect(parse('https://write.example.org/some/path?x=1')).toBe('https://write.example.org')
+    expect(parse(' http://192.168.1.5:8080 ')).toBe('http://192.168.1.5:8080')
+    expect(parse('write.example.org')).toBe('https://write.example.org')
+    expect(parse('localhost:8080')).toBe('https://localhost:8080')
+    expect(parse('ftp://example.org')).toBeNull()
+    expect(parse('file:///etc/passwd')).toBeNull()
+    expect(parse('')).toBeNull()
+    expect(parse(42)).toBeNull()
   })
 
   it('validates credentials strictly', () => {

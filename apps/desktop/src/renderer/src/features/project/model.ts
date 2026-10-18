@@ -12,6 +12,8 @@ export type Project =
       readonly file: string | null
       /** Folders the user collapsed in the file list. */
       readonly collapsed: readonly string[]
+      /** Why the last file operation failed (e.g. a drive without a trash folder). */
+      readonly error: string | null
     }
 
 /**

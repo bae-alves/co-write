@@ -11,6 +11,11 @@ import dev.cowrite.server.features.documents.DocumentsIntents
 import dev.cowrite.server.features.documents.JdbcDocumentsRepository
 import dev.cowrite.server.features.health.HealthIntents
 import dev.cowrite.server.features.health.JdbcHealthRepository
+import dev.cowrite.server.features.instance.InstanceResponse
+import dev.cowrite.server.features.instance.ProviderResponse
+import dev.cowrite.server.features.oauth.HttpOAuthProvidersRepository
+import dev.cowrite.server.features.oauth.JdbcOAuthRepository
+import dev.cowrite.server.features.oauth.OAuthIntents
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import org.slf4j.LoggerFactory
@@ -49,13 +54,37 @@ fun main() {
         }
     }
 
-    val auth = AuthIntents(JdbcAuthRepository(dataSource))
+    if (!config.accounts) {
+        log.warn(
+            "AUTH=none: no accounts, everyone who can reach this server can read and edit every document. " +
+                "Never expose it publicly; keep it on a private network or VPN.",
+        )
+    }
+    val collab = CollabIntents(JdbcCollabRepository(dataSource), compactAfter = config.compactAfter)
+    val auth = AuthIntents(JdbcAuthRepository(dataSource), accounts = config.accounts, publicOrigin = config.publicOrigin, collab = collab)
+    // Without accounts there is no OAuth, and so no outbound traffic at all.
+    val oauth =
+        if (!config.accounts || config.oauth.isEmpty()) {
+            null
+        } else {
+            if (config.publicOrigin == null) {
+                log.warn("OAuth providers are configured but PUBLIC_URL is not: they need it for their callback URL, so none is offered.")
+            }
+            val providers = HttpOAuthProvidersRepository()
+            OAuthIntents(JdbcOAuthRepository(dataSource), providers, auth, config.oauth, config.publicOrigin)
+        }
     val dependencies =
         Dependencies(
+            instance =
+                InstanceResponse(
+                    if (config.accounts) "accounts" else "none",
+                    oauth?.available.orEmpty().map { ProviderResponse(it.id, it.name) },
+                ),
             health = HealthIntents(JdbcHealthRepository(dataSource), config.version),
             auth = auth,
-            documents = DocumentsIntents(JdbcDocumentsRepository(dataSource)),
-            collab = CollabIntents(JdbcCollabRepository(dataSource), compactAfter = config.compactAfter),
+            documents = DocumentsIntents(JdbcDocumentsRepository(dataSource), accounts = config.accounts, collab = collab),
+            collab = collab,
+            oauth = oauth,
         )
 
     embeddedServer(Netty, port = config.port) { module(config, dependencies) }.start(wait = true)

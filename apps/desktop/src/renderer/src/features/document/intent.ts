@@ -21,8 +21,8 @@ import {
 export interface DocumentDeps {
   readonly model: typeof useDocument
   readonly repository: DocumentRepository
-  /** Who is editing: the signed-in user, if any, and their token. */
-  readonly identity: () => { readonly username: string | null; readonly token: string | null }
+  /** Who is editing and their token (null on servers without accounts); null when signed out. */
+  readonly identity: () => { readonly username: string; readonly token: string | null } | null
   readonly preview: { textChanged(text: string): void; clear(): void }
   /** Called when the server says the session token is no longer valid. */
   readonly sessionRejected: () => void
@@ -56,7 +56,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
   let sessionCounter = 0
 
   const user = (): UserInfo => {
-    const name = deps.identity().username ?? 'You'
+    const name = deps.identity()?.username ?? 'You'
     return { name, color: colorFor(name) }
   }
 
@@ -89,6 +89,8 @@ export function createDocumentIntents(deps: DocumentDeps) {
       return null
     }
     current = session
+    // A fresh preview: the previous document's scroll anchor means nothing here.
+    preview.clear()
     preview.textChanged(session.text())
     return { session, id }
   }
@@ -138,10 +140,10 @@ export function createDocumentIntents(deps: DocumentDeps) {
       const now = state()
       if (isRemoteOpen(now) && now.ref.docId === docId) return
       const ref = { kind: 'remote' as const, docId }
-      const { token } = deps.identity()
+      const identity = deps.identity()
       const opened = await begin({ tag: 'loading', ref, title }, async () => {
-        if (!token) throw new Error('Sign in to open shared documents.')
-        return repository.openRemote(docId, token, user())
+        if (!identity) throw new Error('Sign in to open shared documents.')
+        return repository.openRemote(docId, identity.token, user())
       })
       if (!opened) return
       const { session, id } = opened
@@ -164,6 +166,10 @@ export function createDocumentIntents(deps: DocumentDeps) {
           }
         }),
         session.onPeers((peers) => updateRemote((now) => ({ ...now, peers }))),
+        // A role change reconnects the socket; the new ticket brings the new role (e.g. read-only lifted).
+        session.onRole((next) =>
+          updateRemote((now) => (now.role === next ? null : { ...now, role: next })),
+        ),
         session.onClosed((code, reason) => {
           if (code === CollabCloseCode.unauthenticated) deps.sessionRejected()
           updateRemote((now) => ({
@@ -243,9 +249,7 @@ export const documentIntents = createDocumentIntents({
   repository: documentRepository,
   identity: () => {
     const account = useAccount.getState().state
-    return account.tag === 'signedIn'
-      ? { username: account.username, token: account.token }
-      : { username: null, token: null }
+    return account.tag === 'signedIn' ? { username: account.username, token: account.token } : null
   },
   preview: previewIntents,
   sessionRejected: () => void accountIntents.sessionRejected(),

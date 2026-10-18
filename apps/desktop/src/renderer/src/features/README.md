@@ -20,9 +20,9 @@ features' intents and read their models; that is how features cooperate.
 | `project`       | The local folder opened through main: its Markdown tree, new files, on-disk changes.                                                                                                         |
 | `document`      | The open document's session. Its repository owns the `Y.Doc`, the y-websocket provider and the local persistence; the model is a DFA over `local` / `connecting` / `synced` / `offline` / …. |
 | `preview`       | The sanitized HTML tree of the open document, and which source line to keep in view.                                                                                                         |
-| `account`       | Sign-in state and the session token (stored encrypted by main).                                                                                                                              |
+| `account`       | Sign-in state, the session token (stored encrypted by main) and the keys that sign in (this machine's, held by main; the account's).                                                         |
 | `shared-docs`   | The server's document list for the signed-in user: create, publish a local file, invite.                                                                                                     |
 | `commands`      | Routes native menu commands to the intents above.                                                                                                                                            |
-| `server-status` | The reference slice: is the Ktor server up?                                                                                                                                                  |
+| `server-status` | Which server the app talks to (chosen at runtime), whether it is up, and how it signs people in.                                                                                             |
 
 Shared HTTP plumbing (`apiRequest`, `desktopApi`) lives in `src/server/repository.ts`.

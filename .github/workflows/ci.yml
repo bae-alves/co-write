@@ -50,3 +50,5 @@ jobs:
       - run: ./gradlew test
         env:
           TEST_DATABASE_URL: jdbc:postgresql://localhost:5432/cowrite_test
+      - name: The release image still builds
+        run: docker build -t co-write-server:ci .

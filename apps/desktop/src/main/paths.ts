@@ -11,7 +11,8 @@ export class PathEscapeError extends Error {
 /** True when `child` is `root` itself or lies below it. Both must be absolute and normalized. */
 export function isWithin(root: string, child: string): boolean {
   const rel = relative(root, child)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  // `..` as a whole segment, not any name starting with it (`..notes.md` is inside).
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
 /** Resolves the deepest existing ancestor of `path` through symlinks. */

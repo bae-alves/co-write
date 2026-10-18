@@ -9,6 +9,8 @@ export interface ProjectRepository {
   /** File mode → folder mode. */
   openFileFolder(): Promise<ProjectInfo | null>
   createFile(path: string): Promise<void>
+  /** Moves the file to the system trash. */
+  trashFile(path: string): Promise<void>
   onChange(listener: (change: ProjectChange) => void): () => void
 }
 
@@ -25,6 +27,7 @@ export function createProjectRepository(): ProjectRepository {
     current: async () => (await desktopApi()?.listProject()) ?? null,
     openFileFolder: () => api().openFileFolder(),
     createFile: (path) => api().createFile(path),
+    trashFile: (path) => api().trashFile(path),
     onChange: (listener) => desktopApi()?.onProjectChanged(listener) ?? noop,
   }
 }

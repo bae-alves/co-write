@@ -1,0 +1,8 @@
+{
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARkf4RwKpeJEFdpDVg63ugie+05J4yE1Ppe8KzX+bXM0=\n-----END PUBLIC KEY-----\n",
+  "fingerprint": "SHA256:nsDAvdVVggPyjRRf9q6rWljP0ci+NwwR5CEF2vM7yUI",
+  "origin": "https://write.example.org",
+  "nonce": "fixture-nonce-0123456789",
+  "signature": "BYJyVPYxbvsayB4tKeutpurTY7vpOjoJE9kh9fJNPwCxwcjKPHulORkNOyma3TI3ZaUYttyCPivhRYQagulbAg==",
+  "rsaPublicKey": "-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCxYQa7N8DgCX3xhMKFNLpnGE0P\np0XkzD0np1hG/dLyqIIzQw7Zg2jI19UlEP5x645x5XyuQxLwS4jxsjem0RdKkWcG\nkM+vSjy1U1Yw+YYu/zlcglYeuQF+Yp45vrKMEOFTtYOuwgsM1f3iWbYTKVtMxQ+u\n8AVRZ3lm+PtNc2yy9wIDAQAB\n-----END PUBLIC KEY-----\n"
+}

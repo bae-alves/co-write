@@ -1,11 +1,11 @@
-import { LogOut, Share2 } from 'lucide-react'
+import { LogOut, Pencil, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/section'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
 import { isOpen, isRemoteOpen, useDocument } from '@/features/document/model'
 import { useProject } from '@/features/project/model'
-import { useServerStatus } from '@/features/server-status/model'
+import { instanceOf, useServerStatus } from '@/features/server-status/model'
 import { ColumnToggles } from '@/features/workbench/view'
 import { workbenchIntents } from '@/features/workbench/intent'
 
@@ -15,6 +15,7 @@ export function Toolbar() {
   const document = useDocument((s) => s.state)
   const project = useProject((s) => s.state)
   const online = useServerStatus((s) => s.state.tag === 'online')
+  const noAccounts = useServerStatus((s) => instanceOf(s.state)?.auth === 'none')
 
   const canShare =
     online &&
@@ -53,10 +54,31 @@ export function Toolbar() {
       )}
       {account.tag === 'signedIn' ? (
         <div className="flex items-center gap-1 text-xs text-subtle-foreground">
-          <span className="max-w-32 truncate">{account.username}</span>
-          <IconButton label="Sign out" onClick={() => void accountIntents.signOut()}>
-            <LogOut />
-          </IconButton>
+          {account.token === null ? (
+            <>
+              <span className="max-w-32 truncate">{account.username}</span>
+              <IconButton
+                label="Change name"
+                onClick={() => workbenchIntents.openDialog('sign-in')}
+              >
+                <Pencil />
+              </IconButton>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                title="Account and keys"
+                className="max-w-32 truncate hover:text-foreground"
+                onClick={() => workbenchIntents.openDialog('account')}
+              >
+                {account.username}
+              </button>
+              <IconButton label="Sign out" onClick={() => void accountIntents.signOut()}>
+                <LogOut />
+              </IconButton>
+            </>
+          )}
         </div>
       ) : (
         online && (
@@ -66,7 +88,7 @@ export function Toolbar() {
             disabled={account.tag !== 'signedOut'}
             onClick={() => workbenchIntents.openDialog('sign-in')}
           >
-            Sign in
+            {noAccounts ? 'Choose a name' : 'Sign in'}
           </Button>
         )
       )}

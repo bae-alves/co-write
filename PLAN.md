@@ -7,7 +7,7 @@ License: AGPL-3.0 (see `LICENSE`).
 
 ## Status
 
-**v1 is done** (Phases 0–5, PR #1 and the follow-up on `main`): a three-column Electron editor (files, source, preview) on Yjs, a Ktor relay persisting to PostgreSQL with lossless compaction, per-document roles, presence, and Linux packages. The git history has the details. This plan now covers what comes after v1.
+**v1 is done** (Phases 0–5, PR #1 and the follow-up on `main`): a three-column Electron editor (files, source, preview) on Yjs, a Ktor relay persisting to PostgreSQL with lossless compaction, per-document roles, presence, and Linux packages. The git history has the details. **Phases 6–9 are done too:** self-hosting (`AUTH=none` or accounts, Docker image, compose file, releases), key-based accounts, OAuth (GitHub and generic OIDC), WebSocket tickets, live role changes, rate limits and account deletion.
 
 ## Guiding rule after v1
 
@@ -94,38 +94,38 @@ CodeMirror ⇄ y-codemirror.next ⇄ Y.Text ⇄ Y.Doc ⇄ WS provider ⇄ Ktor �
 - [x] App icon: white Markdown mark in the window, the AppImage and the .deb.
 - [x] **File mode / folder mode.** `co-write notes.md` (or double-clicking it) opens just that file: the files column starts hidden (without changing the remembered layout), only that file may be read or written, and only it is watched. Showing the files column offers "Open the … folder", which switches the window to folder mode. `co-write <folder>` and Open Folder… go straight to folder mode. Launching again opens a new window in the same process; the packages register `text/markdown`.
 - [x] `pnpm install:local` (in `apps/desktop`): installs into `~/.local` without root, adds the launcher entry and icon, and makes co-write the default app for Markdown.
-- [ ] `apps/server/Dockerfile`: multi-stage (Gradle build → JRE 21 runtime), non-root user, `HEALTHCHECK` on `/health`, all configuration from the existing environment variables (`DATABASE_*`, `PORT`, `CORS_ALLOWED_HOSTS`, `COMPACT_AFTER`).
-- [ ] **`AUTH=none` mode.** The server skips accounts and tokens: every connection is an editor of every document, the document list shows all documents, and inviting/roles are hidden. It logs a warning at startup that the instance must not be exposed publicly. `GET /api/instance` returns `{ auth: "none" | "accounts", oauth: [...] }`, so the desktop knows what to show: with `none` it asks only for a display name (stored locally, used for presence) and never shows sign-in. Accounts-only routes answer 404 in this mode. Phases 7–9 build on `accounts` mode and leave `none` untouched.
-- [ ] Fully offline: the image bundles everything it needs, the server makes no outbound calls with `AUTH=none` (OAuth is the only outbound traffic at all), and the desktop app loads nothing remote.
-- [ ] `deploy/docker-compose.yml`: the server image plus PostgreSQL with a named volume; the instance's settings in one `.env`, with `AUTH` as the first line. The root `docker-compose.yml` stays for development.
-- [ ] Runtime server choice in the desktop app (replaces the build-time `MAIN_VITE_SERVER_URL`): connecting asks for the server URL first, then for sign-in only if the instance uses accounts; credentials are stored per server; the CSP's `connect-src` follows the chosen server.
-- [ ] `.github/workflows/release.yml` on `v*` tags: builds the AppImage and .deb and attaches them to a GitHub Release; builds and pushes the server image to `ghcr.io/bae-alves/co-write-server` (`:vX.Y.Z` and `:latest`). `electron-builder` publishes no update metadata (no `latest-linux.yml`).
-- [ ] README: "Run your own server" (compose file, `.env`, `AUTH=none` for a private network vs. `AUTH=accounts` behind a TLS reverse proxy for `wss://`) and "Install the app".
+- [x] `apps/server/Dockerfile`: multi-stage (Gradle build → JRE 21 runtime), non-root user, `HEALTHCHECK` on `/health`, all configuration from the existing environment variables (`DATABASE_*`, `PORT`, `CORS_ALLOWED_HOSTS`, `COMPACT_AFTER`).
+- [x] **`AUTH=none` mode.** The server skips accounts and tokens: every connection is an editor of every document, the document list shows all documents, and inviting/roles are hidden. It logs a warning at startup that the instance must not be exposed publicly. `GET /api/instance` returns `{ auth: "none" | "accounts", oauth: [...] }`, so the desktop knows what to show: with `none` it asks only for a display name (stored locally, used for presence) and never shows sign-in. Accounts-only routes answer 404 in this mode. Phases 7–9 build on `accounts` mode and leave `none` untouched.
+- [x] Fully offline: the image bundles everything it needs, the server makes no outbound calls with `AUTH=none` (OAuth is the only outbound traffic at all), and the desktop app loads nothing remote.
+- [x] `deploy/docker-compose.yml`: the server image plus PostgreSQL with a named volume; the instance's settings in one `.env`, with `AUTH` as the first line. The root `docker-compose.yml` stays for development.
+- [x] Runtime server choice in the desktop app (replaces the build-time `MAIN_VITE_SERVER_URL`): connecting asks for the server URL first, then for sign-in only if the instance uses accounts; credentials are stored per server; the CSP's `connect-src` follows the chosen server.
+- [x] `.github/workflows/release.yml` on `v*` tags: builds the AppImage and .deb and attaches them to a GitHub Release; builds and pushes the server image to `ghcr.io/bae-alves/co-write-server` (`:vX.Y.Z` and `:latest`). `electron-builder` publishes no update metadata (no `latest-linux.yml`).
+- [x] README: "Run your own server" (compose file, `.env`, `AUTH=none` for a private network vs. `AUTH=accounts` behind a TLS reverse proxy for `wss://`) and "Install the app".
 
 ### Phase 7 — Key-based accounts (replace passwords)
 
-- [ ] **Keys:** Ed25519. The desktop generates a key pair in the main process (`node:crypto`) and keeps the private key encrypted with `safeStorage`; importing and exporting an existing key as PEM (PKCS#8) is supported. The server verifies signatures with the JDK's built-in Ed25519 (`java.security`), so no new dependency.
-- [ ] **Register:** username + public key (SPKI PEM), plus a signature over a fresh challenge to prove possession.
-- [ ] **Sign in:** `POST /api/auth/challenge` returns a random, single-use nonce that expires after 60 s. The client signs `co-write-login\n<server origin>\n<nonce>`, so a signature cannot be replayed against another server. A valid signature returns the same kind of opaque session token as today (hashed at rest, 30 days).
-- [ ] **Several keys per account** (one per machine). A signed-in device can add a key (paste or import its public key) and remove keys; removing a key is how rotation works, and it ends the sessions created with that key. **No server-side recovery:** losing every key means losing the account, unless it is linked to OAuth (Phase 8).
-- [ ] Migration `V2`: drop the password columns, add `account_keys` and `login_challenges`. Existing password accounts are dropped, since nothing is deployed.
-- [ ] Desktop: the account dialog shows the key's fingerprint and offers generate, import and export; the IPC gets `keys.sign(challenge)`, validated like every other channel.
-- [ ] Tests: signature verification against keys generated by Node (fixtures, like `yjs-fixtures.json`), expired/reused/foreign-origin challenges, key removal ending its sessions.
+- [x] **Keys:** Ed25519. The desktop generates a key pair in the main process (`node:crypto`) and keeps the private key encrypted with `safeStorage`; importing and exporting an existing key as PEM (PKCS#8) is supported. The server verifies signatures with the JDK's built-in Ed25519 (`java.security`), so no new dependency.
+- [x] **Register:** username + public key (SPKI PEM), plus a signature over a fresh challenge to prove possession.
+- [x] **Sign in:** `POST /api/auth/challenge` returns a random, single-use nonce that expires after 60 s. The client signs `co-write-login\n<server origin>\n<nonce>`, so a signature cannot be replayed against another server. A valid signature returns the same kind of opaque session token as today (hashed at rest, 30 days).
+- [x] **Several keys per account** (one per machine). A signed-in device can add a key (paste or import its public key) and remove keys; removing a key is how rotation works, and it ends the sessions created with that key. **No server-side recovery:** losing every key means losing the account, unless it is linked to OAuth (Phase 8).
+- [x] Migration `V2`: drop the password columns, add `account_keys` and `login_challenges`. Existing password accounts are dropped, since nothing is deployed.
+- [x] Desktop: the account dialog shows the key's fingerprint and offers generate, import and export; the IPC gets `keys.sign(challenge)`, validated like every other channel.
+- [x] Tests: signature verification against keys generated by Node (fixtures, like `yjs-fixtures.json`), expired/reused/foreign-origin challenges, key removal ending its sessions.
 
 ### Phase 8 — OAuth
 
-- [ ] **GitHub first.** Each instance registers its own OAuth app and sets `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET`; the provider is hidden when they are unset. A generic OIDC provider (`OAUTH_OIDC_*`) comes next, so instances can use Google, GitLab, Keycloak and others without code.
-- [ ] **Flow:** the desktop opens the system browser at `<server>/api/oauth/github/start?port=<loopback port>&code_challenge=<PKCE>`. The server does the provider round-trip with its own callback, so the client secret never leaves the server. It then redirects to `http://127.0.0.1:<port>/` with a one-time code, which the desktop exchanges together with its PKCE verifier for a session token.
-- [ ] **Linking:** an OAuth identity signed in for the first time creates an account; when the user is already signed in, it is linked to that account instead. Accounts can have keys, OAuth identities or both, and must always keep at least one.
-- [ ] Tests: the full flow against a fake provider; PKCE mismatch, reused one-time codes, linking and unlinking (the last sign-in method cannot be removed).
+- [x] **GitHub first.** Each instance registers its own OAuth app and sets `OAUTH_GITHUB_CLIENT_ID` / `OAUTH_GITHUB_CLIENT_SECRET`; the provider is hidden when they are unset. A generic OIDC provider (`OAUTH_OIDC_*`) comes next, so instances can use Google, GitLab, Keycloak and others without code.
+- [x] **Flow:** the desktop opens the system browser at `<server>/api/oauth/github/start?port=<loopback port>&code_challenge=<PKCE>`. The server does the provider round-trip with its own callback, so the client secret never leaves the server. It then redirects to `http://127.0.0.1:<port>/` with a one-time code, which the desktop exchanges together with its PKCE verifier for a session token.
+- [x] **Linking:** an OAuth identity signed in for the first time creates an account; when the user is already signed in, it is linked to that account instead. Accounts can have keys, OAuth identities or both, and must always keep at least one.
+- [x] Tests: the full flow against a fake provider; PKCE mismatch, reused one-time codes, linking and unlinking (the last sign-in method cannot be removed).
 
 ### Phase 9 — Session hardening and account lifecycle
 
-- [ ] **WebSocket tickets:** `POST /api/ws-ticket` (authenticated) returns a ticket for one document that is valid once and for 30 s. The socket connects with `?ticket=`, so the session token never appears in a URL or a proxy log.
-- [ ] **Role changes apply immediately:** changing a member's role closes their open sockets with a reconnectable code, and the reconnect picks up the new role; removing a member (new `DELETE /api/docs/{id}/members/{username}`) ends with 4403 as today.
-- [ ] **Rate limiting:** Ktor's `RateLimit` plugin, per client IP, on the challenge, sign-in, OAuth and ticket endpoints. `TRUST_PROXY=true` makes the server read the IP from `X-Forwarded-For` behind a reverse proxy.
-- [ ] **Account deletion:** `DELETE /api/me` removes keys, OAuth links, sessions and memberships. Documents the user owns alone are deleted with the account; the desktop says so and lists them before confirming. Transfer ownership first to keep them.
-- [ ] Tests for each, including a role change during a live session.
+- [x] **WebSocket tickets:** `POST /api/ws-ticket` (authenticated) returns a ticket for one document that is valid once and for 30 s. The socket connects with `?ticket=`, so the session token never appears in a URL or a proxy log.
+- [x] **Role changes apply immediately:** changing a member's role closes their open sockets with a reconnectable code, and the reconnect picks up the new role; removing a member (new `DELETE /api/docs/{id}/members/{username}`) ends with 4403 as today.
+- [x] **Rate limiting:** Ktor's `RateLimit` plugin, per client IP, on the challenge, sign-in, OAuth and ticket endpoints. `TRUST_PROXY=true` makes the server read the IP from `X-Forwarded-For` behind a reverse proxy.
+- [x] **Account deletion:** `DELETE /api/me` removes keys, OAuth links, sessions and memberships. Documents the user owns alone are deleted with the account; the desktop says so and lists them before confirming. Transfer ownership first to keep them.
+- [x] Tests for each, including a role change during a live session.
 
 ### Later (not scheduled)
 

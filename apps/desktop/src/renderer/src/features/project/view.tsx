@@ -1,5 +1,5 @@
 import type { FileNode } from '@co-write/shared'
-import { ChevronDown, ChevronRight, FilePlus, FileText, FolderOpen } from 'lucide-react'
+import { ChevronDown, ChevronRight, FilePlus, FileText, FolderOpen, Trash2 } from 'lucide-react'
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { IconButton, ListRow, SectionHeader } from '@/components/ui/section'
@@ -13,25 +13,41 @@ function Tree({
   depth,
   collapsed,
   activePath,
+  canDelete,
 }: {
   nodes: readonly FileNode[]
   depth: number
   collapsed: readonly string[]
   activePath: string | null
+  canDelete: boolean
 }) {
   return nodes.map((node) => {
     if (node.kind === 'file') {
       return (
-        <ListRow
-          key={node.path}
-          depth={depth}
-          active={node.path === activePath}
-          onClick={() => void projectIntents.openFile(node.path)}
-          title={node.path}
-        >
-          <FileText className="text-muted-foreground" />
-          <span className="truncate">{node.name}</span>
-        </ListRow>
+        <div key={node.path} className="group relative">
+          <ListRow
+            depth={depth}
+            active={node.path === activePath}
+            onClick={() => void projectIntents.openFile(node.path)}
+            onKeyDown={(event) => {
+              if (canDelete && event.key === 'Delete') void projectIntents.trashFile(node.path)
+            }}
+            title={node.path}
+            className={canDelete ? 'pr-8' : undefined}
+          >
+            <FileText className="text-muted-foreground" />
+            <span className="truncate">{node.name}</span>
+          </ListRow>
+          {canDelete && (
+            <IconButton
+              label={`Move ${node.name} to the trash`}
+              className="absolute top-0.25 right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              onClick={() => void projectIntents.trashFile(node.path)}
+            >
+              <Trash2 />
+            </IconButton>
+          )}
+        </div>
       )
     }
     const open = !collapsed.includes(node.path)
@@ -51,6 +67,7 @@ function Tree({
             depth={depth + 1}
             collapsed={collapsed}
             activePath={activePath}
+            canDelete={canDelete}
           />
         )}
       </div>
@@ -94,7 +111,13 @@ export function FilesView() {
                 depth={0}
                 collapsed={project.collapsed}
                 activePath={activePath}
+                canDelete={project.file === null}
               />
+              {project.error && (
+                <p role="alert" className="px-3 py-1 text-xs text-destructive">
+                  {project.error}
+                </p>
+              )}
               {project.file !== null && (
                 <div className="px-3 py-2">
                   <Button

@@ -23,6 +23,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     current: vi.fn(async () => null),
     openFileFolder: vi.fn(async () => info),
     createFile: vi.fn(async () => {}),
+    trashFile: vi.fn(async () => {}),
     onChange: vi.fn(() => () => {}),
     ...overrides,
   }
@@ -33,14 +34,16 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
   }
   const revealSource = vi.fn()
   const hideFiles = vi.fn()
+  const openPath = vi.fn((): string | null => null)
   const intents = createProjectIntents({
     model: useProject,
     repository,
     documents,
+    openPath,
     revealSource,
     hideFiles,
   })
-  return { intents, repository, documents, revealSource, hideFiles }
+  return { intents, repository, documents, openPath, revealSource, hideFiles }
 }
 
 const state = () => useProject.getState().state
@@ -59,6 +62,7 @@ describe('project intents', () => {
       tree: info.tree,
       file: null,
       collapsed: [],
+      error: null,
     })
     expect(documents.close).toHaveBeenCalled()
   })
@@ -95,12 +99,14 @@ describe('project intents', () => {
       tree: [{ name: 'readme.md', path: 'readme.md', kind: 'file' }],
       file: 'readme.md',
     }
-    const { intents, documents, hideFiles } = setup({ current: async () => fileMode })
+    const { intents, repository, documents, hideFiles } = setup({ current: async () => fileMode })
     await intents.restore()
     expect(state()).toMatchObject({ tag: 'open', file: 'readme.md', tree: fileMode.tree })
     expect(hideFiles).toHaveBeenCalled()
     expect(documents.openLocal).toHaveBeenCalledWith('readme.md')
     expect(await intents.createFile('other')).toBe('Open a folder first.')
+    await intents.trashFile('readme.md')
+    expect(vi.mocked(repository.trashFile)).not.toHaveBeenCalled()
 
     await intents.openFileFolder()
     expect(state()).toMatchObject({ tag: 'open', file: null, tree: info.tree })
@@ -158,6 +164,45 @@ describe('project intents', () => {
     await intents.openFolder()
     expect(await intents.createFile('..')).toBe('Enter a file name inside the project.')
     expect(await intents.createFile('a.md')).toBe('EEXIST: file already exists')
+  })
+})
+
+describe('trashing files', () => {
+  it('moves a file to the trash at once and drops it from the list, with folders it emptied', async () => {
+    const { intents, repository, documents } = setup()
+    await intents.openFolder()
+    documents.close.mockClear()
+    await intents.trashFile('docs/a.md')
+    expect(repository.trashFile).toHaveBeenCalledWith('docs/a.md')
+    expect(documents.close).not.toHaveBeenCalled()
+    expect(state()).toMatchObject({ tree: [{ path: 'readme.md' }], error: null })
+  })
+
+  it('closes the open file first, so its draft is flushed before it goes', async () => {
+    const order: string[] = []
+    const { intents, documents, openPath } = setup({
+      trashFile: vi.fn(async () => void order.push('trash')),
+    })
+    await intents.openFolder()
+    openPath.mockReturnValue('readme.md')
+    documents.close.mockImplementation(async () => void order.push('close'))
+    await intents.trashFile('readme.md')
+    expect(order).toEqual(['close', 'trash'])
+  })
+
+  it('reopens the file and explains when it could not be trashed', async () => {
+    const { intents, documents, openPath } = setup({
+      trashFile: async () => {
+        throw new Error("Error invoking remote method 'file:trash': Error: Failed to move item")
+      },
+    })
+    await intents.openFolder()
+    openPath.mockReturnValue('readme.md')
+    await intents.trashFile('readme.md')
+    expect(state()).toMatchObject({ tree: info.tree, error: 'Failed to move item' })
+    expect(documents.openLocal).toHaveBeenCalledWith('readme.md')
+    intents.applyChange({ kind: 'tree', tree: info.tree })
+    expect(state()).toMatchObject({ error: null })
   })
 })
 

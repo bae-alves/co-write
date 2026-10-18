@@ -1,3 +1,5 @@
+import type { KeyObject } from 'node:crypto'
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   CredentialsSchema,
@@ -5,7 +7,10 @@ import {
   DocStateSchema,
   FileContentSchema,
   IpcChannel,
+  NonceSchema,
+  ProviderIdSchema,
   RelativePathSchema,
+  ServerUrlSchema,
   type DocRef,
   type ProjectChange,
   type ProjectInfo,
@@ -13,14 +18,27 @@ import {
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
 import { z } from 'zod'
 import {
+  exportPrivateKey,
+  generateKey,
+  keyInfo,
+  loadKey,
+  MAX_KEY_FILE_BYTES,
+  parsePrivateKey,
+  signLogin,
+  storeKey,
+} from './keys'
+import { loopback, pkce } from './oauth'
+import {
   createProjectFile,
   listTree,
   readProjectFile,
   type LaunchTarget,
   saveProjectFile,
+  trashProjectFile,
   watchProject,
 } from './project'
 import {
+  credentialsFile,
   docStateFile,
   loadBytes,
   loadCredentials,
@@ -60,10 +78,24 @@ export interface IpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle'>
   readonly windowFor: (sender: WebContents) => BrowserWindow | null
   readonly pickFolder: (window: BrowserWindow | null) => Promise<string | null>
+  /** Asks where to read a key from, or where to write one; null if cancelled. */
+  readonly pickKeyFile: (
+    window: BrowserWindow | null,
+    purpose: 'import' | 'export',
+  ) => Promise<string | null>
   /** Origin of the renderer page: the dev server, or `app://co-write`. */
   readonly appOrigin: string
   readonly userDataDir: string
   readonly cipher: Cipher
+  /** Opens a URL in the user's browser. */
+  readonly openExternal: (url: string) => Promise<void>
+  /** Moves a file to the system trash. */
+  readonly trashItem: (absolute: string) => Promise<void>
+  /** The server the app talks to; changing it stores it and reloads every window. */
+  readonly server: {
+    current(): string | null
+    change(url: string | null): Promise<void>
+  }
 }
 
 /** Per-window project state: the only folder that window's file calls may touch. */
@@ -79,10 +111,17 @@ const NoArgs = z.tuple([])
 export function registerIpc(deps: IpcDeps): {
   /** `co-write <path>`: opens a folder (folder mode) or one file (file mode) before the renderer asks. */
   openLaunchTarget(sender: WebContents, target: LaunchTarget): void
+  /** Settles once the document states being written are on disk; null when none are. */
+  pendingWrites(): Promise<unknown> | null
 } {
   const projects = new Map<number, ProjectSession>()
   const docStateDir = join(deps.userDataDir, 'doc-state')
-  const credentialsFile = join(deps.userDataDir, 'credentials.bin')
+  /** The current server's credentials file; null while no server is chosen. */
+  const credentials = (): string | null => {
+    const server = deps.server.current()
+    return server ? credentialsFile(deps.userDataDir, server) : null
+  }
+  const writes = new Set<Promise<void>>()
 
   /** Registers a handler that checks the sender and parses its arguments before running. */
   const handle = <Schema extends z.ZodType<readonly unknown[]>, Result>(
@@ -121,7 +160,16 @@ export function registerIpc(deps: IpcDeps): {
   })
 
   const attach = (sender: WebContents, root: string, file: string | null): void => {
-    projects.get(sender.id)?.stopWatching()
+    const id = sender.id
+    const previous = projects.get(id)
+    previous?.stopWatching()
+    // Once per window, not per folder opened in it.
+    if (!previous) {
+      sender.once('destroyed', () => {
+        projects.get(id)?.stopWatching()
+        projects.delete(id)
+      })
+    }
     const stopWatching = watchProject(
       root,
       (change: ProjectChange) => {
@@ -129,11 +177,7 @@ export function registerIpc(deps: IpcDeps): {
       },
       file,
     )
-    projects.set(sender.id, { root, file, stopWatching })
-    sender.once('destroyed', () => {
-      projects.get(sender.id)?.stopWatching()
-      projects.delete(sender.id)
-    })
+    projects.set(id, { root, file, stopWatching })
   }
 
   handle(IpcChannel.openProject, NoArgs, async (event) => {
@@ -171,6 +215,10 @@ export function registerIpc(deps: IpcDeps): {
     createProjectFile(rootFor(event, path), path),
   )
 
+  handle(IpcChannel.trashFile, z.tuple([RelativePathSchema]), async (event, [path]) =>
+    trashProjectFile(rootFor(event, path), path, deps.trashItem),
+  )
+
   const stateFile = (event: IpcMainInvokeEvent, ref: DocRef): string =>
     docStateFile(docStateDir, ref, ref.kind === 'local' ? rootFor(event, ref.path) : null)
 
@@ -181,22 +229,103 @@ export function registerIpc(deps: IpcDeps): {
   handle(
     IpcChannel.storeDocState,
     z.tuple([DocRefSchema, DocStateSchema]),
-    async (event, [ref, state]) => storeBytes(stateFile(event, ref), state),
+    async (event, [ref, state]) => {
+      const write = storeBytes(stateFile(event, ref), state)
+      const done = () => void writes.delete(write)
+      writes.add(write)
+      write.then(done, done)
+      return write
+    },
   )
 
-  handle(IpcChannel.loadCredentials, NoArgs, async () =>
-    loadCredentials(credentialsFile, deps.cipher),
+  const keyFile = join(deps.userDataDir, 'key.bin')
+  let key: KeyObject | null = null
+  const machineKey = async (): Promise<KeyObject | null> =>
+    (key ??= await loadKey(keyFile, deps.cipher))
+  const adopt = async (next: KeyObject) => {
+    await storeKey(keyFile, deps.cipher, next)
+    key = next
+    return keyInfo(next)
+  }
+
+  handle(IpcChannel.keyInfo, NoArgs, async () => {
+    const current = await machineKey()
+    return current ? keyInfo(current) : null
+  })
+
+  handle(IpcChannel.generateKey, NoArgs, async () => {
+    // Replacing a key could lock its owner out of their accounts; importing is deliberate.
+    if (await machineKey()) throw new Error('This machine already has a key.')
+    return adopt(generateKey())
+  })
+
+  handle(IpcChannel.importKey, NoArgs, async (event) => {
+    const file = await deps.pickKeyFile(deps.windowFor(event.sender), 'import')
+    if (!file) return null
+    if ((await stat(file)).size > MAX_KEY_FILE_BYTES) throw new Error('That file is not a key.')
+    return adopt(parsePrivateKey(await readFile(file, 'utf8')))
+  })
+
+  handle(IpcChannel.exportKey, NoArgs, async (event) => {
+    const current = await machineKey()
+    if (!current) throw new Error('This machine has no key yet.')
+    const file = await deps.pickKeyFile(deps.windowFor(event.sender), 'export')
+    if (!file) return false
+    await writeFile(file, exportPrivateKey(current), { mode: 0o600 })
+    await chmod(file, 0o600) // also when the file existed with looser permissions
+    return true
+  })
+
+  handle(IpcChannel.signLogin, z.tuple([NonceSchema]), async (_event, [nonce]) => {
+    const origin = deps.server.current()
+    if (!origin) throw new Error('Choose a server first.')
+    const current = await machineKey()
+    if (!current) throw new Error('This machine has no key yet.')
+    return {
+      publicKey: keyInfo(current).publicKey,
+      origin,
+      signature: signLogin(current, origin, nonce),
+    }
+  })
+
+  // The browser does the provider's sign-in; only the chosen server's start URL is ever opened.
+  handle(IpcChannel.oauthSignIn, z.tuple([ProviderIdSchema]), async (_event, [provider]) => {
+    const server = deps.server.current()
+    if (!server) throw new Error('Choose a server first.')
+    const { verifier, challenge } = pkce()
+    const { port, code } = await loopback()
+    const start = new URL(`/api/oauth/${provider}/start`, server)
+    start.search = new URLSearchParams({ port: String(port), code_challenge: challenge }).toString()
+    await deps.openExternal(start.href)
+    return { code: await code, verifier }
+  })
+
+  handle(IpcChannel.getServer, NoArgs, async () => deps.server.current())
+
+  handle(IpcChannel.setServer, z.tuple([ServerUrlSchema.nullable()]), async (_event, [url]) =>
+    deps.server.change(url),
   )
 
-  handle(IpcChannel.storeCredentials, z.tuple([CredentialsSchema]), async (_event, [credentials]) =>
-    storeCredentials(credentialsFile, deps.cipher, credentials),
-  )
+  handle(IpcChannel.loadCredentials, NoArgs, async () => {
+    const file = credentials()
+    return file ? loadCredentials(file, deps.cipher) : null
+  })
 
-  handle(IpcChannel.clearCredentials, NoArgs, async () => removeFile(credentialsFile))
+  handle(IpcChannel.storeCredentials, z.tuple([CredentialsSchema]), async (_event, [value]) => {
+    const file = credentials()
+    if (!file) throw new Error('Choose a server first')
+    await storeCredentials(file, deps.cipher, value)
+  })
+
+  handle(IpcChannel.clearCredentials, NoArgs, async () => {
+    const file = credentials()
+    if (file) await removeFile(file)
+  })
 
   return {
     openLaunchTarget(sender, target) {
       attach(sender, target.root, target.file)
     },
+    pendingWrites: () => (writes.size > 0 ? Promise.allSettled(writes) : null),
   }
 }

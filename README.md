@@ -5,7 +5,48 @@ Three columns (files, source, preview), each toggled from the top left. See [PLA
 for the architecture and roadmap.
 
 - **Local folders.** Open a folder, edit its Markdown files, save with `Ctrl+S`. Unsaved drafts survive restarts.
-- **Shared documents.** Sign in to your co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
+- **Shared documents.** Connect to a co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
+- **Your own server.** There is no central server: anyone can run one with `docker compose up`.
+
+## Install the app
+
+Download the AppImage or the `.deb` from the [latest release](https://github.com/bae-alves/co-write/releases/latest) (Linux only):
+
+```sh
+chmod +x co-write-*.AppImage && ./co-write-*.AppImage   # or
+sudo apt install ./co-write-*-amd64.deb
+```
+
+Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. To write together, click
+**No server · Connect…** in the status bar and enter your server's address. co-write does not update
+itself; download a new release to upgrade.
+
+## Run your own server
+
+One container plus PostgreSQL, configured in one `.env`. Copy [`deploy/`](deploy) (the compose file
+and its `.env`) to the machine and start it:
+
+```sh
+cd deploy
+$EDITOR .env               # pick AUTH, set DATABASE_PASSWORD
+docker compose up -d       # the server on :8080, PostgreSQL in a named volume
+```
+
+The first line of `.env` decides how the instance works:
+
+- **`AUTH=none`** for a home server, a LAN or a VPN: no accounts, everyone who can reach the server
+  edits every document, and people only pick a name for their cursor. The server makes no outbound
+  connections at all. **Never expose such an instance to the internet.**
+- **`AUTH=accounts`** (the default) for anything public: per-document roles, and accounts that sign
+  in with a key the app keeps per machine (no passwords), optionally with GitHub or any OpenID
+  Connect provider. Put the server behind a reverse proxy with TLS (Caddy, nginx, Traefik) so the
+  app connects over `https://` and `wss://`; the proxy must pass WebSocket upgrades through for
+  `/ws/`. Then set `PUBLIC_URL` to the address people use (sign-ins are bound to it, and OAuth needs
+  it for its callback) and `TRUST_PROXY=true` (so rate limits see real client addresses).
+
+Upgrade with `docker compose pull && docker compose up -d`; pin a release with `CO_WRITE_VERSION`
+in `.env`. The image is `ghcr.io/bae-alves/co-write-server`, built from
+[`apps/server/Dockerfile`](apps/server/Dockerfile).
 
 ## Prerequisites
 
@@ -17,8 +58,10 @@ Node 22+, pnpm 10, JDK 21, Docker (for PostgreSQL).
 pnpm install
 docker compose up -d postgres      # PostgreSQL on :5432
 pnpm server:run                    # Ktor on :8080, migrates the database (see apps/server/.env.example)
-pnpm dev                           # Electron + Vite (see apps/desktop/.env.example)
+pnpm dev                           # Electron + Vite; connect to http://localhost:8080 from the status bar
 ```
+
+`AUTH=none pnpm server:run` runs the server without accounts.
 
 | Shortcut       | Action                     |
 | -------------- | -------------------------- |
@@ -42,7 +85,11 @@ CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e  # real Yjs clients agai
 
 ```sh
 pnpm package                       # Linux AppImage + .deb into apps/desktop/dist (Linux is the only target)
+docker build -t co-write-server apps/server
 ```
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`: it attaches the AppImage and the `.deb` to a
+GitHub Release and pushes the server image as `:vX.Y.Z` and `:latest`.
 
 ## Layout
 
@@ -50,6 +97,7 @@ pnpm package                       # Linux AppImage + .deb into apps/desktop/dis
 apps/desktop      Electron: src/main (privileged), src/preload (window.api), src/renderer (React)
 apps/server       Ktor: auth, documents, WebSocket rooms, PostgreSQL
 packages/shared   IPC and API contracts shared by main, preload and renderer
+deploy            docker compose file and .env for running an instance
 ```
 
 ## License

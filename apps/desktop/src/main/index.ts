@@ -1,14 +1,24 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, session } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net,
+  protocol,
+  safeStorage,
+  session,
+  shell,
+} from 'electron'
 import { buildCsp } from './csp'
 import { registerIpc } from './ipc'
 import { installMenu } from './menu'
 import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
+import { loadServer, storeServer } from './storage'
 import icon from '../../resources/icon.png?asset'
 
-const SERVER_ORIGIN = import.meta.env.MAIN_VITE_SERVER_URL ?? 'http://localhost:8080'
 const DEV_URL = process.env['ELECTRON_RENDERER_URL']
 const RENDERER_DIR = join(__dirname, '../renderer')
 
@@ -51,11 +61,14 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-void app.whenReady().then(() => {
-  const csp = buildCsp({ dev: Boolean(DEV_URL), serverOrigin: SERVER_ORIGIN })
+void app.whenReady().then(async () => {
+  // The server the user chose; the CSP lets the renderer reach it and nothing else.
+  const serverFile = join(app.getPath('userData'), 'server.json')
+  let server = await loadServer(serverFile)
+  const csp = () => buildCsp({ dev: Boolean(DEV_URL), serverOrigin: server })
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
-      responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] },
+      responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp()] },
     })
   })
   protocol.handle(APP_SCHEME, async (request) => {
@@ -63,7 +76,7 @@ void app.whenReady().then(() => {
     if (!file) return new Response('Not found', { status: 404 })
     const response = await net.fetch(pathToFileURL(file).href)
     const headers = new Headers(response.headers)
-    headers.set('Content-Security-Policy', csp)
+    headers.set('Content-Security-Policy', csp())
     return new Response(response.body, { status: response.status, headers })
   })
   // No camera, microphone, notifications, … for the renderer.
@@ -81,6 +94,23 @@ void app.whenReady().then(() => {
         : await dialog.showOpenDialog(options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     },
+    pickKeyFile: async (window, purpose) => {
+      const filters = [{ name: 'PEM key', extensions: ['pem'] }]
+      if (purpose === 'import') {
+        const options = { title: 'Import Key', filters, properties: ['openFile' as const] }
+        const result = window
+          ? await dialog.showOpenDialog(window, options)
+          : await dialog.showOpenDialog(options)
+        return result.canceled ? null : (result.filePaths[0] ?? null)
+      }
+      const options = { title: 'Export Private Key', filters, defaultPath: 'co-write-key.pem' }
+      const result = window
+        ? await dialog.showSaveDialog(window, options)
+        : await dialog.showSaveDialog(options)
+      return result.canceled ? null : (result.filePath ?? null)
+    },
+    openExternal: (url) => shell.openExternal(url),
+    trashItem: (path) => shell.trashItem(path),
     appOrigin: DEV_URL ? new URL(DEV_URL).origin : APP_ORIGIN,
     userDataDir: app.getPath('userData'),
     cipher: {
@@ -90,8 +120,25 @@ void app.whenReady().then(() => {
       encrypt: (plain) => safeStorage.encryptString(plain),
       decrypt: (bytes) => safeStorage.decryptString(Buffer.from(bytes)),
     },
+    server: {
+      current: () => server,
+      async change(url) {
+        await storeServer(serverFile, url)
+        server = url
+        // A page keeps the CSP it loaded with: reload so every window may reach the new server.
+        for (const win of BrowserWindow.getAllWindows()) win.webContents.reload()
+      },
+    },
   })
   installMenu(Boolean(DEV_URL))
+
+  // Closing windows flushes their drafts; let those writes land before the process exits.
+  app.on('will-quit', (event) => {
+    const writes = ipc.pendingWrites()
+    if (!writes) return
+    event.preventDefault()
+    void writes.then(() => app.quit())
+  })
 
   // argv is `co-write [path]` packaged and `electron . [path]` in development.
   const openWindow = async (argv: readonly string[], cwd: string): Promise<void> => {

@@ -23,6 +23,8 @@ export interface WorkbenchDeps {
 }
 
 export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
+  /** The layout to restore next time: excludes changes made with `remember: false`. */
+  let remembered = DEFAULT_COLUMNS
   const ready = (): Extract<Workbench, { tag: 'ready' }> => {
     const state = model.getState().state
     if (state.tag === 'ready') return state
@@ -32,6 +34,7 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
       dialog: null,
     }
     model.getState().go(next)
+    remembered = next.columns
     return next
   }
 
@@ -54,7 +57,10 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
       }
       const columns = { ...state.columns, [column]: visible }
       model.getState().go({ ...state, columns })
-      if (remember) repository.storeColumns(columns)
+      if (remember) {
+        remembered = { ...remembered, [column]: visible }
+        repository.storeColumns(remembered)
+      }
     },
 
     /** Makes a column visible (e.g. opening a file brings the source back). */
@@ -67,10 +73,13 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
     },
 
     /**
-     * Runs a dialog's action: busy while it runs, closed when it returns null, kept open with
-     * the returned message otherwise.
+     * Runs a dialog's action: busy while it runs, closed when it returns null (unless
+     * `keepOpen`: actions inside a dialog), kept open with the returned message otherwise.
      */
-    async submitDialog(action: () => Promise<string | null>): Promise<void> {
+    async submitDialog(
+      action: () => Promise<string | null>,
+      { keepOpen = false } = {},
+    ): Promise<void> {
       const before = ready().dialog
       if (!before || before.busy) return
       model.getState().go({ ...ready(), dialog: { ...before, busy: true, error: null } })
@@ -79,7 +88,8 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
       )
       const now = ready()
       if (now.dialog?.kind !== before.kind) return // closed or replaced meanwhile
-      model.getState().go({ ...now, dialog: error ? { ...now.dialog, busy: false, error } : null })
+      const stay = error !== null || keepOpen
+      model.getState().go({ ...now, dialog: stay ? { ...now.dialog, busy: false, error } : null })
     },
 
     closeDialog(): void {

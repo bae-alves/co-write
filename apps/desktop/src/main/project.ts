@@ -102,6 +102,22 @@ export async function createProjectFile(root: string, path: string): Promise<voi
   await handle.close()
 }
 
+/** Moves a Markdown file to the system trash (`trash`: Electron's `shell.trashItem`). */
+export async function trashProjectFile(
+  root: string,
+  path: string,
+  trash: (absolute: string) => Promise<void>,
+): Promise<void> {
+  if (!isMarkdownFile(path)) throw new Error(`Only Markdown files can be deleted: ${path}`)
+  const absolute = await resolveInsideRoot(root, path)
+  // Symlinks (never listed) would trash their target instead, which may not even be Markdown.
+  if (absolute !== join(await realpath(root), ...path.split('/'))) {
+    throw new Error(`Not a file in the project: ${path}`)
+  }
+  if (!(await stat(absolute)).isFile()) throw new Error(`Not a file: ${path}`)
+  await trash(absolute)
+}
+
 /**
  * Watches the project and reports tree changes (debounced) and changes to individual Markdown
  * files. Returns a function that stops watching.

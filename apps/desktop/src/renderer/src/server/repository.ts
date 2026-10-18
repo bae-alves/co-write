@@ -1,7 +1,18 @@
 import type { CoWriteApi } from '@co-write/shared'
 
-/** Where the Ktor server lives. Fixed at build time; the CSP only allows this origin. */
-export const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:8080'
+let server: string | null = null
+
+/**
+ * Reads the server chosen in this app (an origin), once at startup. Choosing another one reloads
+ * the page (main's CSP follows the server), so it never changes while the page lives.
+ */
+export async function loadServer(): Promise<string | null> {
+  server = (await desktopApi()?.getServer()) ?? null
+  return server
+}
+
+/** The server loaded by `loadServer`, or null when none is chosen. */
+export const serverUrl = (): string | null => server
 
 export class ApiError extends Error {
   constructor(
@@ -18,15 +29,16 @@ const TIMEOUT_MS = 10_000
 /** Shared HTTP plumbing for feature repositories that talk to the server's JSON API. */
 export async function apiRequest<T>(
   path: string,
-  options: { method?: string; token?: string; body?: unknown } = {},
+  options: { method?: string; token?: string | null; body?: unknown } = {},
 ): Promise<T> {
+  if (!server) throw new ApiError(0, 'Choose a server first.')
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (options.token) headers['Authorization'] = `Bearer ${options.token}`
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
 
   let response: Response
   try {
-    response = await fetch(new URL(path, SERVER_URL), {
+    response = await fetch(new URL(path, server), {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -50,4 +62,11 @@ export async function apiRequest<T>(
 /** `window.api`, or `null` when the renderer runs outside Electron (e.g. in a plain browser). */
 export function desktopApi(): CoWriteApi | null {
   return (window as Window & { api?: CoWriteApi }).api ?? null
+}
+
+/** `window.api`; outside Electron, throws `error`. */
+export function requireApi(error: string): CoWriteApi {
+  const api = desktopApi()
+  if (!api) throw new Error(error)
+  return api
 }
