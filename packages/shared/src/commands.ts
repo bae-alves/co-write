@@ -210,6 +210,13 @@ export const COMMANDS = [
   { id: 'toggle-task-done', label: 'Toggle Task Done', menu: 'format', group: 'list' },
   { id: 'format-table', label: 'Align Table', menu: 'format', group: 'tidy' },
   {
+    id: 'command-palette',
+    label: 'Command Palette…',
+    menu: 'view',
+    group: 'palette',
+    accelerator: 'Ctrl+Shift+P',
+  },
+  {
     id: 'toggle-files',
     label: 'Toggle Files',
     menu: 'view',

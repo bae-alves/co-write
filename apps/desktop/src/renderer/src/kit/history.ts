@@ -7,6 +7,8 @@ export interface History<Place> {
   /** The place before `here`, or null if there is none. `here` is what `forward` returns to. */
   back(here: Place | null): Place | null
   forward(here: Place | null): Place | null
+  /** Whether there is somewhere to go. */
+  leads(direction: 'back' | 'forward', here: Place | null): boolean
   /** Replaces every place by what `change` makes of it; null forgets it. */
   update(change: (place: Place) => Place | null): void
 }
@@ -31,6 +33,8 @@ export function createHistory<Place>(same: (a: Place, b: Place) => boolean): His
     },
     back: (here) => travel(behind, ahead, here),
     forward: (here) => travel(ahead, behind, here),
+    leads: (direction, here) =>
+      (direction === 'back' ? behind : ahead).some((place) => here === null || !same(place, here)),
     update(change) {
       const changed = (places: Place[]) => places.map(change).filter((place) => place !== null)
       behind = changed(behind)

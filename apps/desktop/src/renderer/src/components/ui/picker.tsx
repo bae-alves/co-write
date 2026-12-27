@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils'
 export interface PickerItem {
   readonly id: string
   readonly content: ReactNode
+  /** Shown, but not to be had now. */
+  readonly disabled?: boolean
 }
 
 /**
@@ -101,11 +103,13 @@ export function Picker({
                 ref={index === selected ? current : undefined}
                 role="option"
                 aria-selected={index === selected}
+                aria-disabled={item.disabled || undefined}
                 onMouseDown={(event) => event.preventDefault()} // the field keeps the focus
                 onClick={() => onChoose(index)}
                 className={cn(
                   'flex h-7 cursor-pointer items-center gap-2 rounded-md px-2.5 text-[13px] text-subtle-foreground [&_svg]:size-3.5 [&_svg]:shrink-0',
                   index === selected ? 'bg-primary/20 text-foreground' : 'hover:bg-surface/60',
+                  item.disabled && 'cursor-default opacity-45',
                 )}
               >
                 {item.content}

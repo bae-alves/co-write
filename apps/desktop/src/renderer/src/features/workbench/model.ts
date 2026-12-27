@@ -6,6 +6,7 @@ export type DialogKind =
   | 'new-file'
   | 'rename'
   | 'quick-open'
+  | 'command-palette'
   | 'settings'
   | 'new-shared'
   | 'share'

@@ -469,6 +469,12 @@ export function createDocumentIntents(deps: DocumentDeps) {
       if (deps.autoSave() === 'blur' && deps.projectIsOpen()) await autoSave()
     },
 
+    /** Whether there is anywhere to go back or forward to. */
+    places(): { readonly back: boolean; readonly forward: boolean } {
+      const at = here()
+      return { back: history.leads('back', at), forward: history.leads('forward', at) }
+    },
+
     /** Where the editor that just opened should put the cursor, if anywhere. */
     takePlace(): Place | null {
       const taken = place

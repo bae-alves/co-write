@@ -25,6 +25,19 @@ describe('history', () => {
     expect(history.forward('a')).toBe('b, further down')
   })
 
+  it('knows whether there is somewhere to go', () => {
+    expect([history.leads('back', 'a'), history.leads('forward', null)]).toEqual([false, false])
+    history.leave('a')
+    expect(history.leads('back', 'a')).toBe(false) // that would be going nowhere
+    expect(history.leads('back', 'b')).toBe(true)
+    expect(history.leads('back', null)).toBe(true)
+    history.leave('b')
+    expect(history.leads('back', 'b')).toBe(true)
+    expect(history.back('b')).toBe('a')
+    expect([history.leads('back', 'a'), history.leads('forward', 'a')]).toEqual([false, true])
+    expect(history.forward('a')).toBe('b') // asking has changed nothing
+  })
+
   it('has nothing ahead once one goes somewhere else', () => {
     history.leave('a')
     history.back('b')

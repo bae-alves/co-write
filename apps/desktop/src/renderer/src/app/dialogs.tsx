@@ -5,6 +5,7 @@ import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
 import { AccountKeys, MachineKey, ProviderButtons } from '@/features/account/view'
 import { isRemoteOpen, useDocument } from '@/features/document/model'
+import { PaletteDialog } from '@/features/palette/view'
 import { projectIntents } from '@/features/project/intent'
 import { RenameDialog } from '@/features/project/view'
 import { QuickOpenDialog } from '@/features/quick-open/view'
@@ -58,6 +59,9 @@ export function Dialogs() {
 
     case 'quick-open':
       return <QuickOpenDialog onClose={close} />
+
+    case 'command-palette':
+      return <PaletteDialog onClose={close} />
 
     case 'settings':
       return (

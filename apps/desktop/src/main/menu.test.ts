@@ -162,6 +162,8 @@ describe('commandItems', () => {
   it('gives another menu (the context menu) the same items', () => {
     const items = commandItems('view', () => {})
     expect(items.map((item) => item.id ?? item.type)).toEqual([
+      'command-palette',
+      'separator',
       'toggle-files',
       'toggle-source',
       'toggle-preview',
