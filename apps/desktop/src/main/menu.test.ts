@@ -166,6 +166,8 @@ describe('commandItems', () => {
       'toggle-source',
       'toggle-preview',
       'separator',
+      'show-outline',
+      'separator',
       'toggle-wrap',
     ])
   })

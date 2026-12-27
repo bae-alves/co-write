@@ -109,13 +109,6 @@ describe('Sidebar', () => {
       fireEvent.click(screen.getByRole('button', { name }))
     expect(showSidebar.mock.calls).toEqual([['outline'], ['search'], ['files']])
   })
-
-  it('needs no switch for one view', () => {
-    show(true, true, true)
-    render(<Sidebar files={views.files} />)
-    expect(screen.queryByRole('toolbar')).toBeNull()
-    expect(screen.getByRole('button', { name: 'a.md' })).toBeTruthy()
-  })
 })
 
 const none: Project = { tag: 'none', error: null, recent: [] }

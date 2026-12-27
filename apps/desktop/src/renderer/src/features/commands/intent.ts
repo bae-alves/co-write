@@ -81,6 +81,7 @@ export const commandIntents = createCommandIntents({
     'toggle-files': () => workbenchIntents.toggle('files'),
     'toggle-source': () => workbenchIntents.toggle('source'),
     'toggle-preview': () => workbenchIntents.toggle('preview'),
+    'show-outline': () => workbenchIntents.showSidebar('outline'),
     'toggle-wrap': () => settingsIntents.toggle('wrap'),
   },
 })

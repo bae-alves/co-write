@@ -1,7 +1,7 @@
 import type { Element, ElementContent, Root } from 'hast'
 import rehypeKatex from 'rehype-katex'
 import { unified } from 'unified'
-import { classesOf, replaceElements, textOf } from './hast'
+import { classesOf, eachElement, replaceElements, textOf } from './hast'
 
 /** What remark-math makes of `$$` on lines of their own, and a code block in the language `math`. */
 export const isDisplayFormula = ({ tagName, children }: Element): boolean =>
@@ -23,3 +23,13 @@ const renderWithKatex = (formula: Element): ElementContent[] =>
 
 /** Renders formulas with KaTeX. */
 export const rehypeFormulas = (render = renderWithKatex) => replaceElements(keyOf, render)
+
+/** The source of a formula that KaTeX rendered as `element`; null if that is something else. */
+export function texOf(element: Element): string | null {
+  if (!classesOf(element).includes('katex')) return null
+  let tex: string | null = null
+  eachElement(element, (part) => {
+    if (part.tagName === 'annotation') tex = textOf(part)
+  })
+  return tex
+}

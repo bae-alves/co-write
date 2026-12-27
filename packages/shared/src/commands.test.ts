@@ -39,7 +39,8 @@ describe('command catalog', () => {
   })
 
   it.each([
-    ['open-file', 'file', 'Ctrl+Shift+O'],
+    ['open-file', 'file', undefined],
+    ['show-outline', 'view', 'Ctrl+Shift+O'],
     ['save-as', 'file', 'Ctrl+Shift+S'],
     ['find', 'edit', 'Ctrl+F'],
     ['replace', 'edit', 'Ctrl+H'],
@@ -63,7 +64,8 @@ describe('command catalog', () => {
     ['task-list', 'format', 'Ctrl+Shift+9'],
     ['quote', 'format', 'Ctrl+Shift+.'],
   ] as const)('puts %s in the %s menu', (id, menu, accelerator) => {
-    expect(commandById(id)).toMatchObject({ menu, accelerator })
+    expect(commandById(id).menu).toBe(menu)
+    expect(commandById(id).accelerator).toBe(accelerator)
   })
 
   it('only shows the shortcuts of formats, which the editor handles', () => {

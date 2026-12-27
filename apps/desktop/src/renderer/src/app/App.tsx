@@ -3,6 +3,7 @@ import { accountIntents } from '@/features/account/intent'
 import { commandIntents } from '@/features/commands/intent'
 import { documentIntents } from '@/features/document/intent'
 import { SourceView } from '@/features/document/view'
+import { OutlineView } from '@/features/outline/view'
 import { PreviewView } from '@/features/preview/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
 import { settingsIntents } from '@/features/settings/intent'
@@ -49,6 +50,7 @@ export function App() {
               </>
             }
             search={<SearchView />}
+            outline={<OutlineView />}
           />
         }
         source={<SourceView />}

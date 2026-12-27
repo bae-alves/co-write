@@ -1,4 +1,4 @@
-import type { Element, Root } from 'hast'
+import type { Element, ElementContent, Root } from 'hast'
 import rehypeSanitize, { defaultSchema, type Options as Schema } from 'rehype-sanitize'
 import rehypeSlug from 'rehype-slug'
 import remarkFrontmatter from 'remark-frontmatter'
@@ -8,7 +8,7 @@ import remarkParse from 'remark-parse'
 import remarkRehype, { type Options as RehypeOptions } from 'remark-rehype'
 import { unified } from 'unified'
 import { rehypeDiagrams } from './diagrams'
-import { isDisplayFormula, rehypeFormulas } from './formulas'
+import { isDisplayFormula, rehypeFormulas, texOf } from './formulas'
 import { frontMatterElement } from './front-matter'
 import { eachElement, textOf } from './hast'
 import { rehypeHighlight } from './highlight'
@@ -99,23 +99,33 @@ export interface Heading {
   readonly line: number
 }
 
-/** The headings of a Markdown source, in order, with their ids as in the preview. */
-export function headingsOf(markdown: string): Heading[] {
+/** The text of an element as its source has it: formulas in TeX. */
+const sourceText = (node: ElementContent): string =>
+  node.type !== 'element' ? textOf(node) : (texOf(node) ?? node.children.map(sourceText).join(''))
+
+function collectHeadings(tree: Root, prefix: string): Heading[] {
   const headings: Heading[] = []
-  eachElement(parser.runSync(parser.parse(markdown)) as Root, (element) => {
+  eachElement(tree, (element) => {
     const [, level] = /^h([1-6])$/.exec(element.tagName) ?? []
     const line = element.position?.start.line
     // The heading of the footnotes is nowhere in the source.
     if (!level || !line) return
     headings.push({
-      id: String(element.properties['id']),
-      text: textOf(element).replace(/\s+/g, ' ').trim(),
+      id: String(element.properties['id']).slice(prefix.length),
+      text: sourceText(element).replace(/\s+/g, ' ').trim(),
       level: Number(level),
       line,
     })
   })
   return headings
 }
+
+/** The headings of a Markdown source, in order, with their ids as in the preview. */
+export const headingsOf = (markdown: string): Heading[] =>
+  collectHeadings(parser.runSync(parser.parse(markdown)) as Root, '')
+
+/** The same, of what `renderMarkdown` made of the source. */
+export const headingsIn = (tree: Root): Heading[] => collectHeadings(tree, ID_PREFIX)
 
 /** The source line of the rendered top-level block that has or contains the element `id`. */
 export function lineOfId(tree: Root, id: string): number | null {

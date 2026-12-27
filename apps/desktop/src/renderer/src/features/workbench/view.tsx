@@ -80,31 +80,28 @@ const SIDEBAR = [
 ] as const
 
 /** The files column. The views that don't show stay as they are, hidden, as columns do. */
-export function Sidebar(views: Partial<Record<SidebarView, ReactNode>>) {
+export function Sidebar(views: Record<SidebarView, ReactNode>) {
   const shown = useWorkbench((s) => (s.state.tag === 'ready' ? s.state.sidebar : 'files'))
-  const offered = SIDEBAR.filter(({ view }) => views[view])
   return (
     <>
-      {offered.length > 1 && (
-        <div
-          role="toolbar"
-          aria-label="Sidebar"
-          className="flex shrink-0 items-center gap-0.5 px-1.5 pt-1"
-        >
-          {offered.map(({ view, label, Icon }) => (
-            <IconButton
-              key={view}
-              label={label}
-              aria-pressed={view === shown}
-              className={cn(view === shown && 'bg-raised text-primary')}
-              onClick={() => workbenchIntents.showSidebar(view)}
-            >
-              <Icon />
-            </IconButton>
-          ))}
-        </div>
-      )}
-      {offered.map(({ view }) => (
+      <div
+        role="toolbar"
+        aria-label="Sidebar"
+        className="flex shrink-0 items-center gap-0.5 px-1.5 pt-1"
+      >
+        {SIDEBAR.map(({ view, label, Icon }) => (
+          <IconButton
+            key={view}
+            label={label}
+            aria-pressed={view === shown}
+            className={cn(view === shown && 'bg-raised text-primary')}
+            onClick={() => workbenchIntents.showSidebar(view)}
+          >
+            <Icon />
+          </IconButton>
+        ))}
+      </div>
+      {SIDEBAR.map(({ view }) => (
         <div key={view} hidden={view !== shown} className="flex min-h-0 flex-1 flex-col">
           {views[view]}
         </div>

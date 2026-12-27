@@ -99,7 +99,7 @@ export function SourceView() {
       createEditorHandle(editor, () => binding.undoManager.stopCapturing()),
     )
     const place = documentIntents.takePlace()
-    if (place) editorIntents.revealLine(place.line, place.match)
+    if (place) documentIntents.show(place)
     return () => {
       detach()
       view.current = null

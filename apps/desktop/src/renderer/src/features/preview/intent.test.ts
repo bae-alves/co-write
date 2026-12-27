@@ -321,6 +321,22 @@ describe('preview intents', () => {
     })
   })
 
+  it('shows a line, again each time it is asked to, and leads', () => {
+    const { intents, state } = setup()
+    intents.showLine(3) // there is nothing yet
+    expect(state()).toEqual({ tag: 'empty' })
+    intents.textChanged('# a')
+    intents.sourceShows(false)
+    intents.lead('source') // its cursor went along
+    intents.showLine(3)
+    const first = state()
+    expect(first).toMatchObject({ leader: 'preview', target: { line: 3 } })
+    intents.followSource(97)
+    expect(state()).toBe(first)
+    intents.showLine(3)
+    expect(state()).not.toBe(first)
+  })
+
   it('takes the cursor along to an anchor, and still leads', () => {
     const { intents, placeCursor, state } = setup()
     // Moving the cursor makes the source lead, as in the document view.

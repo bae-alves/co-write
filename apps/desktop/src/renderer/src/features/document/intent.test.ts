@@ -102,11 +102,19 @@ function fakeRemote(docId: string, initial = '') {
 const state = () => useDocument.getState().state
 
 function setup(options: { repository?: Partial<DocumentRepository>; token?: string | null } = {}) {
-  const preview = { opened: vi.fn(), imageOpened: vi.fn(), textChanged: vi.fn(), clear: vi.fn() }
+  const preview = {
+    opened: vi.fn(),
+    imageOpened: vi.fn(),
+    textChanged: vi.fn(),
+    showLine: vi.fn(),
+    clear: vi.fn(),
+  }
   const sessionRejected = vi.fn()
   const editor = {
     line: vi.fn((): number | null => 7),
+    shows: vi.fn(() => true),
     reveal: vi.fn(),
+    placeCursor: vi.fn(),
     keepLine: vi.fn((change: () => void) => change()),
   }
   const repository: DocumentRepository = {
@@ -371,6 +379,32 @@ describe('local documents', () => {
       expect(editor.reveal).toHaveBeenLastCalledWith(at(5))
       expect(where()).toEqual(['a.md', null])
       expect(editor.reveal).toHaveBeenCalledTimes(2)
+    })
+
+    it('goes to a place of the open document, to come back from', async () => {
+      const { intents, editor, preview, line } = setupTrip()
+      await intents.openLocal('a.md')
+      line(5)
+      intents.goTo({ line: 80, match: { col: 2, length: 3 } })
+      expect(editor.reveal).toHaveBeenLastCalledWith({ line: 80, match: { col: 2, length: 3 } })
+      line(80)
+      await intents.back()
+      expect(editor.reveal).toHaveBeenLastCalledWith(at(5))
+      expect(preview.showLine).not.toHaveBeenCalled()
+      expect(editor.placeCursor).not.toHaveBeenCalled()
+    })
+
+    it('leaves the source hidden for someone who only reads, but takes its cursor along', async () => {
+      const { intents, editor, preview, line } = setupTrip()
+      await intents.openLocal('a.md')
+      editor.shows.mockReturnValue(false)
+      line(5)
+      intents.goTo(at(80))
+      line(80)
+      await intents.back()
+      expect(preview.showLine.mock.calls).toEqual([[80], [5]])
+      expect(editor.placeCursor.mock.calls).toEqual([[80], [5]])
+      expect(editor.reveal).not.toHaveBeenCalled()
     })
 
     it('does not count opening what is open already', async () => {

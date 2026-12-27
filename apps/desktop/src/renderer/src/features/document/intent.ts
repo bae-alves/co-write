@@ -13,6 +13,7 @@ import { useAccount } from '@/features/account/model'
 import { editorIntents } from '@/features/editor/intent'
 import { useEditor } from '@/features/editor/model'
 import { previewIntents } from '@/features/preview/intent'
+import { useWorkbench } from '@/features/workbench/model'
 import type { Place } from '@/kit/editor-handle'
 import { message } from '@/kit/errors'
 import { createHistory } from '@/kit/history'
@@ -45,12 +46,17 @@ export interface DocumentDeps {
     /** An image file, which the preview loads by itself. */
     imageOpened(path: string): void
     textChanged(text: string): void
+    showLine(line: number): void
     clear(): void
   }
   readonly editor: {
     /** The line of the cursor; null without an editor. */
     line(): number | null
+    /** Whether the source column shows. */
+    shows(): boolean
     reveal(place: Place): void
+    /** Without scrolling there or taking the focus. */
+    placeCursor(line: number): void
     /** Runs something that replaces the text, without moving the cursor to another line. */
     keepLine(change: () => void): void
   }
@@ -194,7 +200,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
 
   async function showLocal(path: string, at?: Place): Promise<void> {
     if (isShown({ kind: 'local', path })) {
-      if (at) editor.reveal(at)
+      if (at) show(at)
       return
     }
     const kind = fileKind(path) ?? 'markdown'
@@ -234,7 +240,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
     { seed, at }: { seed?: string | undefined; at?: Place } = {},
   ): Promise<void> {
     if (isShown({ kind: 'remote', docId })) {
-      if (at) editor.reveal(at)
+      if (at) show(at)
       return
     }
     const ref = { kind: 'remote' as const, docId }
@@ -281,6 +287,13 @@ export function createDocumentIntents(deps: DocumentDeps) {
     )
   }
 
+  /** Shows a place of the open document in the source, or in the preview if there is only that. */
+  const show = (at: Place): void => {
+    if (editor.shows()) return editor.reveal(at)
+    editor.placeCursor(at.line)
+    preview.showLine(at.line)
+  }
+
   /** Whether that document is open already. */
   const isShown = (ref: DocRef): boolean => {
     const now = state()
@@ -325,6 +338,14 @@ export function createDocumentIntents(deps: DocumentDeps) {
     async openRemote(docId: string, title: string, role: Role, seed?: string): Promise<void> {
       if (!isShown({ kind: 'remote', docId })) leavePlace()
       await showRemote(docId, title, role, { seed })
+    },
+
+    show,
+
+    /** Shows another place of the open document, to come back from. */
+    goTo(at: Place): void {
+      leavePlace()
+      show(at)
     },
 
     /** Remembers the place in the open document, before something else is shown of it. */
@@ -484,6 +505,11 @@ export const documentIntents = createDocumentIntents({
       const state = useEditor.getState().state
       return state.tag === 'attached' ? state.line : null
     },
+    shows: () => {
+      const { state } = useWorkbench.getState()
+      return state.tag === 'ready' && state.columns.source
+    },
+    placeCursor: (line) => editorIntents.placeCursor(line),
     reveal: ({ line, match }) => editorIntents.revealLine(line, match),
     keepLine: (change) => editorIntents.keepLine(change),
   },

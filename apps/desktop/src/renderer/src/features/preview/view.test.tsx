@@ -101,6 +101,17 @@ describe('PreviewView', () => {
       expect(moved).toHaveBeenCalledExactlyOnceWith(250) // by this test
     })
 
+    it('goes to a line it is told to show, and takes the source along', () => {
+      const scrollSource = vi.spyOn(editorIntents, 'scrollToLine').mockReturnValue()
+      act(() => previewIntents.textChanged(markdown))
+      act(() => previewIntents.showLine(5))
+      expect(page().scrollTop).toBe(400)
+      expect(scrollSource).toHaveBeenLastCalledWith(5)
+      page().scrollTop = 0
+      act(() => previewIntents.showLine(5))
+      expect(page().scrollTop).toBe(400)
+    })
+
     it('does not jump back when only the leader changes', () => {
       act(() => previewIntents.textChanged(markdown))
       act(() => previewIntents.revealAnchor('x'))

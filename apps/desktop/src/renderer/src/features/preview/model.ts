@@ -14,8 +14,11 @@ export type Preview =
       readonly anchorLine: number
       /** The column the reader is scrolling. The other one follows, and its own scrolling is ignored. */
       readonly leader: Side
-      /** The element a followed link points at. A new object each time, so it can be jumped to again. */
-      readonly target: { readonly id: string } | null
+      /**
+       * The element a followed link points at, or the source line to show. A new object each time, so
+       * it can be jumped to again.
+       */
+      readonly target: { readonly id: string } | { readonly line: number } | null
     }
   | {
       readonly tag: 'drawing'

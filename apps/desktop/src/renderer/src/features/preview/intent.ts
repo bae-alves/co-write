@@ -116,6 +116,13 @@ export function createPreviewIntents({
       follow('source', line)
     },
 
+    /** Shows `line` at the top, wherever the reader is. */
+    showLine(line: number): void {
+      const { state } = model.getState()
+      if (state.tag !== 'rendered') return
+      model.getState().go({ ...state, leader: 'preview', target: { line } })
+    },
+
     /** The preview scrolled; the source follows if the preview leads. */
     followPreview(line: number): void {
       if (follow('preview', line)) scrollSource(line)

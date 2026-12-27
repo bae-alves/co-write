@@ -1,6 +1,6 @@
 import { toHtml } from 'hast-util-to-html'
 import { describe, expect, it } from 'vitest'
-import { blockLines, headingsOf, lineOfId, renderMarkdown } from './markdown'
+import { blockLines, headingsIn, headingsOf, lineOfId, renderMarkdown } from './markdown'
 
 const html = (markdown: string) => toHtml(renderMarkdown(markdown))
 
@@ -138,6 +138,33 @@ describe('renderMarkdown', () => {
       { id: 'olá-você--eu-1', text: 'Olá você & eu', level: 1, line: 10 },
     ])
     for (const { id } of found) expect(html(markdown)).toContain(`id="user-content-${id}"`)
+  })
+
+  it('lists the headings of what it rendered as those of the source', () => {
+    const markdown = [
+      '---',
+      'title: x',
+      '---',
+      '# The `code` & $x^2$ law',
+      '',
+      '> ## User content',
+      '>',
+      '> text[^1]',
+      '',
+      '- # in a list',
+      '',
+      '## user-content-odd $\\badmacro{$',
+      '',
+      '[^1]: note',
+    ].join('\n')
+    const found = headingsIn(renderMarkdown(markdown))
+    expect(found).toEqual(headingsOf(markdown))
+    expect(found.map(({ text, line }) => [text, line])).toEqual([
+      ['The code & x^2 law', 4],
+      ['User content', 6],
+      ['in a list', 10],
+      ['user-content-odd \\badmacro{', 12],
+    ])
   })
 
   it('links footnotes to ids that exist, prefixed only once', () => {

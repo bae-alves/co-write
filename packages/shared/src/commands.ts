@@ -26,13 +26,7 @@ export const COMMANDS = [
     group: 'open',
     accelerator: 'Ctrl+O',
   },
-  {
-    id: 'open-file',
-    label: 'Open File…',
-    menu: 'file',
-    group: 'open',
-    accelerator: 'Ctrl+Shift+O',
-  },
+  { id: 'open-file', label: 'Open File…', menu: 'file', group: 'open' },
   { id: 'new-file', label: 'New File…', menu: 'file', group: 'open', accelerator: 'Ctrl+N' },
   { id: 'save', label: 'Save', menu: 'file', group: 'save', accelerator: 'Ctrl+S' },
   {
@@ -232,6 +226,13 @@ export const COMMANDS = [
     menu: 'view',
     group: 'columns',
     accelerator: 'Ctrl+Shift+V',
+  },
+  {
+    id: 'show-outline',
+    label: 'Outline',
+    menu: 'view',
+    group: 'sidebar',
+    accelerator: 'Ctrl+Shift+O',
   },
   {
     id: 'toggle-wrap',

@@ -177,12 +177,15 @@ export function PreviewView() {
   }
 
   const target = state.tag === 'rendered' ? state.target : null
-  const reveal = useEffectEvent((id: string) => {
-    scroller.current?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView()
+  const reveal = useEffectEvent((place: NonNullable<typeof target>) => {
+    const page = scroller.current
+    if (!page) return
+    if ('line' in place) page.scrollTop = topOf(anchorsOf(page, lines), place.line)
+    else page.querySelector(`#${CSS.escape(place.id)}`)?.scrollIntoView()
     report()
   })
   useEffect(() => {
-    if (target) reveal(target.id)
+    if (target) reveal(target)
   }, [target])
 
   if (state.tag === 'empty') return <Nothing />
