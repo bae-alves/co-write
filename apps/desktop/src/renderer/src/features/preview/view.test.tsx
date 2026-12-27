@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from './intent'
 import { PreviewView } from './view'
@@ -41,6 +42,37 @@ describe('PreviewView', () => {
     act(() => previewIntents.revealAnchor('hello'))
     expect(toJsxRuntime).not.toHaveBeenCalled()
     expect(scrolledInto).toEqual(['user-content-hello'])
+  })
+
+  describe('double-click', () => {
+    const markdown = '# Hello\n\n- one\n- two\n\n[a link](b.md)\n\n$$\nx\n$$\n'
+    const setup = () => {
+      const revealLine = vi.spyOn(editorIntents, 'revealLine').mockReturnValue()
+      act(() => previewIntents.textChanged(markdown))
+      return revealLine
+    }
+
+    it('goes to the source of the block', () => {
+      const revealLine = setup()
+      fireEvent.doubleClick(screen.getByText('Hello'))
+      fireEvent.doubleClick(screen.getByText('two'))
+      expect(revealLine.mock.calls).toEqual([[1], [3]])
+    })
+
+    it('works on a formula', () => {
+      const revealLine = setup()
+      const formula = document.querySelector('.katex-html')
+      if (!formula) throw new Error('expected a formula')
+      fireEvent.doubleClick(formula)
+      expect(revealLine).toHaveBeenCalledExactlyOnceWith(8)
+    })
+
+    it('does nothing on links and between blocks', () => {
+      const revealLine = setup()
+      fireEvent.doubleClick(screen.getByText('a link'))
+      fireEvent.doubleClick(screen.getByRole('article'))
+      expect(revealLine).not.toHaveBeenCalled()
+    })
   })
 
   it('follows links instead of navigating the window', () => {

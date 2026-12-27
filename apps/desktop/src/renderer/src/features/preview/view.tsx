@@ -1,6 +1,7 @@
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { usePreview } from './model'
 
@@ -10,6 +11,13 @@ function followLink(event: MouseEvent) {
   if (!link) return
   event.preventDefault()
   void linkIntents.follow(link.getAttribute('href') ?? '')
+}
+
+/** Double-clicking a block goes to its Markdown. */
+function goToSource(event: MouseEvent) {
+  const clicked = event.target as HTMLElement
+  const line = clicked.closest<HTMLElement>('[data-line]')?.dataset['line']
+  if (line && !clicked.closest('a')) editorIntents.revealLine(Number(line))
 }
 
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
@@ -52,6 +60,7 @@ export function PreviewView() {
       ref={scroller}
       className="relative min-h-0 flex-1 overflow-y-auto"
       onClick={followLink}
+      onDoubleClick={goToSource}
       aria-label="Preview"
       role="document"
     >
