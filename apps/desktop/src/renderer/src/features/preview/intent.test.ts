@@ -125,7 +125,7 @@ describe('preview intents', () => {
       intents.followSource(3)
       intents.toggleTask(1)
       intents.revealAnchor('x')
-      intents.sourceOpened()
+      intents.sourceShows(true)
       expect(state()).toBe(before)
       expect(scrollSource).not.toHaveBeenCalled()
       expect(toggleInSource).not.toHaveBeenCalled()
@@ -234,15 +234,28 @@ describe('preview intents', () => {
 
     it('brings a source that opens later to where the preview already is', () => {
       const { intents, scrollSource } = setup()
-      intents.sourceOpened()
+      intents.sourceShows(true)
       intents.textChanged('# a')
-      intents.sourceOpened()
+      intents.sourceShows(true)
       expect(scrollSource).not.toHaveBeenCalled()
       intents.revealAnchor('a')
       intents.followPreview(8)
       scrollSource.mockClear()
-      intents.sourceOpened()
+      intents.sourceShows(true)
       expect(scrollSource).toHaveBeenCalledExactlyOnceWith(8)
+    })
+
+    it('leads while the source is hidden, and takes it along when it is back', () => {
+      const { intents, scrollSource, state } = setup()
+      intents.sourceShows(false) // there is nothing to lead yet
+      expect(state()).toEqual({ tag: 'empty' })
+      intents.textChanged('# a')
+      intents.followSource(35)
+      intents.sourceShows(false)
+      intents.followSource(97) // squeezed to nothing, it scrolls by itself
+      expect(state()).toMatchObject({ leader: 'preview', anchorLine: 35 })
+      intents.sourceShows(true)
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(35)
     })
 
     it('starts each document at the top with the source leading', () => {

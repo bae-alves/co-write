@@ -9,6 +9,7 @@ import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from '@/features/preview/intent'
 import { useSettings } from '@/features/settings/model'
+import { useWorkbench } from '@/features/workbench/model'
 import { applyEditorSettings, editorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
 import { formatKeys } from '@/kit/format-commands'
@@ -59,6 +60,7 @@ export function SourceView() {
   const readOnly = isReadOnly(state)
   const formats = canFormat(state)
   const settings = useSettings((s) => s.state.settings)
+  const shows = useWorkbench((s) => s.state.tag === 'ready' && s.state.columns.source)
 
   useEffect(() => {
     const binding = session === null ? null : documentIntents.binding()
@@ -98,13 +100,21 @@ export function SourceView() {
     )
     const place = documentIntents.takePlace()
     if (place) editorIntents.revealLine(place.line, place.match)
-    previewIntents.sourceOpened()
     return () => {
       detach()
       view.current = null
       editor.destroy()
     }
   }, [session, kind])
+
+  useEffect(() => {
+    if (!shows) return previewIntents.sourceShows(false)
+    // Once it knows how high its lines are in the width it has now.
+    view.current?.requestMeasure({
+      read: () => {},
+      write: () => queueMicrotask(() => previewIntents.sourceShows(true)),
+    })
+  }, [shows, session, kind])
 
   useEffect(() => {
     view.current?.dispatch({

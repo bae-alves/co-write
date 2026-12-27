@@ -129,9 +129,13 @@ export function createPreviewIntents({
       if (text !== undefined && toggleInSource(line, text) && cancelPending) renderNow()
     },
 
-    /** The source editor is there now. The preview may have moved on without it, to an anchor. */
-    sourceOpened(): void {
-      const state = model.getState().state
+    /**
+     * The source editor is there now, or its column was shown or hidden. While it is hidden the
+     * preview leads: squeezed to nothing, the source scrolls by itself. Then it has to catch up.
+     */
+    sourceShows(shows: boolean): void {
+      if (!shows) return this.lead('preview')
+      const { state } = model.getState()
       if (state.tag === 'rendered' && state.leader === 'preview') scrollSource(state.anchorLine)
     },
 
