@@ -3,6 +3,7 @@ import type { Root } from 'hast'
 import { assetIntents } from '@/features/assets/intent'
 import { diagramIntents } from '@/features/diagrams/intent'
 import { localPath, useDocument } from '@/features/document/model'
+import { useProject } from '@/features/project/model'
 import { previewIntents } from '@/features/preview/intent'
 import { formatBytes } from '@/kit/bytes'
 import { remoteMessage } from '@/kit/errors'
@@ -118,16 +119,23 @@ export function createExportIntents(deps: ExportDeps) {
   }
 }
 
+/**
+ * The document that is open; null if there is none, and while another folder is being opened: main
+ * may be there already, and read the images of a file from the wrong one.
+ */
+export function openDocument(): Open | null {
+  const { state } = useDocument.getState()
+  if (!('session' in state)) return null
+  const path = localPath(state)
+  if (path !== null && useProject.getState().state.tag !== 'open') return null
+  return { title: state.title, path, session: state.session }
+}
+
 export const exportIntents = createExportIntents({
   model: useExport,
   repository: exportRepository,
   css,
-  open: () => {
-    const { state } = useDocument.getState()
-    return 'session' in state
-      ? { title: state.title, path: localPath(state), session: state.session }
-      : null
-  },
+  open: openDocument,
   page: () => previewIntents.page(),
   draw: (kind, source, theme) => diagramIntents.draw(kind, source, theme),
   embed: (path) => assetIntents.embed(path),

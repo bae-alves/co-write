@@ -2,7 +2,9 @@ import { MAX_EXPORT_LENGTH, type ExportFormat } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Drawing } from '@/kit/diagrams'
 import { renderMarkdown } from '@/kit/markdown'
-import { createExportIntents, type ExportDeps } from './intent'
+import { useDocument } from '@/features/document/model'
+import { useProject, type Project } from '@/features/project/model'
+import { createExportIntents, openDocument, type ExportDeps } from './intent'
 import { useExport } from './model'
 
 const DRAWING: Drawing = { url: 'data:image/svg+xml,x', width: 30, height: 20 }
@@ -174,5 +176,47 @@ describe('exporting', () => {
     await intents.start('html')
     expect(repository.write).not.toHaveBeenCalled()
     expect(state()).toMatchObject({ notice: 'Not exported: Another document was opened' })
+  })
+})
+
+describe('what is open', () => {
+  const ref = { kind: 'local', path: 'docs/a.md' } as const
+  const folder: Project = {
+    tag: 'open',
+    name: 'x',
+    tree: [],
+    file: null,
+    collapsed: [],
+    error: null,
+  }
+
+  beforeEach(() => {
+    useDocument.setState(useDocument.getInitialState(), true)
+    useProject.setState(useProject.getInitialState(), true)
+  })
+
+  it('is a file, as long as its folder is', () => {
+    const { go } = useDocument.getState()
+    expect(openDocument()).toBeNull()
+    useProject.getState().go({ tag: 'opening' })
+    useProject.getState().go(folder)
+    go({ tag: 'loading', ref, title: 'a.md' })
+    expect(openDocument()).toBeNull()
+    go({
+      ...{ tag: 'local', session: 7, title: 'a.md', ref, kind: 'markdown' },
+      ...{ dirty: false, saving: false, diskChanged: false, error: null },
+    })
+    expect(openDocument()).toEqual({ title: 'a.md', path: 'docs/a.md', session: 7 })
+    // Main may have another folder by now, where the same path is another file.
+    useProject.getState().go({ tag: 'opening' })
+    expect(openDocument()).toBeNull()
+  })
+
+  it('or a shared document, which has no folder', () => {
+    const { go } = useDocument.getState()
+    const shared = { ref: { kind: 'remote', docId: 'x' }, title: 'Shared' } as const
+    go({ tag: 'loading', ...shared })
+    go({ tag: 'connecting', ...shared, session: 3, role: 'viewer', peers: [] })
+    expect(openDocument()).toEqual({ title: 'Shared', path: null, session: 3 })
   })
 })
