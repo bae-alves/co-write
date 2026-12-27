@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, FilePlus, FileText, FolderOpen, Trash2 } fro
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { IconButton, ListRow, SectionHeader } from '@/components/ui/section'
-import { useDocument } from '@/features/document/model'
+import { localPath, useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { projectIntents } from './intent'
 import { useProject } from './model'
@@ -79,7 +79,7 @@ function Tree({
 export function FilesView() {
   const project = useProject((s) => s.state)
   const document = useDocument((s) => s.state)
-  const activePath = 'ref' in document && document.ref.kind === 'local' ? document.ref.path : null
+  const activePath = localPath(document)
 
   useEffect(() => {
     void projectIntents.restore()

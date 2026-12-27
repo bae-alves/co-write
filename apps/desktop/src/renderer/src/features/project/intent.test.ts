@@ -34,6 +34,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     fileChangedOnDisk: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
   }
+  const assets = { changed: vi.fn(), clear: vi.fn() }
   const revealSource = vi.fn()
   const hideFiles = vi.fn()
   const openPath = vi.fn((): string | null => null)
@@ -41,11 +42,12 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     model: useProject,
     repository,
     documents,
+    assets,
     openPath,
     revealSource,
     hideFiles,
   })
-  return { intents, repository, documents, openPath, revealSource, hideFiles }
+  return { intents, repository, documents, assets, openPath, revealSource, hideFiles }
 }
 
 const state = () => useProject.getState().state
@@ -67,6 +69,15 @@ describe('project intents', () => {
       error: null,
     })
     expect(documents.close).toHaveBeenCalled()
+  })
+
+  it('passes on changed files, and forgets the images of the folder it leaves', async () => {
+    const { intents, documents, assets } = setup()
+    await intents.openFolder()
+    expect(assets.clear).toHaveBeenCalledOnce()
+    intents.applyChange({ kind: 'file', path: 'img/a.png' })
+    expect(assets.changed).toHaveBeenCalledExactlyOnceWith('img/a.png')
+    expect(documents.fileChangedOnDisk).toHaveBeenCalledExactlyOnceWith('img/a.png')
   })
 
   it('returns to the previous state when the picker is cancelled', async () => {

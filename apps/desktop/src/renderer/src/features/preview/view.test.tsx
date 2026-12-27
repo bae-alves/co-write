@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { assetIntents } from '@/features/assets/intent'
+import { useAssets } from '@/features/assets/model'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
@@ -208,6 +210,114 @@ describe('PreviewView', () => {
     })
   })
 
+  describe('images of the project', () => {
+    const openLocal = (path: string) =>
+      useDocument.setState({
+        state: {
+          tag: 'local',
+          session: 1,
+          ref: { kind: 'local', path },
+          title: path,
+          dirty: false,
+          saving: false,
+          diskChanged: false,
+          saveError: null,
+        },
+      })
+    let near: (() => void) | null = null
+    const release = vi.fn()
+    let options: IntersectionObserverInit | undefined
+    beforeEach(() => {
+      release.mockClear()
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(
+            callback: (entries: { isIntersecting: boolean }[]) => void,
+            init: IntersectionObserverInit,
+          ) {
+            options = init
+            near = () => callback([{ isIntersecting: true }])
+          }
+          observe() {}
+          disconnect() {}
+        },
+      )
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      useDocument.setState(useDocument.getInitialState(), true)
+      useAssets.setState(useAssets.getInitialState(), true)
+    })
+
+    it('load relative to the document once they come near the screen', () => {
+      const retain = vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
+      act(() => openLocal('docs/a.md'))
+      act(() => previewIntents.textChanged('![A cat](../img/my%20cat.png "Tom")'))
+      expect(retain).not.toHaveBeenCalled()
+      // `rootMargin` would not reach into the preview's own scrolling box.
+      expect(options).toEqual({ scrollMargin: '1000px' })
+      act(() => near?.())
+      expect(retain).toHaveBeenCalledExactlyOnceWith('img/my cat.png')
+      act(() =>
+        useAssets.getState().go({
+          tag: 'ready',
+          images: new Map([['img/my cat.png', { status: 'ready', url: 'blob:cat', bytes: 1 }]]),
+        }),
+      )
+      const img = screen.getByRole<HTMLImageElement>('img', { name: 'A cat' })
+      expect(img.getAttribute('src')).toBe('blob:cat')
+      expect(img.title).toBe('Tom')
+      act(() => previewIntents.clear())
+      expect(release).toHaveBeenCalledOnce()
+    })
+
+    it('stay on screen while typing above or next to them', () => {
+      vi.useFakeTimers()
+      const retain = vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
+      act(() => openLocal('a.md'))
+      act(() => previewIntents.textChanged('![cat](cat.png)'))
+      act(() => near?.())
+      act(() =>
+        useAssets.getState().go({
+          tag: 'ready',
+          images: new Map([['cat.png', { status: 'ready', url: 'blob:cat', bytes: 1 }]]),
+        }),
+      )
+      for (const text of ['new\n\n![cat](cat.png)', 'new\n\n> ![cat](cat.png) more']) {
+        act(() => {
+          previewIntents.textChanged(text)
+          vi.runAllTimers()
+        })
+        expect(screen.getByText(/new/)).toBeTruthy()
+        expect(screen.getByRole<HTMLImageElement>('img').getAttribute('src')).toBe('blob:cat')
+        // Without waiting for the observer, or the cache might free it first.
+        expect(retain.mock.calls.length - release.mock.calls.length).toBe(1)
+      }
+    })
+
+    it('say what is wrong when they cannot be shown', () => {
+      vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
+      act(() => openLocal('a.md'))
+      act(() => previewIntents.textChanged('![](gone.png) ![](../../x.png) ![](notes.txt)'))
+      act(() =>
+        useAssets.getState().go({
+          tag: 'ready',
+          images: new Map([['gone.png', { status: 'failed', reason: 'ENOENT: no such file' }]]),
+        }),
+      )
+      expect(document.querySelectorAll('img')).toHaveLength(0)
+      expect(screen.getByRole('img', { name: /gone\.png/ }).title).toContain('no such file')
+      expect(screen.getAllByRole('img')).toHaveLength(3)
+    })
+
+    it('are not there in shared documents yet', () => {
+      act(() => previewIntents.textChanged('![A cat](cat.png)'))
+      expect(screen.getByRole('img', { name: /A cat/ }).title).toContain('shared documents')
+    })
+  })
+
   describe('remote images', () => {
     const markdown =
       '![A cat](https://img.example/cat.png) ![](http://old.example/x/dog.png) ![](local.png)'
@@ -224,7 +334,7 @@ describe('PreviewView', () => {
 
     it('are not requested until the user allows it; a card stands in for them', () => {
       act(() => previewIntents.textChanged(markdown))
-      expect(sources()).toEqual(['local.png'])
+      expect(sources()).toEqual([])
       const card = screen.getByRole('img', { name: 'A cat, a remote image from img.example' })
       expect(card.textContent).toContain('A cat')
       expect(card.title).toContain('Settings')
@@ -234,7 +344,7 @@ describe('PreviewView', () => {
     it('load once allowed, over https only and without saying where from', () => {
       act(() => previewIntents.textChanged(markdown))
       allow(true)
-      expect(sources()).toEqual(['https://img.example/cat.png', 'local.png'])
+      expect(sources()).toEqual(['https://img.example/cat.png'])
       expect(document.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer')
       expect(screen.getByText('dog.png').closest<HTMLElement>('[role=img]')?.title).toContain(
         'https',

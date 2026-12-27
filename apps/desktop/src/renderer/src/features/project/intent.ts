@@ -1,7 +1,9 @@
 import type { FileNode, ProjectChange, ProjectInfo } from '@co-write/shared'
+import { assetIntents } from '@/features/assets/intent'
 import { documentIntents } from '@/features/document/intent'
-import { useDocument } from '@/features/document/model'
+import { localPath, useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
+import { message, remoteMessage } from '@/kit/errors'
 import { hasFile } from '@/kit/file-tree'
 import { useProject, type Project } from './model'
 import { projectRepository, type ProjectRepository } from './repository'
@@ -14,17 +16,13 @@ export interface ProjectDeps {
     fileChangedOnDisk(path: string): Promise<void>
     close(): Promise<void>
   }
+  readonly assets: { changed(path: string): void; clear(): void }
   /** The local file open in the editor, if any. */
   readonly openPath: () => string | null
   readonly revealSource: () => void
   /** File mode starts with the files column hidden, without changing the remembered layout. */
   readonly hideFiles: () => void
 }
-
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-/** Main's error, without Electron's "Error invoking remote method …" wrapping. */
-const remoteMessage = (error: unknown): string =>
-  message(error).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 /** `tree` without the file at `path`, and without folders that only held it (as main lists them). */
 function withoutFile(tree: readonly FileNode[], path: string): FileNode[] {
@@ -50,6 +48,7 @@ export function createProjectIntents({
   model,
   repository,
   documents,
+  assets,
   openPath,
   revealSource,
   hideFiles,
@@ -107,6 +106,7 @@ export function createProjectIntents({
           return go({ tag: 'none', error: null })
         }
         await documents.close()
+        assets.clear()
         show(info)
       } catch (error) {
         return go({ tag: 'none', error: message(error) })
@@ -117,7 +117,10 @@ export function createProjectIntents({
       const now = model.getState().state
       if (now.tag !== 'open') return
       if (change.kind === 'tree') go({ ...now, tree: change.tree, error: null })
-      else void documents.fileChangedOnDisk(change.path)
+      else {
+        assets.changed(change.path)
+        void documents.fileChangedOnDisk(change.path)
+      }
     },
 
     toggleFolder(path: string): void {
@@ -182,10 +185,8 @@ export const projectIntents = createProjectIntents({
   model: useProject,
   repository: projectRepository,
   documents: documentIntents,
-  openPath: () => {
-    const state = useDocument.getState().state
-    return 'ref' in state && state.ref.kind === 'local' ? state.ref.path : null
-  },
+  assets: assetIntents,
+  openPath: () => localPath(useDocument.getState().state),
   revealSource: () => workbenchIntents.reveal('source'),
   hideFiles: () => workbenchIntents.setVisible('files', false, { remember: false }),
 })

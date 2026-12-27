@@ -22,6 +22,7 @@ features' intents and read their models; that is how features cooperate.
 | `editor`        | The open editor as the rest of the app sees it: cursor position, word count, and the commands, reveals and focus that menus and other features send to it through an `EditorHandle`.         |
 | `preview`       | The sanitized HTML tree of the open document, and which source line to keep in view.                                                                                                         |
 | `settings`      | What the user changed about the app on this machine (font size, tabs, wrapping, spelling, …), kept in `localStorage` and followed across windows. The schema is `kit/settings.ts`.           |
+| `assets`        | The images of the open folder that are on screen, as `blob:` addresses: loaded when needed, followed when they change on disk, freed when idle.                                              |
 | `links`         | Follows links from the preview (click) and the source (Ctrl+click): anchors, files of the project, web and mail addresses through main.                                                      |
 | `account`       | Sign-in state, the session token (stored encrypted by main) and the keys that sign in (this machine's, held by main; the account's).                                                         |
 | `shared-docs`   | The server's document list for the signed-in user: create, publish a local file, invite.                                                                                                     |

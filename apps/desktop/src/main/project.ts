@@ -84,7 +84,9 @@ export async function launchTarget(
 }
 
 async function checkFile(absolute: string, path: string, maxBytes: number): Promise<void> {
-  const info = await stat(absolute)
+  const info = await stat(absolute).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new Error(`There is no file ${path}`) : error
+  })
   if (!info.isFile()) throw new Error(`Not a file: ${path}`)
   if (info.size > maxBytes) throw new Error(`File too large: ${path}`)
 }

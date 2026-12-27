@@ -2,6 +2,7 @@ import { CollabCloseCode, type Role } from '@co-write/shared'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
 import { previewIntents } from '@/features/preview/intent'
+import { message } from '@/kit/errors'
 import {
   isRemoteOpen,
   useDocument,
@@ -38,7 +39,6 @@ export function colorFor(name: string): string {
 }
 
 const basename = (path: string): string => path.split('/').pop() ?? path
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 const CLOSE_REASONS: Record<number, string> = {
   [CollabCloseCode.unauthenticated]: 'Your session expired. Sign in again to keep editing.',

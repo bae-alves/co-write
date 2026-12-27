@@ -8,12 +8,12 @@ const base = { dev: false, serverOrigin: null, remoteImages: false }
 describe('buildCsp', () => {
   it('loads nothing from elsewhere by default', () => {
     expect(buildCsp(base)).not.toMatch(/https?:|wss?:|\*/)
-    expect(directive(buildCsp(base), 'img-src')).toBe("img-src 'self' data:")
+    expect(directive(buildCsp(base), 'img-src')).toBe("img-src 'self' data: blob:")
   })
 
   it('lets images, and only images, come from https addresses when the user wants them', () => {
     const csp = buildCsp({ ...base, remoteImages: true })
-    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: https:")
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: https:")
     expect(csp.replace(/img-src [^;]*/, '')).not.toContain('https:')
   })
 

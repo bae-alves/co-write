@@ -244,7 +244,9 @@ describe('registerIpc', () => {
       await call(IpcChannel.openProject)
       expect(new Uint8Array((await call(IpcChannel.readAsset, 'img/a.png')) as Buffer)).toEqual(png)
       await expect(call(IpcChannel.readAsset, '../outside.png')).rejects.toThrow('outside')
-      await expect(call(IpcChannel.readAsset, 'img/none.png')).rejects.toThrow()
+      await expect(call(IpcChannel.readAsset, 'img/none.png')).rejects.toThrow(
+        /^There is no file img\/none\.png$/,
+      )
     })
 
     it('are the only files read that way', async () => {

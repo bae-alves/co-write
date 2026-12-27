@@ -14,7 +14,7 @@ export function buildCsp(options: {
     'default-src': ["'self'"],
     'script-src': dev ? ["'self'", "'unsafe-inline'"] : ["'self'"],
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', ...(remoteImages ? ['https:'] : [])],
+    'img-src': ["'self'", 'data:', 'blob:', ...(remoteImages ? ['https:'] : [])],
     'connect-src': ["'self'", ...server, ...(dev ? ['ws://localhost:*'] : [])],
     'object-src': ["'none'"],
     'base-uri': ["'none'"],

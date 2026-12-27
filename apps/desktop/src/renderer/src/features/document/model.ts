@@ -57,6 +57,10 @@ export const isRemoteOpen = (state: DocumentState): state is RemoteOpen =>
 export const isOpen = (state: DocumentState): state is OpenDocument =>
   state.tag === 'local' || isRemoteOpen(state)
 
+/** The project file that is open or opening; null for shared documents and when there is none. */
+export const localPath = (state: DocumentState): string | null =>
+  'ref' in state && state.ref.kind === 'local' ? state.ref.path : null
+
 /** Whether the open document may only be read: it is shared with this user as a viewer. */
 export const isReadOnly = (state: DocumentState): boolean =>
   isRemoteOpen(state) && state.role === 'viewer'

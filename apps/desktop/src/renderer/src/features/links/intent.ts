@@ -1,5 +1,5 @@
 import type { FileNode } from '@co-write/shared'
-import { useDocument } from '@/features/document/model'
+import { localPath, useDocument } from '@/features/document/model'
 import { previewIntents } from '@/features/preview/intent'
 import { projectIntents } from '@/features/project/intent'
 import { useProject } from '@/features/project/model'
@@ -39,10 +39,7 @@ export function createLinkIntents(deps: LinksDeps) {
 
 export const linkIntents = createLinkIntents({
   repository: linksRepository,
-  openPath: () => {
-    const state = useDocument.getState().state
-    return 'ref' in state && state.ref.kind === 'local' ? state.ref.path : null
-  },
+  openPath: () => localPath(useDocument.getState().state),
   files: () => {
     const state = useProject.getState().state
     return state.tag === 'open' ? state.tree : []

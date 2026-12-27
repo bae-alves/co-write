@@ -1,5 +1,5 @@
+import { fileKind, isImage } from '@co-write/shared'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
-import { ImageOff } from 'lucide-react'
 import {
   useEffect,
   useEffectEvent,
@@ -10,11 +10,12 @@ import {
   type MouseEvent,
 } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
-import { isReadOnly, useDocument } from '@/features/document/model'
+import { AssetImage, ImageCard } from '@/features/assets/view'
+import { isReadOnly, localPath, useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { useSettings } from '@/features/settings/model'
-import { remoteHost } from '@/kit/links'
+import { remoteHost, resolveLink } from '@/kit/links'
 import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
 import { previewIntents } from './intent'
 import { usePreview } from './model'
@@ -55,30 +56,51 @@ function TaskBox(props: ComponentProps<'input'> & { 'data-task'?: string }) {
   return <input {...props} disabled={readOnly} onChange={toggle} />
 }
 
-/** Remote images only load if the user allows it; until then a card says what they are. */
-function Picture({ src = '', alt, ...props }: ComponentProps<'img'> & { src?: string }) {
+/** An image from the web, which only loads if the user allows it. */
+function RemoteImage({ src, host, alt, title }: ImageProps & { host: string }) {
   const allowed = useSettings((s) => s.state.settings.remoteImages)
-  const host = remoteHost(src)
-  if (!host) return <img {...props} src={src} alt={alt} />
   if (allowed && /^https:/i.test(src)) {
-    return <img {...props} src={src} alt={alt} referrerPolicy="no-referrer" />
+    return <img src={src} alt={alt} title={title} referrerPolicy="no-referrer" />
   }
   const name = alt || new URL(src).pathname.split('/').at(-1) || host
   return (
-    <span
-      role="img"
-      aria-label={`${name}, a remote image from ${host}`}
-      title={
+    <ImageCard
+      name={name}
+      detail={host}
+      label={`${name}, a remote image from ${host}`}
+      reason={
         allowed
           ? 'Only images with an https address can be loaded.'
           : 'Remote images are off. Turn them on in Settings.'
       }
-      className="inline-flex max-w-full items-center gap-2 rounded-md bg-surface px-2 py-1 align-middle text-xs text-subtle-foreground"
-    >
-      <ImageOff className="size-3.5 shrink-0" aria-hidden />
-      <span className="truncate">{name}</span>
-      <span className="truncate text-muted-foreground">{host}</span>
-    </span>
+    />
+  )
+}
+
+interface ImageProps {
+  readonly src: string
+  readonly alt?: string
+  readonly title?: string
+}
+
+/** Images come from the web or from the document's folder; a card says why one is missing. */
+function Picture({ src = '', alt = '', title }: Partial<ImageProps>) {
+  const from = useDocument((s) => localPath(s.state))
+  const host = remoteHost(src)
+  if (host) return <RemoteImage src={src} host={host} alt={alt} title={title} />
+  const target = from === null ? null : resolveLink(src, from)
+  if (target?.kind === 'file' && isImage(fileKind(target.path))) {
+    return <AssetImage path={target.path} alt={alt} title={title} />
+  }
+  return (
+    <ImageCard
+      name={alt || src}
+      reason={
+        from === null
+          ? "Images in shared documents aren't stored on the server yet."
+          : 'Not an image in this folder.'
+      }
+    />
   )
 }
 
