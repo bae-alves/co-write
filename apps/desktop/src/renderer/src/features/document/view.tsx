@@ -2,8 +2,10 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView as CodeMirror, keymap } from '@codemirror/view'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
+import { editorIntents } from '@/features/editor/intent'
 import { previewIntents } from '@/features/preview/intent'
 import { DEFAULT_EDITOR_SETTINGS, markdownEditorExtensions } from '@/kit/codemirror'
+import { createEditorHandle } from '@/kit/editor-handle'
 import { documentIntents } from './intent'
 import { isOpen, isRemoteOpen, useDocument } from './model'
 
@@ -45,12 +47,19 @@ export function SourceView() {
           keymap.of(yUndoManagerKeymap),
           editable.current.of(EditorState.readOnly.of(false)),
           followScroll(),
+          CodeMirror.updateListener.of((update) => {
+            if (update.docChanged || update.selectionSet) {
+              editorIntents.changed({ text: update.docChanged })
+            }
+          }),
         ],
       }),
     })
     view.current = editor
     editor.focus()
+    const detach = editorIntents.attach(createEditorHandle(editor))
     return () => {
+      detach()
       view.current = null
       editor.destroy()
     }

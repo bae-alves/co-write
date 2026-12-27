@@ -38,6 +38,14 @@ describe('command catalog', () => {
     expect(commandById('toggle-files').accelerator).toBe('Ctrl+Shift+B')
   })
 
+  it.each([
+    ['find', 'edit', 'Ctrl+F'],
+    ['replace', 'edit', 'Ctrl+H'],
+    ['go-to-line', 'go', 'Ctrl+G'],
+  ] as const)('puts %s in the %s menu', (id, menu, accelerator) => {
+    expect(commandById(id)).toMatchObject({ menu, accelerator })
+  })
+
   it('closes the file with Ctrl+W, leaving the window to Ctrl+Shift+W', () => {
     expect(commandById('close-file').accelerator).toBe('Ctrl+W')
   })

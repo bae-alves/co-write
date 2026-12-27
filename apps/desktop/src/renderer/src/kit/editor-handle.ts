@@ -1,0 +1,64 @@
+import type { MenuCommand } from '@co-write/shared'
+import { gotoLine, openSearchPanel } from '@codemirror/search'
+import { EditorView, type Command } from '@codemirror/view'
+import { openReplacePanel } from './codemirror'
+
+/** Commands from the catalog that act on the editor itself. */
+export type EditorCommand = Extract<MenuCommand, 'find' | 'replace' | 'go-to-line'>
+
+const COMMANDS: Readonly<Record<EditorCommand, Command>> = {
+  find: openSearchPanel,
+  replace: openReplacePanel,
+  'go-to-line': gotoLine,
+}
+
+export interface EditorPosition {
+  /** Of the main cursor, counting from 1. */
+  readonly line: number
+  readonly col: number
+  readonly cursors: number
+  /** Characters selected by all cursors together. */
+  readonly selected: number
+}
+
+/** All that the rest of the app may do with the open editor. */
+export interface EditorHandle {
+  run(command: EditorCommand): void
+  /** Moves the cursor to `line` and scrolls it into view; with `match`, selects it. */
+  revealLine(line: number, match?: { readonly col: number; readonly length: number }): void
+  focus(): void
+  position(): EditorPosition
+  text(): string
+}
+
+export function createEditorHandle(view: EditorView): EditorHandle {
+  return {
+    run: (command) => {
+      view.focus()
+      COMMANDS[command](view)
+    },
+    revealLine(number, match) {
+      const { doc } = view.state
+      const line = doc.line(Math.min(Math.max(number, 1), doc.lines))
+      const anchor = Math.min(line.from + (match ? match.col - 1 : 0), line.to)
+      const head = Math.min(anchor + (match?.length ?? 0), doc.length)
+      view.dispatch({
+        selection: { anchor, head },
+        effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
+      })
+      view.focus()
+    },
+    focus: () => view.focus(),
+    position() {
+      const { doc, selection } = view.state
+      const line = doc.lineAt(selection.main.head)
+      return {
+        line: line.number,
+        col: selection.main.head - line.from + 1,
+        cursors: selection.ranges.length,
+        selected: selection.ranges.reduce((sum, { from, to }) => sum + to - from, 0),
+      }
+    },
+    text: () => view.state.doc.toString(),
+  }
+}

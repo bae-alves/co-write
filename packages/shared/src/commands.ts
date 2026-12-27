@@ -43,6 +43,8 @@ export const COMMANDS = [
     accelerator: 'Ctrl+Shift+Z',
     registerAccelerator: false,
   },
+  { id: 'find', label: 'Find…', menu: 'edit', group: 'search', accelerator: 'Ctrl+F' },
+  { id: 'replace', label: 'Replace…', menu: 'edit', group: 'search', accelerator: 'Ctrl+H' },
   {
     id: 'toggle-files',
     label: 'Toggle Files',
@@ -64,6 +66,7 @@ export const COMMANDS = [
     group: 'columns',
     accelerator: 'Ctrl+Shift+V',
   },
+  { id: 'go-to-line', label: 'Go to Line…', menu: 'go', group: 'line', accelerator: 'Ctrl+G' },
 ] as const satisfies readonly CommandSpec[]
 
 export type MenuCommand = (typeof COMMANDS)[number]['id']

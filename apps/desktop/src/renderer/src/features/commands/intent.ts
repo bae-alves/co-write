@@ -1,6 +1,7 @@
 import type { MenuCommand } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
+import { editorIntents } from '@/features/editor/intent'
 import { projectIntents } from '@/features/project/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { commandsRepository, type CommandsRepository } from './repository'
@@ -54,6 +55,9 @@ export const commandIntents = createCommandIntents({
       }),
     undo: history('undo'),
     redo: history('redo'),
+    find: () => editorIntents.run('find'),
+    replace: () => editorIntents.run('replace'),
+    'go-to-line': () => editorIntents.run('go-to-line'),
     'toggle-files': () => workbenchIntents.toggle('files'),
     'toggle-source': () => workbenchIntents.toggle('source'),
     'toggle-preview': () => workbenchIntents.toggle('preview'),

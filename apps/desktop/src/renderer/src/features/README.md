@@ -11,7 +11,7 @@ Every feature has the same files. Imports flow one way: `view → intent → (mo
 
 ESLint enforces this (`eslint.config.js`). Repositories are injected into intents via a `create…Intents(deps)`
 factory so intents are tested with fakes and no network. A feature without outside-world access has no
-repository (`preview`); one without state of its own has no model (`commands`). Intents may call other
+repository (`preview`, `editor`); one without state of its own has no model (`commands`). Intents may call other
 features' intents and read their models; that is how features cooperate.
 
 | Feature         | What it owns                                                                                                                                                                                 |
@@ -19,6 +19,7 @@ features' intents and read their models; that is how features cooperate.
 | `workbench`     | Which of the three columns (files, source, preview) are visible; the open dialog.                                                                                                            |
 | `project`       | The local folder opened through main: its Markdown tree, new files, on-disk changes.                                                                                                         |
 | `document`      | The open document's session. Its repository owns the `Y.Doc`, the y-websocket provider and the local persistence; the model is a DFA over `local` / `connecting` / `synced` / `offline` / …. |
+| `editor`        | The open editor as the rest of the app sees it: cursor position, word count, and the commands, reveals and focus that menus and other features send to it through an `EditorHandle`.         |
 | `preview`       | The sanitized HTML tree of the open document, and which source line to keep in view.                                                                                                         |
 | `account`       | Sign-in state, the session token (stored encrypted by main) and the keys that sign in (this machine's, held by main; the account's).                                                         |
 | `shared-docs`   | The server's document list for the signed-in user: create, publish a local file, invite.                                                                                                     |
