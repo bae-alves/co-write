@@ -186,7 +186,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
   only from fences), link resolver (anchors, relative, `..` escape, schemes), preview intent (re-render on
   grammar load, scroll loop guard), ipc `openExternal` allow-list, csp (`https:` only when enabled).
 
-### Phase 14 — Vector and raster images
+### Phase 14 — Vector and raster images (done)
 
 - `packages/shared/src/files.ts`: `fileKind(path)` → `markdown` (.md .markdown .mdown .mkd) │ `svg` │
   `mermaid` (.mmd .mermaid) │ `plantuml` (.puml .plantuml .pu .iuml) │ `raster` (.png .jpg .jpeg .gif .webp
@@ -213,7 +213,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
   change), document intent (svg/raster states), markdown (svg fence → `<img>` data URL; `<script>` inside it
   never becomes an element), viewer zoom math.
 
-### Phase 15 — Mermaid and PlantUML
+### Phase 15 — Mermaid and PlantUML (done)
 
 - `features/diagrams` (new):
   - **repository** `render(kind, source, theme)` → `{ svg, width, height }`: Mermaid via lazy `import('mermaid')`

@@ -77,8 +77,9 @@ registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
 source lines, tasks, math, code) → `preview/view.tsx`. Clicks go to `linkIntents` or `previewIntents.toggleTask`. Scrolling: the
 column last touched is the `leader`; `kit/scroll-map.ts` and `kit/source-scroll.ts` match lines to positions.
 
-**Images:** `fileKind` in `packages/shared/src/files.ts` says what a file is. `features/assets` loads them (`readAsset` → `blob:`)
+**Images and diagrams:** `fileKind` in `packages/shared/src/files.ts` says what a file is. `features/assets` loads them (`readAsset` → `blob:`)
 and stores added ones (`kit/image-input.ts` → `assetIntents.add` → `writeAsset`); `features/viewer` zooms the one that is open.
+Code blocks → `kit/diagrams.ts` `<cw-diagram>` → `DiagramView` → `diagramIntents.request` (queue, cache) → `diagrams/repository.ts` (engines).
 
 **Renderer → server HTTP:** feature `repository.ts`, then `apiRequest(path, {token})` in
 `renderer/src/server/repository.ts`, then a Ktor route `features/<f>/<F>Route.kt`, then `<F>Intents`, then `Jdbc<F>Repository`.
@@ -141,8 +142,7 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 - **Two compose files:** root `docker-compose.yml` is the dev PostgreSQL only; `deploy/docker-compose.yml` is production.
   `deploy/.env` is committed on purpose (`!deploy/.env` in `.gitignore`); `apps/server/.env.example` is the dev reference.
 - **Two Nodes:** Vitest runs on yours, the app on Electron's. Test `main/` on that one with `ELECTRON_RUN_AS_NODE=1 pnpm exec electron node_modules/vitest/vitest.mjs run <file>`.
-- **Same names, different things:** `loadServer` exists in `main/storage.ts` (file I/O) and `renderer/src/server/repository.ts`
-  (IPC). `kit/` exists on both ends (renderer helpers vs. server codecs). `features/` on both ends.
+- **Same names, different things:** `loadServer` is file I/O in `main/storage.ts`, IPC in `renderer/src/server/repository.ts`; both ends have `kit/` and `features/`.
 - **Generated, don't hand-edit:** `apps/server/src/test/resources/*-fixtures.json` come from the sibling
   `generate-*-fixtures.mjs` scripts. `renderer/src/components/ui/*` are shadcn components (`components.json`).
 - **ESLint ignores `apps/server/**`** and the server has no Kotlin linter task; `./gradlew test` is the only server check.

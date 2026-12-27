@@ -4,10 +4,11 @@ A desktop-first collaborative Markdown editor with live preview: Overleaf, but f
 Three columns (files, source, preview), each toggled from the top left. See [PLAN.md](PLAN.md)
 for the architecture and roadmap.
 
-- **Local folders.** Open a folder, edit its Markdown and SVG files, save with `Ctrl+S`. Unsaved drafts survive restarts.
+- **Local folders.** Open a folder, edit its Markdown, SVG and diagram files, save with `Ctrl+S`. Unsaved drafts survive restarts.
 - **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
 - **A complete preview.** Math (KaTeX), highlighted code, front matter, footnotes and links that lead somewhere. It scrolls together with the source, tasks can be ticked in it, and images from the web only load if you allow it in the settings.
 - **Images.** PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, from the folder or in an ` ```svg ` block. They follow changes on disk, open on their own with zoom and pan, and are added by pasting or dropping them.
+- **Diagrams.** Mermaid and PlantUML, in a ` ```mermaid ` or ` ```plantuml ` block or a file (`.mmd`, `.puml`, …). They are drawn as you type and never leave the machine; click one to enlarge it. PlantUML can't include other files or its standard library.
 - **Shared documents.** Connect to a co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
 - **Your own server.** There is no central server: anyone can run one with `docker compose up`.
 
@@ -87,8 +88,9 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+click`                | Follow the link in the source         |
 | Double-click the preview    | Go to that block in the source        |
 | Click an image              | Open its file                         |
+| Click a diagram             | Enlarge it; `Esc` closes it           |
 | Paste or drop an image      | Store it in `assets/` and link it     |
-| `Ctrl+wheel`, `+`, `-`      | Zoom the open image                   |
+| `Ctrl+wheel`, `+`, `-`      | Zoom the open image or diagram        |
 | `0` / `1`                   | Fit the open image / show it at 100%  |
 
 The commands behind the menus, with their shortcuts, are listed in
