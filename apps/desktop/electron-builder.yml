@@ -29,9 +29,20 @@ linux:
   category: Office
   # White Markdown mark (public domain, svgrepo.com); icon.png is rendered from icon.svg.
   icon: resources/icon.png
-  # Lets file managers offer co-write for Markdown; the launcher passes the file's path or URL.
+  # Lets file managers offer co-write for these; the launcher passes the file's path or URL. Only
+  # Markdown is made the default (`install-local.sh` has the same list).
   mimeTypes:
     - text/markdown
+    - text/plain
+    - application/json
+    - application/yaml
+    - text/yaml
+    - application/toml
+    - application/xml
+    - text/xml
+    - text/rtf
+    - application/rtf
+    - application/pdf
   # The window's WM_CLASS matches the .desktop entry, so launchers group it with the app.
   syncDesktopName: true
   maintainer: co-write contributors
