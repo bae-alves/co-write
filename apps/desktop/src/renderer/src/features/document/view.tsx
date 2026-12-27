@@ -3,7 +3,7 @@ import { EditorView as CodeMirror, keymap } from '@codemirror/view'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { previewIntents } from '@/features/preview/intent'
-import { markdownEditorExtensions } from '@/kit/codemirror'
+import { DEFAULT_EDITOR_SETTINGS, markdownEditorExtensions } from '@/kit/codemirror'
 import { documentIntents } from './intent'
 import { isOpen, isRemoteOpen, useDocument } from './model'
 
@@ -39,7 +39,7 @@ export function SourceView() {
       state: EditorState.create({
         doc: binding.ytext.toString(),
         extensions: [
-          markdownEditorExtensions(),
+          markdownEditorExtensions(DEFAULT_EDITOR_SETTINGS),
           yCollab(binding.ytext, binding.awareness, { undoManager: binding.undoManager }),
           // yCollab only handles native historyUndo/Redo input events, which Chromium never fires for CodeMirror.
           keymap.of(yUndoManagerKeymap),

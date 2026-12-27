@@ -1,14 +1,24 @@
+import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import {
   bracketMatching,
+  foldGutter,
+  foldKeymap,
   HighlightStyle,
   indentOnInput,
+  indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import type { Extension } from '@codemirror/state'
+import {
+  gotoLine,
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from '@codemirror/search'
+import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import {
   crosshairCursor,
   drawSelection,
@@ -16,6 +26,7 @@ import {
   EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
+  highlightSpecialChars,
   keymap,
   lineNumbers,
   rectangularSelection,
@@ -45,7 +56,6 @@ const wolfRoseTheme = EditorView.theme(
       color: palette.foreground,
       backgroundColor: palette.background,
       height: '100%',
-      fontSize: '14px',
     },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': {
@@ -69,6 +79,13 @@ const wolfRoseTheme = EditorView.theme(
     },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: palette.subtle },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '3ch' },
+    '.cm-foldGutter .cm-gutterElement': { cursor: 'pointer' },
+    '.cm-foldPlaceholder': {
+      backgroundColor: palette.raised,
+      color: palette.subtle,
+      border: 'none',
+      padding: '0 6px',
+    },
     '&.cm-focused .cm-matchingBracket': {
       backgroundColor: palette.raised,
       outline: `1px solid ${palette.subtle}`,
@@ -76,16 +93,16 @@ const wolfRoseTheme = EditorView.theme(
     '.cm-panels': { backgroundColor: palette.surface, color: palette.foreground, border: 'none' },
     '.cm-panels.cm-panels-top': { borderBottom: 'none' },
     '.cm-panels.cm-panels-bottom': { borderTop: 'none' },
-    '.cm-panel.cm-search': { padding: '6px 10px' },
-    '.cm-panel.cm-search input, .cm-panel.cm-search button': {
+    '.cm-panel.cm-search, .cm-panel.cm-dialog': { padding: '6px 10px' },
+    '.cm-panel input, .cm-panel button': {
       backgroundColor: palette.raised,
       color: palette.foreground,
       border: 'none',
       borderRadius: '4px',
       backgroundImage: 'none',
     },
-    '.cm-panel.cm-search input:focus': { outline: `1px solid ${palette.pink}` },
-    '.cm-panel.cm-search label': { color: palette.subtle },
+    '.cm-panel input:focus': { outline: `1px solid ${palette.pink}` },
+    '.cm-panel label': { color: palette.subtle },
     '.cm-tooltip': { backgroundColor: palette.raised, color: palette.foreground, border: 'none' },
     '.cm-ySelectionInfo': {
       fontFamily: 'var(--font-sans, system-ui)',
@@ -158,24 +175,123 @@ const wolfRoseHighlight = HighlightStyle.define([
   },
 ])
 
-/** Everything the Markdown editor needs except the Yjs binding (added per document). */
-export function markdownEditorExtensions(): Extension[] {
+/** What the user can change about the editor. */
+export interface EditorSettings {
+  /** Pixels. */
+  readonly fontSize: number
+  readonly tabSize: number
+  /** Indent with spaces rather than a tab. */
+  readonly insertSpaces: boolean
+  readonly wrap: boolean
+  readonly lineNumbers: boolean
+  readonly spellcheck: boolean
+}
+
+export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  fontSize: 14,
+  tabSize: 2,
+  insertSpaces: true,
+  wrap: true,
+  lineNumbers: true,
+  spellcheck: true,
+}
+
+const settingsCompartment = new Compartment()
+
+function settingsExtensions(settings: EditorSettings): Extension[] {
   return [
-    lineNumbers(),
+    EditorView.editorAttributes.of({ style: `font-size: ${settings.fontSize}px` }),
+    // CodeMirror turns the browser's spellcheck off by default.
+    EditorView.contentAttributes.of({ spellcheck: String(settings.spellcheck) }),
+    EditorState.tabSize.of(settings.tabSize),
+    indentUnit.of(settings.insertSpaces ? ' '.repeat(settings.tabSize) : '\t'),
+    ...(settings.lineNumbers ? [lineNumbers()] : []),
+    ...(settings.wrap ? [EditorView.lineWrapping] : []),
+  ]
+}
+
+/** Applies changed settings to an open editor; text, cursors and history stay as they are. */
+export function applyEditorSettings(view: EditorView, settings: EditorSettings): void {
+  view.dispatch({ effects: settingsCompartment.reconfigure(settingsExtensions(settings)) })
+}
+
+/** Ctrl+H: the search panel, in its replace field. Read-only documents only have a find field. */
+export function openReplacePanel(view: EditorView): boolean {
+  openSearchPanel(view)
+  const field = (name: string) =>
+    view.dom.querySelector<HTMLInputElement>(`.cm-search input[name=${name}]`)
+  const target = field('replace') ?? field('search')
+  target?.focus()
+  target?.select()
+  return true
+}
+
+/** Brackets that close themselves in prose. No `'`: it is an apostrophe far more often. */
+const markdownBrackets = markdownLanguage.data.of({
+  closeBrackets: { brackets: ['(', '[', '{', '"', '`', '*', '_'] },
+})
+
+/**
+ * A space typed in an empty `*|*` or `_|_` drops the closer that was added: this is a bullet or a
+ * product, since emphasis never starts with a space.
+ */
+const dropUnusedCloser = EditorView.inputHandler.of((view, _from, _to, text) => {
+  const { state } = view
+  const char = (at: number) => (at < 0 ? '' : state.sliceDoc(at, at + 1))
+  const inEmptyPair = state.selection.ranges.every(({ empty, head }) => {
+    const marker = char(head - 1)
+    return (
+      empty &&
+      (marker === '*' || marker === '_') &&
+      char(head) === marker &&
+      char(head - 2) !== marker &&
+      char(head + 1) !== marker
+    )
+  })
+  if (text !== ' ' || state.readOnly || !inEmptyPair) return false
+  view.dispatch(
+    state.changeByRange(({ head }) => ({
+      changes: { from: head, to: head + 1, insert: ' ' },
+      range: EditorSelection.cursor(head + 1),
+    })),
+    { userEvent: 'input.type', scrollIntoView: true },
+  )
+  return true
+})
+
+/** Everything the Markdown editor needs except the Yjs binding (added per document). */
+export function markdownEditorExtensions(settings: EditorSettings): Extension[] {
+  return [
+    settingsCompartment.of(settingsExtensions(settings)),
+    foldGutter(),
     highlightActiveLineGutter(),
     highlightActiveLine(),
+    highlightSpecialChars(),
     drawSelection(),
     dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
     rectangularSelection(),
     crosshairCursor(),
     indentOnInput(),
     bracketMatching(),
+    dropUnusedCloser,
+    closeBrackets(),
+    markdownBrackets,
+    autocompletion(),
     highlightSelectionMatches(),
     search({ top: true }),
-    EditorView.lineWrapping,
-    markdown({ base: markdownLanguage, codeLanguages: languages }),
+    // Raw HTML never reaches the preview, so completing its tags would only mislead.
+    markdown({ base: markdownLanguage, codeLanguages: languages, completeHTMLTags: false }),
     syntaxHighlighting(wolfRoseHighlight),
     wolfRoseTheme,
-    keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
+    keymap.of([
+      { key: 'Mod-g', run: gotoLine },
+      { key: 'Mod-h', run: openReplacePanel },
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...searchKeymap,
+      ...foldKeymap,
+      indentWithTab,
+    ]),
   ]
 }
