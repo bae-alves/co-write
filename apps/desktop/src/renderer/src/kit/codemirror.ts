@@ -33,6 +33,7 @@ import {
 } from '@codemirror/view'
 import type { TextKind } from '@co-write/shared'
 import { tags as t } from '@lezer/highlight'
+import { formulaSyntax } from './formula-syntax'
 import { grammarFor } from './highlight'
 import type { Settings } from './settings'
 
@@ -249,7 +250,12 @@ const languages: Record<TextKind, Extension[]> = {
     dropUnusedCloser,
     markdownBrackets,
     // Raw HTML never reaches the preview, so completing its tags would only mislead.
-    markdown({ base: markdownLanguage, codeLanguages: grammarFor, completeHTMLTags: false }),
+    markdown({
+      base: markdownLanguage,
+      extensions: formulaSyntax,
+      codeLanguages: grammarFor,
+      completeHTMLTags: false,
+    }),
   ],
   mermaid: [neverSpellchecked],
   plantuml: [neverSpellchecked],

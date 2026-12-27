@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { indentUnit, language } from '@codemirror/language'
+import { indentUnit, language, syntaxTree } from '@codemirror/language'
 import { searchPanelOpen } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
@@ -83,6 +83,11 @@ describe('editing', () => {
     open('# a\n\ntext')
     expect(view.dom.querySelector('.cm-foldGutter')).not.toBeNull()
   })
+})
+
+it('takes `$$` lines for a formula, as the preview does', () => {
+  open('$$\na *b* c\n$$')
+  expect(syntaxTree(view.state).topNode.firstChild?.name).toBe('Formula')
 })
 
 describe('closing brackets', () => {
