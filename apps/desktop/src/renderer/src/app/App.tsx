@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { accountIntents } from '@/features/account/intent'
 import { commandIntents } from '@/features/commands/intent'
 import { documentIntents } from '@/features/document/intent'
-import { SourceView } from '@/features/document/view'
+import { SourceView, TabBarView } from '@/features/document/view'
 import { OutlineView } from '@/features/outline/view'
 import { PreviewView } from '@/features/preview/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
@@ -16,15 +16,15 @@ import { Dialogs } from './dialogs'
 import { StatusBar } from './StatusBar'
 import { Toolbar } from './Toolbar'
 
-/** Composition root of the renderer: toolbar, the three columns, status bar. */
+/** Composition root of the renderer: toolbar, the three columns and the tabs, status bar. */
 export function App() {
   useEffect(() => {
     // The account needs to know how the server signs people in, so it waits for the first check.
     void serverStatusIntents.start().then(() => accountIntents.restore())
-    // The window is going away: write the open document's draft now, not after the persist delay.
+    // The window is going away: write the drafts now, not after the persist delay.
     const flush = () => {
-      projectIntents.rememberOpenFile()
-      void documentIntents.close()
+      projectIntents.rememberOpenFiles()
+      void documentIntents.closeAll()
     }
     window.addEventListener('beforeunload', flush)
     const stopCommands = commandIntents.listen()
@@ -53,6 +53,7 @@ export function App() {
             outline={<OutlineView />}
           />
         }
+        tabs={<TabBarView />}
         source={<SourceView />}
         preview={<PreviewView />}
       />

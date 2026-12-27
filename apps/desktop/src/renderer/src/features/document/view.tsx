@@ -1,7 +1,9 @@
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView as CodeMirror, keymap } from '@codemirror/view'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Users, X } from 'lucide-react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { FileIcon } from '@/components/file-icon'
 import { assetIntents } from '@/features/assets/intent'
 import { ImageFacts } from '@/features/assets/view'
 import { commandIntents } from '@/features/commands/intent'
@@ -17,17 +19,25 @@ import { imageInput } from '@/kit/image-input'
 import { markdownCompletion } from '@/kit/markdown-completion'
 import { linkAt } from '@/kit/source-links'
 import { topLine } from '@/kit/source-scroll'
+import { cn } from '@/lib/utils'
 import { documentIntents } from './intent'
-import { canFormat, isOpen, isReadOnly, isRemoteOpen, useDocument } from './model'
+import {
+  canFormat,
+  isRemoteOpen,
+  useDocument,
+  useTabs,
+  type DocumentState,
+  type Tab,
+} from './model'
 
 /** Reports the first visible source line so the preview can follow, at most once per frame. */
-function followScroll() {
+function followScroll(isShown: () => boolean) {
   let frame = 0
   return CodeMirror.domEventHandlers({
     scroll(_event, view) {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        previewIntents.followSource(topLine(view))
+        if (isShown()) previewIntents.followSource(topLine(view))
       })
     },
   })
@@ -48,35 +58,33 @@ const followLinks = CodeMirror.domEventHandlers({
 
 const lead = () => previewIntents.lead('source')
 
-/** The source column: CodeMirror bound to the open document's Y.Text. */
-export function SourceView() {
-  const state = useDocument((s) => s.state)
+/**
+ * CodeMirror bound to the Y.Text of one open document. In the background it stays as it is, with its
+ * cursor, scroll position and folds, and follows the changes of others, but nothing listens to it.
+ */
+function Editor({ tab, shown }: { tab: Tab; shown: boolean }) {
+  const { key, kind, title, readOnly } = tab
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<CodeMirror | null>(null)
+  const listening = useRef(false)
   const editable = useRef(new Compartment())
-
-  const session = isOpen(state) ? state.session : null
-  const kind = state.tag === 'local' ? state.kind : 'markdown'
-  const title = isOpen(state) ? state.title : ''
-  const readOnly = isReadOnly(state)
-  const formats = canFormat(state)
   const settings = useSettings((s) => s.state.settings)
-  const shows = useShownColumns()?.source ?? false
+  const visible = useShownColumns()?.source ?? false
 
   useEffect(() => {
-    const binding = session === null ? null : documentIntents.binding()
+    const binding = documentIntents.binding(key)
     if (!host.current || !binding) return
     const editor = new CodeMirror({
       parent: host.current,
       state: EditorState.create({
         doc: binding.ytext.toString(),
         extensions: [
-          editorExtensions(kind, useSettings.getState().state.settings),
+          editorExtensions(kind ?? 'text', useSettings.getState().state.settings),
           yCollab(binding.ytext, binding.awareness, { undoManager: binding.undoManager }),
           // yCollab only handles native historyUndo/Redo input events, which Chromium never fires for CodeMirror.
           keymap.of(yUndoManagerKeymap),
           editable.current.of(EditorState.readOnly.of(false)),
-          followScroll(),
+          followScroll(() => listening.current),
           kind === 'markdown'
             ? [
                 formatKeys(editorIntents.run),
@@ -86,7 +94,8 @@ export function SourceView() {
               ]
             : [],
           CodeMirror.updateListener.of((update) => {
-            if (update.focusChanged && !update.view.hasFocus) void documentIntents.focusLeft()
+            if (update.focusChanged && !update.view.hasFocus) void documentIntents.focusLeft(key)
+            if (!listening.current) return
             if (update.selectionSet) lead()
             if (update.docChanged || update.selectionSet) {
               editorIntents.changed({ text: update.docChanged })
@@ -97,33 +106,68 @@ export function SourceView() {
     })
     view.current = editor
     if (kind === 'text') void colorFile(editor, title)
-    editor.focus()
-    const detach = editorIntents.attach(
-      createEditorHandle(editor, () => binding.undoManager.stopCapturing()),
-    )
-    const place = documentIntents.takePlace()
-    if (place) documentIntents.show(place)
     return () => {
-      detach()
       view.current = null
       editor.destroy()
     }
-  }, [session, kind, title])
+  }, [key, kind, title])
 
   useEffect(() => {
-    if (!shows) return previewIntents.sourceShows(false)
+    const editor = view.current
+    const binding = documentIntents.binding(key)
+    if (!shown || !editor || !binding) return
+    listening.current = true
+    const detach = editorIntents.attach(
+      createEditorHandle(editor, () => binding.undoManager.stopCapturing()),
+    )
+    editor.focus()
+    const place = documentIntents.takePlace(key)
+    if (place) documentIntents.show(place)
+    return () => {
+      listening.current = false
+      detach()
+    }
+  }, [shown, key, kind, title])
+
+  useEffect(() => {
+    if (!shown) return
+    if (!visible) return previewIntents.sourceShows(false)
     // Once it knows how high its lines are in the width it has now.
     view.current?.requestMeasure({
       read: () => {},
       write: () => queueMicrotask(() => previewIntents.sourceShows(true)),
     })
-  }, [shows, session, kind])
+  }, [shown, visible, kind])
 
   useEffect(() => {
     view.current?.dispatch({
       effects: editable.current.reconfigure(EditorState.readOnly.of(readOnly)),
     })
-  }, [readOnly, session])
+  }, [readOnly])
+
+  useEffect(() => {
+    if (view.current) applyEditorSettings(view.current, settings)
+  }, [settings])
+
+  return (
+    <div
+      ref={host}
+      // Not `hidden`, which would forget the scroll position and the heights of the lines.
+      className={cn('absolute inset-0 overflow-hidden', !shown && 'invisible')}
+      inert={!shown}
+      aria-label="Source"
+      onWheelCapture={lead}
+      onPointerDownCapture={lead}
+      onKeyDownCapture={lead}
+    />
+  )
+}
+
+/** The source column: an editor for each open document, or why there is none. */
+export function SourceView() {
+  const state = useDocument((s) => s.state)
+  const tabs = useTabs((s) => s.state)
+  const formats = canFormat(state)
 
   useEffect(() => {
     // The editor tells by itself, but a task in the preview may have been ticked.
@@ -136,32 +180,136 @@ export function SourceView() {
     commandIntents.offerFormats(formats)
   }, [formats])
 
-  useEffect(() => {
-    if (view.current) applyEditorSettings(view.current, settings)
-  }, [settings])
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {tabs.tag === 'open' &&
+        tabs.tabs.map(
+          (tab) =>
+            tab.session !== null && (
+              <Editor key={`${tab.key} ${tab.session}`} tab={tab} shown={tab.key === tabs.active} />
+            ),
+        )}
+      <Notice state={state} />
+    </div>
+  )
+}
 
-  if (state.tag === 'empty') {
-    return <Placeholder>Open a file on the left, or create one.</Placeholder>
+/** What the source column has to say about a document that it has no editor for. */
+function Notice({ state }: { state: DocumentState }) {
+  switch (state.tag) {
+    case 'empty':
+      return <Placeholder>Open a file on the left, or create one.</Placeholder>
+    case 'loading':
+      return <Placeholder>Opening {state.title}…</Placeholder>
+    case 'failed':
+    case 'closed':
+      return (
+        <Placeholder>
+          <span className="text-destructive">{state.reason}</span>
+        </Placeholder>
+      )
+    case 'viewed':
+      return <ImageFacts path={state.ref.path} /> // a PDF only has a preview
+    default:
+      return null
   }
-  if (state.tag === 'loading') return <Placeholder>Opening {state.title}…</Placeholder>
-  if (state.tag === 'failed' || state.tag === 'closed') {
-    return (
-      <Placeholder>
-        <span className="text-destructive">{state.reason}</span>
-      </Placeholder>
-    )
+}
+
+/** The keys that go from tab to tab, by the step they make. */
+const STEPS: Readonly<Record<string, (at: number, count: number) => number>> = {
+  ArrowLeft: (at, count) => (at - 1 + count) % count,
+  ArrowRight: (at, count) => (at + 1) % count,
+  Home: () => 0,
+  End: (_at, count) => count - 1,
+}
+
+/** The open documents, above their source and preview. */
+export function TabBarView() {
+  const tabs = useTabs((s) => s.state)
+  const active = tabs.tag === 'open' ? tabs.active : null
+  const list = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const shown = list.current?.querySelector('[aria-selected="true"]')?.parentElement
+    void shown?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [active])
+
+  if (tabs.tag === 'none') return null
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const all = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')]
+    const at = all.indexOf(event.target as HTMLElement)
+    const closes = event.key === 'Delete'
+    const next = closes
+      ? (all[at + 1] ?? all[at - 1])
+      : all[STEPS[event.key]?.(at, all.length) ?? -1]
+    if (at < 0 || !(closes || next)) return
+    event.preventDefault()
+    if (closes) void documentIntents.closeTab(tabs.tabs[at]!.key)
+    next?.focus()
   }
-  // A PDF only has a preview.
-  if (state.tag === 'viewed') return <ImageFacts path={state.ref.path} />
+
   return (
     <div
-      ref={host}
-      className="min-h-0 flex-1 overflow-hidden"
-      aria-label="Source"
-      onWheelCapture={lead}
-      onPointerDownCapture={lead}
-      onKeyDownCapture={lead}
-    />
+      ref={list}
+      role="tablist"
+      aria-label="Open files"
+      onKeyDown={onKeyDown}
+      className="flex h-8 shrink-0 overflow-x-auto border-b border-separator bg-surface text-xs [scrollbar-width:none]"
+    >
+      {tabs.tabs.map((tab) => (
+        <TabView key={tab.key} tab={tab} shown={tab.key === active} />
+      ))}
+    </div>
+  )
+}
+
+function TabView({ tab, shown }: { tab: Tab; shown: boolean }) {
+  const { key, ref, title, dirty, readOnly } = tab
+  const close = () => void documentIntents.closeTab(key)
+  return (
+    <div
+      role="presentation"
+      onAuxClick={(event) => event.button === 1 && close()}
+      className={cn(
+        'group flex max-w-56 min-w-24 shrink-0 items-center border-r border-separator pr-1.5',
+        shown
+          ? 'bg-background text-foreground shadow-[inset_0_1px] shadow-primary'
+          : 'text-subtle-foreground hover:bg-raised/60',
+      )}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={shown}
+        tabIndex={shown ? 0 : -1}
+        title={ref.kind === 'local' ? ref.path : `Shared / ${title}`}
+        onClick={() => documentIntents.activate(key)}
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-1 pl-2.5 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-3.5 [&_svg]:shrink-0"
+      >
+        {ref.kind === 'local' ? (
+          <FileIcon path={ref.path} />
+        ) : (
+          <Users className="text-muted-foreground" />
+        )}
+        <span className="truncate">{title}</span>
+        {dirty && <span className="sr-only">, unsaved</span>}
+        {readOnly && <span className="sr-only">, read-only</span>}
+      </button>
+      <button
+        type="button"
+        tabIndex={-1} // Delete does it
+        aria-label={`Close ${title}`}
+        title={dirty ? 'Close (unsaved changes are kept as a draft)' : 'Close'}
+        onClick={close}
+        className="relative grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-raised hover:text-foreground"
+      >
+        {dirty && (
+          <span aria-hidden className="size-2 rounded-full bg-warning group-hover:invisible" />
+        )}
+        <X className={cn('absolute size-3.5', dirty && 'invisible group-hover:visible')} />
+      </button>
+    </div>
   )
 }
 

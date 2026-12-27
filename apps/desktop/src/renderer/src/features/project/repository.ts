@@ -5,7 +5,16 @@ import type {
   ProjectInfo,
   RecentFolder,
 } from '@co-write/shared'
+import { z } from 'zod'
 import { desktopApi } from '@/server/repository'
+
+const OpenFilesSchema = z.object({
+  /** In the order of their tabs. */
+  paths: z.array(z.string()).readonly(),
+  /** The one that is shown, or was last. */
+  shown: z.string().nullable(),
+})
+export type OpenFiles = Readonly<z.infer<typeof OpenFilesSchema>>
 
 export interface ProjectRepository {
   /** Asks the user for a folder; null when they cancel. */
@@ -29,13 +38,13 @@ export interface ProjectRepository {
   /** Shows the native menu of a file; null if it is dismissed or main did what was chosen. */
   showFileMenu(path: string): Promise<FileMenuChoice | null>
   onChange(listener: (change: ProjectChange) => void): () => void
-  /** The file to open again if this window reloads. */
-  rememberFile(path: string | null): void
-  rememberedFile(): string | null
+  /** What to open again if this window reloads. */
+  rememberFiles(files: OpenFiles): void
+  rememberedFiles(): OpenFiles | null
 }
 
 /** In sessionStorage: it belongs to this window and is gone once that closes. */
-const OPEN_FILE_KEY = 'co-write.open-file'
+const OPEN_FILES_KEY = 'co-write.open-files'
 
 const noop = () => {}
 
@@ -58,11 +67,14 @@ export function createProjectRepository(): ProjectRepository {
     trashFile: (path) => api().trashFile(path),
     showFileMenu: (path) => api().showFileMenu(path),
     onChange: (listener) => desktopApi()?.onProjectChanged(listener) ?? noop,
-    rememberFile(path) {
-      if (path === null) sessionStorage.removeItem(OPEN_FILE_KEY)
-      else sessionStorage.setItem(OPEN_FILE_KEY, path)
+    rememberFiles: (files) => sessionStorage.setItem(OPEN_FILES_KEY, JSON.stringify(files)),
+    rememberedFiles() {
+      try {
+        return OpenFilesSchema.parse(JSON.parse(sessionStorage.getItem(OPEN_FILES_KEY) ?? 'null'))
+      } catch {
+        return null
+      }
     },
-    rememberedFile: () => sessionStorage.getItem(OPEN_FILE_KEY),
   }
 }
 

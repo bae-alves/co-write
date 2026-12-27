@@ -94,12 +94,17 @@ const leave = ['loading', 'empty'] as const
  *               │        └──────────┴──────────┴─► closed  (server refused: auth, access, gone)
  *               └─► failed
  *   Every state can start loading another document or go back to empty.
+ *   It is the document of the tab that is shown. Another tab may have come any distance before it is
+ *   shown again: that goes through `loading`, too, which is why it leads everywhere.
  */
 export const useDocument = createDfaModel<DocumentState>(
   { tag: 'empty' },
   {
     empty: ['loading'],
-    loading: ['loading', 'local', 'viewed', 'connecting', 'failed', 'empty'],
+    loading: [
+      ...['loading', 'local', 'viewed', 'connecting', 'synced', 'offline', 'closed'],
+      ...['failed', 'empty'],
+    ] as DocumentState['tag'][],
     local: ['local', ...leave],
     viewed: [...leave],
     connecting: ['connecting', 'synced', 'offline', 'closed', ...leave],
@@ -108,4 +113,38 @@ export const useDocument = createDfaModel<DocumentState>(
     closed: [...leave],
     failed: [...leave],
   },
+)
+
+/** An open document in the tab bar. */
+export interface Tab {
+  /** Its own as long as it is open, whatever the file is called. */
+  readonly key: number
+  readonly ref: DocRef
+  readonly title: string
+  /** What its editor has to know; null while there is no text to edit. */
+  readonly kind: TextKind | null
+  readonly session: number | null
+  readonly dirty: boolean
+  readonly readOnly: boolean
+}
+
+/** The files that are open, in the order of their tabs, and the one that was shown last. */
+export interface OpenFiles {
+  readonly paths: readonly string[]
+  readonly shown: string | null
+}
+
+export type Tabs =
+  | { readonly tag: 'none' }
+  | {
+      readonly tag: 'open'
+      readonly tabs: readonly Tab[]
+      /** The key of the one that is shown. */
+      readonly active: number
+    }
+
+/** none ◄─► open ⟲ (another one shown, opened, closed or edited) */
+export const useTabs = createDfaModel<Tabs>(
+  { tag: 'none' },
+  { none: ['open'], open: ['open', 'none'] },
 )

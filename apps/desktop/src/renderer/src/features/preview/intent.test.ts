@@ -69,6 +69,37 @@ describe('page', () => {
   })
 })
 
+describe('a document that is shown again', () => {
+  it('starts out at the line that was at the top', async () => {
+    const { intents, state, flush, scrollSource } = setup()
+    expect(intents.line()).toBe(1)
+    intents.opened('markdown', '# one\n\ntwo\n\nthree', 5)
+    expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 5, leader: 'source' })
+    expect(intents.line()).toBe(5)
+    intents.textChanged('# one\n\ntwo\n\nthree!')
+    flush()
+    expect(intents.line()).toBe(5)
+    expect(scrollSource).not.toHaveBeenCalled()
+    intents.followSource(3)
+    expect(intents.line()).toBe(3)
+    intents.opened('markdown', '# another')
+    expect(intents.line()).toBe(1)
+    intents.fileOpened('a.png')
+    expect(intents.line()).toBe(1)
+  })
+
+  it('does so when it can only be drawn later', async () => {
+    const { intents, flush } = setup()
+    intents.opened('svg', 'not yet', 4)
+    intents.textChanged('<svg/>')
+    flush()
+    expect(intents.line()).toBe(1) // a drawing has no lines
+    intents.clear()
+    intents.opened('markdown', 'one')
+    expect(intents.line()).toBe(1)
+  })
+})
+
 describe('an RTF file', () => {
   it('is rendered like a page, by its own rules', async () => {
     const { intents, state, flush, render } = setup()

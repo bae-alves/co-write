@@ -51,6 +51,25 @@ beforeEach(() => {
 })
 
 describe('editor intents', () => {
+  it('has none when another document is shown, until its editor is there', () => {
+    const { intents, pending } = setup()
+    intents.detach()
+    expect(state()).toEqual({ tag: 'detached' })
+    const [first, second] = [fakeHandle(), fakeHandle()]
+    const stop = intents.attach(first)
+    intents.changed({ text: true })
+    intents.detach()
+    expect(state()).toEqual({ tag: 'detached' })
+    expect(pending).toEqual([])
+    intents.run('find')
+    expect(first.run).not.toHaveBeenCalled()
+    intents.attach(second)
+    stop() // which was the other one's
+    expect(state()).toMatchObject({ tag: 'attached' })
+    intents.run('find')
+    expect(second.run).toHaveBeenCalledExactlyOnceWith('find')
+  })
+
   it('keeps the cursor on its line while the text is replaced, without showing the source', () => {
     const { intents, showSource } = setup()
     const change = vi.fn()

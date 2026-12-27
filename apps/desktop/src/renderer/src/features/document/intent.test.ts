@@ -4,7 +4,7 @@ import * as Y from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
 import type { Settings } from '@/kit/settings'
 import { colorFor, createDocumentIntents } from './intent'
-import { useDocument } from './model'
+import { useDocument, useTabs } from './model'
 import type {
   ConnectionStatus,
   DocumentRepository,
@@ -109,6 +109,16 @@ function fakeRemote(docId: string, initial = '') {
 }
 
 const state = () => useDocument.getState().state
+/** The titles of the tabs, with the shown one in brackets. */
+const tabs = () => {
+  const now = useTabs.getState().state
+  if (now.tag === 'none') return []
+  return now.tabs.map(({ key, title }) => (key === now.active ? `[${title}]` : title))
+}
+const keyOf = (title: string) => {
+  const now = useTabs.getState().state
+  return now.tag === 'open' ? now.tabs.find((tab) => tab.title === title)!.key : -1
+}
 
 interface SetupOptions {
   repository?: Partial<DocumentRepository>
@@ -122,6 +132,7 @@ function setup(options: SetupOptions = {}) {
     fileOpened: vi.fn(),
     textChanged: vi.fn(),
     showLine: vi.fn(),
+    line: vi.fn(() => 1),
     clear: vi.fn(),
   }
   const sessionRejected = vi.fn()
@@ -132,6 +143,7 @@ function setup(options: SetupOptions = {}) {
     shows: vi.fn(() => true),
     reveal: vi.fn(),
     placeCursor: vi.fn(),
+    detach: vi.fn(),
     keepLine: vi.fn((change: () => void) => change()),
   }
   const repository: DocumentRepository = {
@@ -142,6 +154,7 @@ function setup(options: SetupOptions = {}) {
   const token = options.token === undefined ? 'tok' : options.token
   const intents = createDocumentIntents({
     model: useDocument,
+    tabs: useTabs,
     repository,
     identity: () => (token ? { username: 'ana', token } : null),
     preview,
@@ -164,6 +177,7 @@ function setup(options: SetupOptions = {}) {
 
 beforeEach(() => {
   useDocument.setState(useDocument.getInitialState(), true)
+  useTabs.setState(useTabs.getInitialState(), true)
 })
 
 describe('local documents', () => {
@@ -177,7 +191,7 @@ describe('local documents', () => {
       kind: 'markdown',
       dirty: false,
     })
-    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('markdown', '# disk')
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('markdown', '# disk', 1)
     expect(intents.binding()?.ytext.toString()).toBe('# disk')
   })
 
@@ -189,7 +203,7 @@ describe('local documents', () => {
     const { intents, preview } = setup()
     await intents.openLocal(path)
     expect(state()).toMatchObject({ tag: 'local', kind, title: path.split('/')[1] })
-    expect(preview.opened).toHaveBeenCalledExactlyOnceWith(kind, '# disk')
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith(kind, '# disk', 1)
   })
 
   describe('image files', () => {
@@ -221,21 +235,23 @@ describe('local documents', () => {
       expect(preview.fileOpened).toHaveBeenCalledExactlyOnceWith('paper.pdf')
     })
 
-    it('close the document before them, and are left for the next one', async () => {
+    it('open next to documents', async () => {
       const first = fakeLocal('a.md', 'x')
       const { intents, preview } = setup({ repository: { openLocal: async () => first } })
       await intents.openLocal('a.md')
       await intents.openLocal('b.png')
-      expect(first.close).toHaveBeenCalledOnce()
-      await intents.openLocal('a.md')
+      expect(tabs()).toEqual(['a.md', '[b.png]'])
+      expect(first.close).not.toHaveBeenCalled()
+      await intents.close()
       expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
       await intents.openLocal('b.png')
-      await intents.close()
+      preview.clear.mockClear()
+      await intents.closeAll()
       expect(state()).toEqual({ tag: 'empty' })
       expect(preview.clear).toHaveBeenCalled()
     })
 
-    it('lose to a document opened right after them, and win over one still loading', async () => {
+    it('are shown while a document opened before them is still loading', async () => {
       let finish: (session: LocalSession) => void = () => {}
       const slow = new Promise<LocalSession>((resolve) => (finish = resolve))
       const session = fakeLocal('a.md', 'x')
@@ -246,13 +262,10 @@ describe('local documents', () => {
       finish(session)
       await opening
       expect(state()).toMatchObject({ tag: 'viewed', title: 'b.png' })
-      expect(session.close).toHaveBeenCalledOnce()
-
-      const image = intents.openLocal('c.png')
-      const next = intents.openLocal('a.md')
-      await Promise.all([image, next])
+      expect(preview.opened).not.toHaveBeenCalled()
+      await intents.openLocal('a.md')
       expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
-      expect(preview.fileOpened).not.toHaveBeenCalledWith('c.png')
+      expect(preview.opened).toHaveBeenCalledOnce()
     })
   })
 
@@ -399,27 +412,30 @@ describe('local documents', () => {
     })
 
     it.each(['delay', 'blur'] as const)(
-      '%s: saves what is closed, before anything else',
+      '%s: saves a file before it is moved, wherever that began',
       async (mode) => {
-        const { intents, session, other, pending } = await open(mode)
-        const order: string[] = []
-        let done = () => {}
-        session.saveUnchanged.mockImplementationOnce(() => {
-          order.push('save')
-          return new Promise((resolve) => (done = () => resolve(true)))
-        })
-        session.close.mockImplementation(async () => void order.push('close'))
-        session.type('y')
-        const opening = intents.openLocal('b.md')
-        // Both at once: a window that is closing waits for nothing.
-        expect(order).toEqual(['save', 'close'])
-        expect(pending).toEqual([])
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(state()).toMatchObject({ title: 'a.md' }) // or a file could be moved while it is written
-        done()
-        await opening
-        expect(state()).toMatchObject({ title: 'b.md', dirty: false, saving: false })
-        expect(other.saveUnchanged).not.toHaveBeenCalled()
+        for (const leaves of [false, true]) {
+          const { intents, session, pending } = await open(mode)
+          const order: string[] = []
+          let done = () => {}
+          session.saveUnchanged.mockImplementationOnce(() => {
+            order.push('save')
+            return new Promise((resolve) => (done = () => resolve(true)))
+          })
+          session.close.mockImplementation(async () => void order.push('close'))
+          session.type('y')
+          if (leaves) await intents.openLocal('b.md')
+          const moving = intents.whileMoving('a.md', 'c.md', async () => void order.push('move'))
+          // Both at once: a window that is closing waits for nothing.
+          expect(order).toEqual(['save', 'close'])
+          expect(pending).toEqual([])
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          expect(order).toEqual(['save', 'close']) // or the old file would be written once more
+          done()
+          await moving
+          expect(order).toEqual(['save', 'close', 'move'])
+          await intents.closeAll()
+        }
       },
     )
 
@@ -500,6 +516,16 @@ describe('local documents', () => {
       expect(editor.reveal).not.toHaveBeenCalled()
     })
 
+    it('hands it to the editor of a tab that is shown again', async () => {
+      const { intents, editor } = setup()
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      await intents.openLocal('a.md', place)
+      expect(editor.reveal).not.toHaveBeenCalled()
+      expect(intents.takePlace(keyOf('b.md'))).toBeNull()
+      expect(intents.takePlace(keyOf('a.md'))).toEqual(place)
+    })
+
     it('shows it in the document that is open already', async () => {
       const { intents, editor } = setup()
       await intents.openLocal('a.md')
@@ -511,10 +537,10 @@ describe('local documents', () => {
     it('is forgotten with the document it was for', async () => {
       const { intents } = setup()
       await intents.openLocal('a.md', place)
-      await intents.openLocal('b.md')
-      expect(intents.takePlace()).toBeNull()
-      await intents.openLocal('a.md', place)
+      const key = keyOf('a.md')
       await intents.close()
+      expect(intents.takePlace(key)).toBeNull()
+      await intents.openLocal('a.md')
       expect(intents.takePlace()).toBeNull()
     })
   })
@@ -529,7 +555,7 @@ describe('local documents', () => {
     expect(intents.recentlyOpened()).toEqual([])
     for (const path of ['a.md', 'b.md', 'bad.md', 'p.png', 'a.md']) await intents.openLocal(path)
     await intents.openRemote('doc1', 'Notes', 'editor')
-    await intents.close()
+    await intents.closeAll()
     expect(intents.recentlyOpened()).toEqual([
       { kind: 'remote', docId: 'doc1' },
       { kind: 'local', path: 'a.md' },
@@ -672,6 +698,7 @@ describe('local documents', () => {
       })
       let slow = false
       for (const path of ['a.md', 'b.md', 'c.md', 'd.md']) await kit.intents.openLocal(path)
+      await kit.intents.closeDocument({ kind: 'local', path: 'b.md' })
       slow = true
       const [first, second] = [kit.intents.back(), kit.intents.back()]
       await first
@@ -684,6 +711,33 @@ describe('local documents', () => {
       slow = false
       await kit.intents.back()
       expect(state()).toMatchObject({ title: 'b.md' })
+    })
+
+    it('goes on from a tab that is shown while another document is still opening', async () => {
+      const slow = Promise.withResolvers<void>()
+      let wait = false
+      const { intents, editor } = setup({
+        repository: {
+          openLocal: async (path) => {
+            if (wait) await slow.promise
+            return fakeLocal(path, '')
+          },
+        },
+      })
+      for (const path of ['a.md', 'b.md', 'c.md']) await intents.openLocal(path)
+      await intents.closeDocument({ kind: 'local', path: 'b.md' })
+      wait = true
+      const going = intents.back()
+      expect(state()).toMatchObject({ tag: 'loading', title: 'b.md' })
+      intents.activate(keyOf('a.md'))
+      editor.line.mockReturnValue(30)
+      intents.activate(keyOf('c.md'))
+      await intents.back()
+      expect(state()).toMatchObject({ title: 'a.md' })
+      expect(intents.takePlace()).toEqual({ line: 30 })
+      slow.resolve()
+      await going
+      expect(state()).toMatchObject({ title: 'a.md' })
     })
 
     it('still goes forward after opening what is open already', async () => {
@@ -720,6 +774,7 @@ describe('local documents', () => {
         },
       })
       for (const path of ['a.md', 'b.md', 'c.md']) await kit.intents.openLocal(path)
+      await kit.intents.closeDocument({ kind: 'local', path: 'b.md' })
       gone = true
       await kit.intents.back()
       expect(state()).toMatchObject({ tag: 'failed', title: 'b.md' })
@@ -734,7 +789,7 @@ describe('local documents', () => {
       line(4)
       for (const path of ['a.md', 'b.md', 'c.md']) await intents.openLocal(path)
       intents.renamed('a.md', 'x.md')
-      await intents.whileMoving('y.md', async () => intents.renamed('c.md', 'y.md'))
+      await intents.whileMoving('c.md', 'y.md', async () => intents.renamed('c.md', 'y.md'))
       expect(where()).toEqual(['y.md', at(4)])
       expect(intents.recentlyOpened().map((ref) => ref.kind === 'local' && ref.path)).toEqual([
         'y.md',
@@ -769,8 +824,10 @@ describe('local documents', () => {
       await intents.openRemote('doc1', 'Notes', 'editor')
       await intents.openLocal('b.md')
       await intents.leaveProject()
-      expect(state()).toEqual({ tag: 'empty' })
+      expect(tabs()).toEqual(['[Notes]'])
+      expect(state()).toMatchObject({ tag: 'connecting', title: 'Notes' })
       expect(intents.recentlyOpened()).toEqual([{ kind: 'remote', docId: 'doc1' }])
+      await intents.close()
       await intents.back()
       expect(state()).toMatchObject({ title: 'Notes' })
       await intents.back()
@@ -795,7 +852,9 @@ describe('local documents', () => {
     it('it is closed, and then goes on there at the same line', async () => {
       const { intents } = setupMove()
       await intents.openLocal('a.md')
-      await intents.whileMoving('b.md', async () => expect(state()).toEqual({ tag: 'empty' }))
+      const move = async () => expect(state()).toMatchObject({ tag: 'loading', title: 'a.md' })
+      await intents.whileMoving('a.md', 'b.md', move)
+      expect(tabs()).toEqual(['[b.md]'])
       expect(state()).toMatchObject({ tag: 'local', title: 'b.md' })
       expect(intents.takePlace()).toEqual({ line: 7 })
     })
@@ -805,21 +864,50 @@ describe('local documents', () => {
       await intents.openLocal('a.md')
       editor.line.mockReturnValueOnce(null)
       const move = async () => Promise.reject(new Error('exists'))
-      await expect(intents.whileMoving('b.md', move)).rejects.toThrow('exists')
+      await expect(intents.whileMoving('a.md', 'b.md', move)).rejects.toThrow('exists')
       expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
       expect(intents.takePlace()).toBeNull()
     })
 
-    it.each([true, false])('it stays away if another was opened meanwhile (%s)', async (works) => {
+    it.each([true, false])('it goes on behind one opened meanwhile (%s)', async (works) => {
       const { intents } = setupMove()
       await intents.openLocal('a.md')
-      const moved = intents.whileMoving('b.md', async () => {
+      const moved = intents.whileMoving('a.md', 'b.md', async () => {
         await intents.openLocal('c.md')
         if (!works) throw new Error('exists')
       })
       await (works ? moved : expect(moved).rejects.toThrow('exists'))
-      expect(state()).toMatchObject({ title: 'c.md' })
-      expect(paths).toEqual(['a.md', 'c.md'])
+      expect(tabs()).toEqual([works ? 'b.md' : 'a.md', '[c.md]'])
+      expect(paths).toEqual(['a.md', 'c.md', works ? 'b.md' : 'a.md'])
+    })
+
+    it('it stays away if its tab was closed meanwhile', async () => {
+      const { intents } = setupMove()
+      await intents.openLocal('a.md')
+      await intents.whileMoving('a.md', 'b.md', () => intents.close())
+      expect(tabs()).toEqual([])
+      expect(paths).toEqual(['a.md'])
+    })
+
+    it('a file that is not open is only moved', async () => {
+      const { intents } = setupMove()
+      await intents.openLocal('a.md')
+      const before = state()
+      const move = vi.fn(async () => {})
+      await intents.whileMoving('x.md', 'y.md', move)
+      expect(move).toHaveBeenCalledOnce()
+      expect(state()).toBe(before)
+    })
+
+    it('a tab in the background goes on where its cursor was, without coming to the front', async () => {
+      const { intents, editor } = setupMove()
+      await intents.openLocal('a.md')
+      editor.line.mockReturnValue(12)
+      await intents.openLocal('c.md')
+      editor.line.mockReturnValue(1)
+      await intents.whileMoving('a.md', 'b.md', async () => {})
+      expect(tabs()).toEqual(['b.md', '[c.md]'])
+      expect(intents.takePlace(keyOf('b.md'))).toEqual({ line: 12 })
     })
   })
 
@@ -839,7 +927,7 @@ describe('local documents', () => {
       expect(state()).toMatchObject({ dirty: false, diskChanged: false, error: null })
     })
 
-    it('leaves the text alone when the file can’t be read, or another one opened', async () => {
+    it('leaves the text alone when the file can’t be read, or is closed meanwhile', async () => {
       const session = fakeLocal('a.md', 'one')
       const readDisk = vi.spyOn(session, 'readDisk').mockRejectedValueOnce(new Error('gone'))
       const { intents } = setup({
@@ -859,11 +947,11 @@ describe('local documents', () => {
         readDisk.mockReturnValueOnce(disk.promise)
         await intents.openLocal('a.md')
         const reverting = intents.revert()
-        await intents.openLocal('b.md')
+        await intents.close()
         disk[settle]('one')
         await reverting
         expect(session.revert).not.toHaveBeenCalled()
-        expect(state()).toMatchObject({ title: 'b.md', error: null })
+        expect(state()).toEqual({ tag: 'empty' })
       }
     })
 
@@ -943,7 +1031,7 @@ describe('local documents', () => {
       expect(state()).toEqual({ ...before, error: 'Not saved: outside' })
     })
 
-    it('leaves a document alone that was opened meanwhile', async () => {
+    it('goes on behind a document that was opened meanwhile, and leaves that alone', async () => {
       const { intents, session, copies } = opening(null)
       const saved = Promise.withResolvers<OpenedFile>()
       session.saveAs.mockReturnValueOnce(saved.promise)
@@ -954,8 +1042,36 @@ describe('local documents', () => {
       const before = state()
       saved.resolve({ path: 'b.md', project })
       await saving
-      expect(state()).toBe(before)
-      expect(copies).toHaveLength(1)
+      expect(state()).toEqual(before)
+      expect(tabs()).toEqual(['b.md', '[c.md]'])
+      expect(copies).toHaveLength(2)
+    })
+
+    it('leaves the tab closed if it was closed meanwhile', async () => {
+      const { intents, session, copies } = opening(null)
+      const saved = Promise.withResolvers<OpenedFile>()
+      session.saveAs.mockReturnValueOnce(saved.promise)
+      await intents.openLocal('a.md')
+      const saving = intents.saveAs(() => {})
+      await intents.close()
+      saved.resolve({ path: 'b.md', project })
+      await saving
+      expect(tabs()).toEqual([])
+      expect(copies).toHaveLength(0)
+    })
+
+    it('replaces a file that is open in another tab, along with its edits', async () => {
+      const { intents, copies } = opening({ path: 'b.md', project })
+      await intents.openLocal('b.md')
+      copies[0]!.type(' edited')
+      await intents.openLocal('c.md')
+      await intents.openLocal('a.md')
+      expect(tabs()).toEqual(['b.md', 'c.md', '[a.md]'])
+      await intents.saveAs(() => {})
+      expect(tabs()).toEqual(['c.md', '[b.md]'])
+      expect(copies[0]!.close).toHaveBeenCalledOnce()
+      expect(copies[0]!.saveUnchanged).not.toHaveBeenCalled()
+      expect(state()).toMatchObject({ dirty: false })
     })
 
     it('does not put the text into another file that is opened over the new one', async () => {
@@ -969,7 +1085,9 @@ describe('local documents', () => {
       await intents.saveAs(() => queueMicrotask(() => (other = intents.openLocal('c.md'))))
       await other
       expect(state()).toMatchObject({ title: 'c.md', dirty: false })
-      expect(copies.map((copy) => copy.text())).toEqual(copies.map(() => 'one two'))
+      expect(tabs()).toEqual(['b.md', '[c.md]'])
+      expect(copies.map((copy) => copy.text()).sort()).toEqual(['one more', 'one two'])
+      expect(intents.unsavedTexts()).toEqual([{ path: 'b.md', content: 'one more' }])
     })
 
     it('does not put the text into another file, should the new one not open', async () => {
@@ -1008,6 +1126,8 @@ describe('local documents', () => {
     session.type(' two')
     expect(intents.unsavedTexts()).toEqual([{ path: 'a.md', content: 'one two' }])
     await intents.openRemote('doc1', 'Notes', 'editor')
+    expect(intents.unsavedTexts()).toEqual([{ path: 'a.md', content: 'one two' }])
+    await intents.closeDocument({ kind: 'local', path: 'a.md' })
     expect(intents.unsavedTexts()).toEqual([])
   })
 
@@ -1042,22 +1162,7 @@ describe('local documents', () => {
     expect(state()).toMatchObject({ tag: 'failed', reason: 'Path is outside the project' })
   })
 
-  it('closes the previous document when another one opens', async () => {
-    const first = fakeLocal('a.md', 'a')
-    const second = fakeLocal('b.md', 'b')
-    const sessions = [first, second]
-    const { intents, preview } = setup({
-      repository: { openLocal: async () => sessions.shift()! },
-    })
-    await intents.openLocal('a.md')
-    preview.clear.mockClear()
-    await intents.openLocal('b.md')
-    expect(first.close).toHaveBeenCalled()
-    expect(preview.opened).toHaveBeenCalledTimes(2) // which starts a new preview
-    expect(state()).toMatchObject({ title: 'b.md' })
-  })
-
-  it('lets the last of two overlapping opens win', async () => {
+  it('shows the last of two overlapping opens', async () => {
     let releaseFirst!: () => void
     const first = fakeLocal('a.md', 'a')
     const { intents } = setup({
@@ -1074,7 +1179,341 @@ describe('local documents', () => {
     releaseFirst()
     await slow
     expect(state()).toMatchObject({ tag: 'local', title: 'b.md' })
-    expect(first.close).toHaveBeenCalled()
+    expect(tabs()).toEqual(['a.md', '[b.md]'])
+    expect(first.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('tabs', () => {
+  /** Files with a session each, to find by path. */
+  const setupTabs = (options: SetupOptions = {}) => {
+    const sessions = new Map<string, ReturnType<typeof fakeLocal>>()
+    const shared = new Map<string, ReturnType<typeof fakeRemote>>()
+    const openLocal = vi.fn(async (path: string) => {
+      if (path === 'bad.md') throw new Error('no')
+      const session = fakeLocal(path, `# ${path}`)
+      sessions.set(path, session)
+      return session
+    })
+    const kit = setup({
+      ...options,
+      repository: {
+        openLocal,
+        openRemote: async (docId) => {
+          const session = fakeRemote(docId, 'shared')
+          shared.set(docId, session)
+          return session
+        },
+      },
+    })
+    return { ...kit, sessions, shared, openLocal }
+  }
+
+  it('open next to the shown one, and are shown again rather than opened twice', async () => {
+    const { intents, sessions, openLocal, preview } = setupTabs()
+    for (const path of ['a.md', 'b.md', 'c.md']) await intents.openLocal(path)
+    expect(tabs()).toEqual(['a.md', 'b.md', '[c.md]'])
+    const b = sessions.get('b.md')!
+    preview.opened.mockClear()
+    await intents.openLocal('b.md')
+    expect(tabs()).toEqual(['a.md', '[b.md]', 'c.md'])
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('markdown', '# b.md', 1)
+    expect(intents.binding()).toBe(b.binding)
+    await intents.openLocal('d.md')
+    expect(tabs()).toEqual(['a.md', 'b.md', '[d.md]', 'c.md'])
+    expect(openLocal).toHaveBeenCalledTimes(4)
+    expect([...sessions.values()].some(({ close }) => close.mock.calls.length > 0)).toBe(false)
+  })
+
+  it('tell the view what it needs to show them', async () => {
+    const { intents, sessions } = setupTabs()
+    await intents.openLocal('docs/a.json')
+    await intents.openLocal('p.png')
+    await intents.openRemote('d1', 'Notes', 'viewer')
+    const now = () => useTabs.getState().state
+    expect(now()).toEqual({
+      tag: 'open',
+      active: keyOf('Notes'),
+      tabs: [
+        {
+          ...{ key: keyOf('a.json'), title: 'a.json', kind: 'text', dirty: false },
+          ...{ ref: { kind: 'local', path: 'docs/a.json' }, session: expect.any(Number) },
+          readOnly: false,
+        },
+        {
+          ...{ key: keyOf('p.png'), title: 'p.png', kind: null, dirty: false, session: null },
+          ...{ ref: { kind: 'local', path: 'p.png' }, readOnly: false },
+        },
+        {
+          ...{ key: keyOf('Notes'), title: 'Notes', kind: 'markdown', dirty: false },
+          ...{ ref: { kind: 'remote', docId: 'd1' }, session: expect.any(Number) },
+          readOnly: true,
+        },
+      ],
+    })
+    sessions.get('docs/a.json')!.type('!')
+    const before = now()
+    expect(before).toMatchObject({ tabs: [{ dirty: true }, {}, {}] })
+    sessions.get('docs/a.json')!.type('!')
+    expect(now()).toBe(before)
+  })
+
+  it('go on by themselves in the background', async () => {
+    const { intents, sessions, shared, preview } = setupTabs()
+    await intents.openRemote('d1', 'Notes', 'editor')
+    await intents.openLocal('a.md')
+    await intents.openLocal('b.md')
+    preview.textChanged.mockClear()
+    const before = state()
+    shared.get('d1')!.synced.emit()
+    shared.get('d1')!.type('!')
+    const a = sessions.get('a.md')!
+    a.type('!')
+    a.setDisk('other')
+    await intents.fileChangedOnDisk('a.md')
+    expect(state()).toBe(before)
+    expect(preview.textChanged).not.toHaveBeenCalled()
+    preview.opened.mockClear()
+    intents.activate(keyOf('Notes'))
+    expect(state()).toMatchObject({ tag: 'synced', title: 'Notes' })
+    expect(preview.opened).toHaveBeenLastCalledWith('markdown', 'shared!', 1)
+    intents.activate(keyOf('a.md'))
+    expect(state()).toMatchObject({ tag: 'local', dirty: true, diskChanged: true })
+  })
+
+  it('come back where the reader was', async () => {
+    const { intents, preview } = setupTabs()
+    await intents.openLocal('a.md')
+    preview.line.mockReturnValue(42.5)
+    await intents.openLocal('b.md')
+    preview.line.mockReturnValue(3)
+    await intents.openLocal('p.png')
+    preview.line.mockReturnValue(1)
+    intents.activate(keyOf('a.md'))
+    expect(preview.opened).toHaveBeenLastCalledWith('markdown', '# a.md', 42.5)
+    intents.activate(keyOf('b.md'))
+    expect(preview.opened).toHaveBeenLastCalledWith('markdown', '# b.md', 3)
+  })
+
+  it('are places to go back to, whichever way they are shown', async () => {
+    const { intents, editor } = setupTabs()
+    await intents.openLocal('a.md')
+    editor.line.mockReturnValue(5)
+    await intents.openLocal('b.md')
+    editor.line.mockReturnValue(9)
+    intents.activate(keyOf('a.md'))
+    expect(editor.detach).toHaveBeenCalled()
+    await intents.back()
+    expect(state()).toMatchObject({ title: 'b.md' })
+    expect(intents.takePlace()).toEqual({ line: 9 })
+    expect(intents.recentlyOpened()).toMatchObject([{ path: 'b.md' }, { path: 'a.md' }])
+  })
+
+  it('remember the line of an editor that is not there yet', async () => {
+    const { intents, editor } = setupTabs()
+    await intents.openLocal('a.md')
+    editor.line.mockReturnValue(5)
+    await intents.openLocal('b.md')
+    editor.line.mockReturnValue(null) // the views follow later
+    intents.activate(keyOf('a.md'))
+    intents.activate(keyOf('b.md'))
+    await intents.back()
+    expect(state()).toMatchObject({ title: 'a.md' })
+    expect(intents.takePlace()).toEqual({ line: 5 })
+  })
+
+  it('are gone through in a circle', async () => {
+    const { intents } = setupTabs()
+    intents.cycle(1)
+    for (const path of ['a.md', 'b.md', 'c.md']) await intents.openLocal(path)
+    intents.cycle(1)
+    expect(tabs()).toEqual(['[a.md]', 'b.md', 'c.md'])
+    intents.cycle(-1)
+    expect(tabs()).toEqual(['a.md', 'b.md', '[c.md]'])
+    intents.cycle(-1)
+    expect(tabs()).toEqual(['a.md', '[b.md]', 'c.md'])
+  })
+
+  it('leave the shown place to their neighbour when they are closed', async () => {
+    const { intents, sessions } = setupTabs()
+    for (const path of ['a.md', 'b.md', 'c.md']) await intents.openLocal(path)
+    intents.activate(keyOf('b.md'))
+    await intents.close()
+    expect(tabs()).toEqual(['a.md', '[c.md]'])
+    expect(sessions.get('b.md')!.close).toHaveBeenCalledOnce()
+    await intents.close()
+    expect(tabs()).toEqual(['[a.md]'])
+    await intents.closeTab(keyOf('a.md'))
+    await intents.closeTab(99)
+    expect(tabs()).toEqual([])
+    expect(state()).toEqual({ tag: 'empty' })
+  })
+
+  it('close in the background without anything else changing', async () => {
+    const { intents, sessions, preview } = setupTabs()
+    await intents.openLocal('a.md')
+    await intents.openLocal('b.md')
+    const before = state()
+    preview.opened.mockClear()
+    await intents.closeTab(keyOf('a.md'))
+    expect(tabs()).toEqual(['[b.md]'])
+    expect(sessions.get('a.md')!.close).toHaveBeenCalledOnce()
+    expect(state()).toBe(before)
+    expect(preview.opened).not.toHaveBeenCalled()
+    expect(intents.places().back).toBe(true) // to a.md, which opens again
+  })
+
+  it('close by the document they hold', async () => {
+    const { intents } = setupTabs()
+    await intents.openLocal('a.md')
+    await intents.openRemote('d1', 'Notes', 'owner')
+    expect(await intents.closeDocument({ kind: 'local', path: 'x.md' })).toBe(false)
+    expect(await intents.closeDocument({ kind: 'local', path: 'a.md' })).toBe(true)
+    expect(tabs()).toEqual(['[Notes]'])
+    await intents.openLocal('b.md')
+    await intents.closeShared()
+    expect(tabs()).toEqual(['[b.md]'])
+  })
+
+  it('all close at once with the window, which waits for nothing', async () => {
+    const { intents, sessions, shared } = setupTabs({ autoSave: 'delay' })
+    await intents.openRemote('d1', 'Notes', 'owner')
+    await intents.openLocal('a.md')
+    await intents.openLocal('b.md')
+    for (const session of sessions.values()) session.type('!')
+    void intents.closeAll()
+    for (const { close } of [...sessions.values(), ...shared.values()]) {
+      expect(close).toHaveBeenCalledOnce()
+    }
+    for (const { saveUnchanged } of sessions.values()) expect(saveUnchanged).toHaveBeenCalledOnce()
+    expect(tabs()).toEqual([])
+  })
+
+  it('of files can be remembered and opened again, as they were', async () => {
+    const { intents } = setupTabs()
+    expect(intents.openFiles()).toEqual({ paths: [], shown: null })
+    for (const path of ['a.md', 'docs/b.md', 'p.png']) await intents.openLocal(path)
+    intents.activate(keyOf('b.md'))
+    const files = { paths: ['a.md', 'docs/b.md', 'p.png'], shown: 'docs/b.md' }
+    expect(intents.openFiles()).toEqual(files)
+    await intents.openRemote('d1', 'Notes', 'editor') // those come back with the account, if at all
+    expect(intents.openFiles()).toEqual(files)
+
+    useTabs.setState(useTabs.getInitialState(), true)
+    useDocument.setState(useDocument.getInitialState(), true)
+    const next = setupTabs()
+    const opening = next.intents.reopen(files)
+    expect(tabs()).toEqual(['a.md', '[b.md]', 'p.png'])
+    expect(state()).toMatchObject({ tag: 'loading', title: 'b.md' })
+    await opening
+    expect(useTabs.getState().state).toMatchObject({
+      tabs: [{ kind: 'markdown' }, { kind: 'markdown' }, { kind: null }],
+    })
+    expect(state()).toMatchObject({ tag: 'local', title: 'b.md' })
+    expect(next.preview.fileOpened).not.toHaveBeenCalled()
+    expect(next.intents.places()).toEqual({ back: false, forward: false })
+  })
+
+  it('open again with the last one if the shown one is gone, and with none if all are', async () => {
+    const { intents } = setupTabs()
+    await intents.reopen({ paths: [], shown: 'gone.md' })
+    expect(tabs()).toEqual([])
+    await intents.reopen({ paths: ['a.md', 'b.md'], shown: 'gone.md' })
+    expect(tabs()).toEqual(['a.md', '[b.md]'])
+  })
+
+  it('that did not open are tried again when their file is opened again', async () => {
+    const { intents, openLocal, preview } = setupTabs()
+    await intents.openLocal('a.md')
+    await intents.openLocal('bad.md')
+    expect(state()).toMatchObject({ tag: 'failed', title: 'bad.md' })
+    expect(preview.clear).toHaveBeenCalled()
+    await intents.openLocal('a.md')
+    openLocal.mockImplementationOnce(async (path) => fakeLocal(path, 'better'))
+    await intents.openLocal('bad.md')
+    expect(tabs()).toEqual(['a.md', '[bad.md]'])
+    expect(state()).toMatchObject({ tag: 'local' })
+  })
+
+  it('that are closed while they load stay closed', async () => {
+    const { intents, openLocal } = setupTabs()
+    const late = fakeLocal('a.md', 'x')
+    const answer = Promise.withResolvers<typeof late>()
+    openLocal.mockReturnValueOnce(answer.promise)
+    const opening = intents.openLocal('a.md')
+    await intents.close()
+    answer.resolve(late)
+    await opening
+    expect(late.close).toHaveBeenCalledOnce()
+    expect(tabs()).toEqual([])
+  })
+
+  it('open again only when what they kept is written', async () => {
+    const { intents, sessions, openLocal } = setupTabs()
+    await intents.openLocal('a.md')
+    const written = Promise.withResolvers<void>()
+    sessions.get('a.md')!.close.mockReturnValueOnce(written.promise)
+    void intents.close()
+    const again = intents.openLocal('a.md')
+    await intents.openLocal('b.md')
+    expect(openLocal.mock.calls.map(([path]) => path)).toEqual(['a.md', 'b.md'])
+    written.resolve()
+    await again
+    expect(openLocal.mock.calls.map(([path]) => path)).toEqual(['a.md', 'b.md', 'a.md'])
+    expect(tabs()).toEqual(['a.md', '[b.md]'])
+  })
+
+  describe('and saving', () => {
+    it('is about the shown one when asked for', async () => {
+      const { intents, sessions } = setupTabs()
+      await intents.openLocal('a.md')
+      sessions.get('a.md')!.type('!')
+      await intents.openLocal('b.md')
+      sessions.get('b.md')!.type('!')
+      await intents.save()
+      expect(sessions.get('a.md')!.save).not.toHaveBeenCalled()
+      expect(sessions.get('b.md')!.save).toHaveBeenCalledOnce()
+      expect(intents.unsavedTexts()).toEqual([{ path: 'a.md', content: '# a.md!' }])
+    })
+
+    it('without being asked has a clock for each', async () => {
+      const { intents, sessions, pending, flush } = setupTabs({ autoSave: 'delay' })
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      for (const session of sessions.values()) session.type('!')
+      expect(pending).toHaveLength(2)
+      await flush()
+      for (const session of sessions.values()) expect(session.onDisk()).toMatch(/!$/)
+      expect(useTabs.getState().state).toMatchObject({ tabs: [{ dirty: false }, { dirty: false }] })
+    })
+
+    it.each(['delay', 'blur'] as const)('%s: happens when a tab is left', async (autoSave) => {
+      const { intents, sessions } = setupTabs({ autoSave })
+      await intents.openLocal('a.md')
+      sessions.get('a.md')!.type('!')
+      await intents.openLocal('b.md')
+      await vi.waitFor(() => expect(sessions.get('a.md')!.onDisk()).toBe('# a.md!'))
+    })
+
+    it('blur: is about the editor the focus left', async () => {
+      const { intents, sessions } = setupTabs({ autoSave: 'blur' })
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      for (const session of sessions.values()) session.type('!')
+      await intents.focusLeft(keyOf('a.md'))
+      expect(sessions.get('a.md')!.saveUnchanged).toHaveBeenCalledOnce()
+      expect(sessions.get('b.md')!.saveUnchanged).not.toHaveBeenCalled()
+      await intents.focusLeft() // the window
+      expect(sessions.get('b.md')!.saveUnchanged).toHaveBeenCalledOnce()
+    })
+
+    it('writes every draft on request', async () => {
+      const { intents, sessions } = setupTabs()
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      await intents.flush()
+      for (const session of sessions.values()) expect(session.flush).toHaveBeenCalledOnce()
+    })
   })
 })
 

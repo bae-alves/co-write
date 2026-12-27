@@ -60,6 +60,13 @@ export function createEditorIntents({ model, countWords, showSource, schedule }:
       }
     },
 
+    /** Another document is shown from now on. Its editor attaches itself when it is there. */
+    detach(): void {
+      stopCounting()
+      current = null
+      if (model.getState().state.tag === 'attached') model.getState().go({ tag: 'detached' })
+    },
+
     /** The cursors moved or (`text`) the text changed. Words are counted once typing pauses. */
     changed({ text }: { readonly text: boolean }): void {
       const state = model.getState().state

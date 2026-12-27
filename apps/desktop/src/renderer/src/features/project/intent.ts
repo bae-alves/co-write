@@ -2,20 +2,20 @@ import {
   columnsOf,
   fileKind,
   namedAfter,
+  type DocRef,
   type FileNode,
   type ProjectChange,
   type ProjectInfo,
 } from '@co-write/shared'
 import { assetIntents } from '@/features/assets/intent'
 import { documentIntents } from '@/features/document/intent'
-import { localPath, useDocument } from '@/features/document/model'
 import { pdfIntents } from '@/features/pdf/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import type { Place } from '@/kit/editor-handle'
 import { message, remoteMessage } from '@/kit/errors'
 import { hasFile } from '@/kit/file-tree'
 import { useProject, type Project } from './model'
-import { projectRepository, type ProjectRepository } from './repository'
+import { projectRepository, type OpenFiles, type ProjectRepository } from './repository'
 
 export interface ProjectDeps {
   readonly model: typeof useProject
@@ -23,21 +23,23 @@ export interface ProjectDeps {
   readonly documents: {
     openLocal(path: string, at?: Place): Promise<void>
     fileChangedOnDisk(path: string): Promise<void>
-    close(): Promise<void>
-    /** Closes the open document and forgets the files of the project. */
+    /** False if it is not open. */
+    closeDocument(ref: DocRef): Promise<boolean>
+    /** The files that are open, for `reopen` to open again after a reload. */
+    openFiles(): OpenFiles
+    reopen(files: OpenFiles): Promise<void>
+    /** Closes the files of the project and forgets them. */
     leaveProject(): Promise<void>
     /** A file has another path now. */
     renamed(from: string, to: string): void
-    /** Closes the open file while it is moved, and goes on with it at `to`. */
-    whileMoving(to: string, move: () => Promise<void>): Promise<void>
-    /** Writes the draft of the open document now. */
+    /** Moves a file. If it is open it is closed meanwhile, and goes on at `to`. */
+    whileMoving(from: string, to: string, move: () => Promise<void>): Promise<void>
+    /** Writes the drafts of the open documents now. */
     flush(): Promise<void>
     saveAs(moved: (project: ProjectInfo) => void): Promise<void>
   }
   readonly assets: { changed(path: string): void; clear(): void }
   readonly pdf: { changed(path: string): void }
-  /** The local file open in the editor, if any. */
-  readonly openPath: () => string | null
   readonly revealSource: () => void
   /** File mode starts with the files column hidden, without changing the remembered layout. */
   readonly hideFiles: () => void
@@ -70,7 +72,6 @@ export function createProjectIntents({
   documents,
   assets,
   pdf,
-  openPath,
   revealSource,
   hideFiles,
   askForName,
@@ -127,13 +128,15 @@ export function createProjectIntents({
         hideFiles()
         return this.openFile(info.file)
       }
-      const file = repository.rememberedFile()
-      if (file && hasFile(info.tree, file)) await documents.openLocal(file)
+      const files = repository.rememberedFiles()
+      if (!files) return
+      const paths = files.paths.filter((path) => hasFile(info.tree, path))
+      await documents.reopen({ ...files, paths })
     },
 
-    /** The window is about to reload or close: `restore` opens this file again after a reload. */
-    rememberOpenFile(): void {
-      repository.rememberFile(openPath())
+    /** The window is about to reload or close: `restore` opens these files again after a reload. */
+    rememberOpenFiles(): void {
+      repository.rememberFiles(documents.openFiles())
     },
 
     /** File mode → folder mode: the folder around the open file, keeping the file open. */
@@ -235,7 +238,7 @@ export function createProjectIntents({
         documents.renamed(path, to)
       }
       try {
-        await (openPath() === path ? documents.whileMoving(to, move) : move())
+        await documents.whileMoving(path, to, move)
       } catch (error) {
         return remoteMessage(error)
       }
@@ -249,8 +252,7 @@ export function createProjectIntents({
     async trashFile(path: string): Promise<void> {
       const now = model.getState().state
       if (now.tag !== 'open' || now.file !== null) return
-      const wasOpen = openPath() === path
-      if (wasOpen) await documents.close()
+      const wasOpen = await documents.closeDocument({ kind: 'local', path })
       try {
         await repository.trashFile(path)
       } catch (error) {
@@ -281,7 +283,6 @@ export const projectIntents = createProjectIntents({
   documents: documentIntents,
   assets: assetIntents,
   pdf: pdfIntents,
-  openPath: () => localPath(useDocument.getState().state),
   revealSource: () => workbenchIntents.reveal('source'),
   hideFiles: () => workbenchIntents.setVisible('files', false, { remember: false }),
   askForName: (path) => workbenchIntents.openDialog('rename', path),

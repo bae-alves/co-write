@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Place } from '@/kit/editor-handle'
 import { createProjectIntents, normalizeFileName } from './intent'
 import { useProject } from './model'
-import type { ProjectRepository } from './repository'
+import type { OpenFiles, ProjectRepository } from './repository'
 
 const info: ProjectInfo = {
   name: 'notes',
@@ -34,15 +34,17 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     showFileMenu: vi.fn(async () => null),
     trashFile: vi.fn(async () => {}),
     onChange: vi.fn(() => () => {}),
-    rememberFile: vi.fn(),
-    rememberedFile: vi.fn(() => null),
+    rememberFiles: vi.fn(),
+    rememberedFiles: vi.fn(() => null),
     ...overrides,
   }
   const documents = {
     openLocal: vi.fn<(path: string, at?: Place) => Promise<void>>(async () => {}),
     fileChangedOnDisk: vi.fn(async () => {}),
-    close: vi.fn(async () => {}),
-    whileMoving: vi.fn(async (_to: string, move: () => Promise<void>) => move()),
+    closeDocument: vi.fn(async () => false),
+    openFiles: vi.fn((): OpenFiles => ({ paths: [], shown: null })),
+    reopen: vi.fn(async () => {}),
+    whileMoving: vi.fn(async (_from: string, _to: string, move: () => Promise<void>) => move()),
     leaveProject: vi.fn(async () => {}),
     renamed: vi.fn(),
     flush: vi.fn(async () => {}),
@@ -53,14 +55,12 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
   const revealSource = vi.fn()
   const hideFiles = vi.fn()
   const askForName = vi.fn()
-  const openPath = vi.fn((): string | null => null)
   const intents = createProjectIntents({
     model: useProject,
     repository,
     documents,
     assets,
     pdf,
-    openPath,
     revealSource,
     hideFiles,
     askForName,
@@ -71,7 +71,6 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     documents,
     assets,
     pdf,
-    openPath,
     revealSource,
     hideFiles,
     askForName,
@@ -273,10 +272,9 @@ describe('project intents', () => {
     const { intents, repository, documents } = setup()
     await intents.openFolder()
     vi.mocked(repository.pickAndOpen).mockResolvedValueOnce(null)
-    documents.close.mockClear()
     await intents.openFolder()
     expect(state()).toMatchObject({ tag: 'open', name: 'notes' })
-    expect(documents.close).not.toHaveBeenCalled()
+    expect(documents.closeDocument).not.toHaveBeenCalled()
   })
 
   it('reports a failure to open', async () => {
@@ -295,34 +293,37 @@ describe('project intents', () => {
     expect(state()).toMatchObject({ tag: 'open', name: 'notes' })
   })
 
-  it('opens the file again that was open before a reload, leaving the columns as they are', async () => {
+  it('opens the files again that were open before a reload, leaving the columns as they are', async () => {
+    const files = { paths: ['readme.md', 'docs/a.md'], shown: 'readme.md' }
     const { intents, documents, revealSource } = setup({
       current: async () => info,
-      rememberedFile: () => 'docs/a.md',
+      rememberedFiles: () => files,
     })
     await intents.restore()
-    expect(documents.openLocal).toHaveBeenCalledExactlyOnceWith('docs/a.md')
+    expect(documents.reopen).toHaveBeenCalledExactlyOnceWith(files)
     expect(revealSource).not.toHaveBeenCalled()
   })
 
-  it('does not open a remembered file that is gone, or without a folder', async () => {
-    const gone = setup({ current: async () => info, rememberedFile: () => 'docs/gone.md' })
+  it('does not open remembered files that are gone, or without a folder', async () => {
+    const files = { paths: ['docs/gone.md', 'docs/a.md'], shown: 'docs/gone.md' }
+    const gone = setup({ current: async () => info, rememberedFiles: () => files })
     await gone.intents.restore()
-    expect(gone.documents.openLocal).not.toHaveBeenCalled()
+    expect(gone.documents.reopen).toHaveBeenCalledExactlyOnceWith({
+      ...files,
+      paths: ['docs/a.md'],
+    })
     useProject.setState(useProject.getInitialState(), true)
-    const none = setup({ rememberedFile: () => 'docs/a.md' })
+    const none = setup({ rememberedFiles: () => files })
     await none.intents.restore()
-    expect(none.documents.openLocal).not.toHaveBeenCalled()
+    expect(none.documents.reopen).not.toHaveBeenCalled()
   })
 
-  it('remembers the open local file, or that there is none', () => {
-    const { intents, repository, openPath } = setup()
-    openPath.mockReturnValue('docs/a.md')
-    intents.rememberOpenFile()
-    expect(repository.rememberFile).toHaveBeenLastCalledWith('docs/a.md')
-    openPath.mockReturnValue(null)
-    intents.rememberOpenFile()
-    expect(repository.rememberFile).toHaveBeenLastCalledWith(null)
+  it('remembers the open files', () => {
+    const { intents, repository, documents } = setup()
+    const files = { paths: ['docs/a.md'], shown: 'docs/a.md' }
+    documents.openFiles.mockReturnValue(files)
+    intents.rememberOpenFiles()
+    expect(repository.rememberFiles).toHaveBeenCalledExactlyOnceWith(files)
   })
 
   it('file mode: shows only the file, with the files column hidden', async () => {
@@ -342,7 +343,7 @@ describe('project intents', () => {
 
     await intents.openFileFolder()
     expect(state()).toMatchObject({ tag: 'open', file: null, tree: info.tree })
-    expect(documents.close).not.toHaveBeenCalled()
+    expect(documents.closeDocument).not.toHaveBeenCalled()
   })
 
   it('folder mode does not hide the files column', async () => {
@@ -415,35 +416,35 @@ describe('project intents', () => {
 
 describe('trashing files', () => {
   it('moves a file to the trash at once and drops it from the list, with folders it emptied', async () => {
-    const { intents, repository, documents } = setup()
+    const { intents, repository } = setup()
     await intents.openFolder()
-    documents.close.mockClear()
     await intents.trashFile('docs/a.md')
     expect(repository.trashFile).toHaveBeenCalledWith('docs/a.md')
-    expect(documents.close).not.toHaveBeenCalled()
     expect(state()).toMatchObject({ tree: [{ path: 'readme.md' }], error: null })
   })
 
   it('closes the open file first, so its draft is flushed before it goes', async () => {
     const order: string[] = []
-    const { intents, documents, openPath } = setup({
+    const { intents, documents } = setup({
       trashFile: vi.fn(async () => void order.push('trash')),
     })
     await intents.openFolder()
-    openPath.mockReturnValue('readme.md')
-    documents.close.mockImplementation(async () => void order.push('close'))
+    documents.closeDocument.mockImplementation(async () => order.push('close') > 0)
     await intents.trashFile('readme.md')
+    expect(documents.closeDocument).toHaveBeenCalledWith({ kind: 'local', path: 'readme.md' })
     expect(order).toEqual(['close', 'trash'])
   })
 
-  it('reopens the file and explains when it could not be trashed', async () => {
-    const { intents, documents, openPath } = setup({
+  it('explains when it could not be trashed, and reopens it if it was open', async () => {
+    const { intents, documents } = setup({
       trashFile: async () => {
         throw new Error("Error invoking remote method 'file:trash': Error: Failed to move item")
       },
     })
     await intents.openFolder()
-    openPath.mockReturnValue('readme.md')
+    await intents.trashFile('readme.md')
+    expect(documents.openLocal).not.toHaveBeenCalled()
+    documents.closeDocument.mockResolvedValue(true)
     await intents.trashFile('readme.md')
     expect(state()).toMatchObject({ tree: info.tree, error: 'Failed to move item' })
     expect(documents.openLocal).toHaveBeenCalledWith('readme.md', undefined)
@@ -481,43 +482,32 @@ describe('the menu of a file', () => {
 })
 
 describe('renaming files', () => {
-  it('moves a file that is not open, leaving the open one alone', async () => {
-    const { intents, repository, documents, openPath } = setup()
+  it('moves a file, which goes on under its new name if it is open', async () => {
+    const { intents, repository, documents } = setup()
     await intents.openFolder()
-    openPath.mockReturnValue('readme.md')
     expect(await intents.renameFile('docs/a.md', 'docs/b')).toBeNull()
     expect(repository.renameFile).toHaveBeenCalledExactlyOnceWith('docs/a.md', 'docs/b.md')
     expect(documents.renamed).toHaveBeenCalledExactlyOnceWith('docs/a.md', 'docs/b.md')
-    expect(documents.whileMoving).not.toHaveBeenCalled()
-  })
-
-  it('goes on with the open file under its new name', async () => {
-    const { intents, repository, documents, openPath } = setup()
-    await intents.openFolder()
-    openPath.mockReturnValue('readme.md')
-    expect(await intents.renameFile('readme.md', 'intro.md')).toBeNull()
-    expect(documents.whileMoving).toHaveBeenCalledExactlyOnceWith('intro.md', expect.anything())
-    expect(repository.renameFile).toHaveBeenCalledExactlyOnceWith('readme.md', 'intro.md')
-    expect(documents.renamed).toHaveBeenCalledExactlyOnceWith('readme.md', 'intro.md')
+    expect(documents.whileMoving.mock.calls).toEqual([
+      ['docs/a.md', 'docs/b.md', expect.any(Function)],
+    ])
   })
 
   it('does nothing when the name stays the same', async () => {
-    const { intents, repository, documents, openPath } = setup()
+    const { intents, repository, documents } = setup()
     await intents.openFolder()
-    openPath.mockReturnValue('readme.md')
     expect(await intents.renameFile('readme.md', ' readme ')).toBeNull()
     expect(repository.renameFile).not.toHaveBeenCalled()
     expect(documents.whileMoving).not.toHaveBeenCalled()
   })
 
   it('explains why it could not', async () => {
-    const { intents, repository, documents, openPath } = setup()
+    const { intents, repository, documents } = setup()
     expect(await intents.renameFile('a.md', 'b.md')).toBe('Open a folder first.')
     await intents.openFolder()
     expect(await intents.renameFile('readme.md', '../b.md')).toMatch('inside the project')
     vi.mocked(repository.renameFile).mockRejectedValue(new Error('b.md already exists'))
     expect(await intents.renameFile('readme.md', 'b.md')).toBe('b.md already exists')
-    openPath.mockReturnValue('readme.md')
     expect(await intents.renameFile('readme.md', 'b.md')).toBe('b.md already exists')
     expect(documents.renamed).not.toHaveBeenCalled()
   })

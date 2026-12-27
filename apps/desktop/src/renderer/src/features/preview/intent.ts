@@ -37,6 +37,8 @@ export function createPreviewIntents({
   let kind: TextKind = 'markdown'
   let cancelPending: (() => void) | null = null
   let latest = ''
+  /** Where the page starts out. */
+  let start = 1
   /** The text on screen; behind `latest` while a render is waiting. */
   let rendered = ''
 
@@ -60,7 +62,9 @@ export function createPreviewIntents({
     rendered = latest
     const state = model.getState().state
     const kept =
-      state.tag === 'rendered' ? state : { anchorLine: 1, leader: 'source' as const, target: null }
+      state.tag === 'rendered'
+        ? state
+        : { anchorLine: start, leader: 'source' as const, target: null }
     const tree = toPage()(latest)
     model.getState().go({ ...kept, tag: 'rendered', tree })
     // Code shows plain until its grammar is there. A render that is already waiting will do.
@@ -81,16 +85,18 @@ export function createPreviewIntents({
     cancelPending?.()
     cancelPending = null
     latest = ''
+    start = 1
     kind = 'markdown'
     model.getState().go({ tag: 'empty' })
   }
 
   return {
-    /** Another document was opened. Starts afresh: the old scroll position means nothing here. */
-    opened(next: TextKind, text: string): void {
+    /** Another document is shown, from `line` on: the old scroll position means nothing here. */
+    opened(next: TextKind, text: string, line = 1): void {
       clear()
       kind = next
       latest = text
+      start = line
       renderNow()
     },
 
@@ -135,6 +141,12 @@ export function createPreviewIntents({
       const { state } = model.getState()
       if (state.tag !== 'rendered') return
       model.getState().go({ ...state, leader: 'preview', target: { line } })
+    },
+
+    /** The source line at the top. */
+    line(): number {
+      const { state } = model.getState()
+      return state.tag === 'rendered' ? state.anchorLine : 1
     },
 
     /** The preview scrolled; the source follows if the preview leads. */

@@ -1,4 +1,4 @@
-import type { DocumentSummary, MemberRequest, Role } from '@co-write/shared'
+import type { DocRef, DocumentSummary, MemberRequest, Role } from '@co-write/shared'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
 import { documentIntents } from '@/features/document/intent'
@@ -17,7 +17,9 @@ export interface SharedDocsDeps {
   readonly documents: {
     openRemote(docId: string, title: string, role: Role, seed?: string): Promise<void>
     text(): string | null
-    close(): Promise<void>
+    closeDocument(ref: DocRef): Promise<boolean>
+    /** Closes all documents of the server. */
+    closeShared(): Promise<void>
   }
   readonly sessionRejected: () => void
   readonly revealSource: () => void
@@ -144,10 +146,7 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
       const docId = document.ref.docId
       const result = await call((t) => repository.trash(t, docId))
       if ('error' in result) return result.error
-      const now = deps.document.getState().state
-      if ('ref' in now && now.ref.kind === 'remote' && now.ref.docId === docId) {
-        await deps.documents.close()
-      }
+      await deps.documents.closeDocument(document.ref)
       void this.refresh()
       return null
     },
@@ -186,7 +185,7 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
         if (next.state.tag === 'signedIn') void this.refresh()
         if (next.state.tag === 'signedOut') {
           if (model.getState().state.tag !== 'hidden') go({ tag: 'hidden' })
-          if (isRemoteOpen(deps.document.getState().state)) void deps.documents.close()
+          void deps.documents.closeShared()
         }
       })
     },

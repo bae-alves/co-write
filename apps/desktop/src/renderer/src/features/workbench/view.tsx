@@ -176,30 +176,26 @@ function ResizeHandle({ shown }: { shown: boolean }) {
   )
 }
 
-/**
- * Lays the columns out VS Code style: the file list keeps its width in pixels, source and preview
- * split the rest in the ratio the user last dragged them to.
- */
-function layoutFor(
-  columns: Columns,
-  groupWidth: number,
-  filesPx: number,
-  sourceShare: number,
-): Layout {
+/** The file list keeps its width in pixels; the documents have the rest. */
+function outerLayout(columns: Columns, groupWidth: number, filesPx: number): Layout {
   const files = columns.files ? Math.min(40, (filesPx / Math.max(groupWidth, 1)) * 100) : 0
-  const rest = 100 - files
-  const both = columns.source && columns.preview
-  return {
-    files,
-    source: columns.source ? (both ? rest * sourceShare : rest) : 0,
-    preview: columns.preview ? (both ? rest * (1 - sourceShare) : rest) : 0,
-  }
+  return { files, documents: 100 - files }
 }
 
-/** The three columns: files, source, preview. */
-export function Workbench(props: Record<Column, ReactNode>) {
+/** Source and preview share their space in the ratio the user last dragged them to. */
+function innerLayout({ source, preview }: Columns, sourceShare: number): Layout {
+  const share = source && preview ? sourceShare * 100 : 100
+  return { source: source ? share : 0, preview: preview ? (source ? 100 - share : 100) : 0 }
+}
+
+/**
+ * The window below the toolbar, laid out VS Code style: the files, and next to them the open
+ * documents, with their tabs above the source and the preview.
+ */
+export function Workbench(props: Record<Column | 'tabs', ReactNode>) {
   const columns = useShownColumns()
-  const group = useGroupRef()
+  const outer = useGroupRef()
+  const inner = useGroupRef()
   const element = useRef<HTMLDivElement>(null)
   const filesPx = useRef(FILES_WIDTH_PX)
   const sourceShare = useRef(0.5)
@@ -209,26 +205,24 @@ export function Workbench(props: Record<Column, ReactNode>) {
   }, [])
 
   useLayoutEffect(() => {
-    if (!columns || !group.current || !element.current) return
-    group.current.setLayout(
-      layoutFor(columns, element.current.offsetWidth, filesPx.current, sourceShare.current),
-    )
-  }, [columns, group])
+    if (!columns || !element.current) return
+    outer.current?.setLayout(outerLayout(columns, element.current.offsetWidth, filesPx.current))
+    inner.current?.setLayout(innerLayout(columns, sourceShare.current))
+  }, [columns, outer, inner])
 
   if (!columns) return null
 
-  /** Remembers what the user dragged to, and hides a column dragged shut. */
-  const onLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
+  /** Both remember what the user dragged to, and hide a column dragged shut. */
+  const onOuterChanged = (layout: Layout, meta: LayoutChangedMeta) => {
     if (!meta.isUserInteraction || !element.current) return
-    const width = element.current.offsetWidth
-    const [files = 0, source = 0, preview = 0] = [
-      layout['files'],
-      layout['source'],
-      layout['preview'],
-    ]
-    if (files > 0) filesPx.current = (files / 100) * width
-    if (source > 0 && preview > 0) sourceShare.current = source / (source + preview)
+    const files = layout['files'] ?? 0
+    if (files > 0) filesPx.current = (files / 100) * element.current.offsetWidth
     workbenchIntents.setVisible('files', files > 0)
+  }
+  const onInnerChanged = (layout: Layout, meta: LayoutChangedMeta) => {
+    if (!meta.isUserInteraction) return
+    const [source = 0, preview = 0] = [layout['source'], layout['preview']]
+    if (source > 0 && preview > 0) sourceShare.current = source / (source + preview)
     workbenchIntents.setVisible('source', source > 0)
     workbenchIntents.setVisible('preview', preview > 0)
   }
@@ -237,22 +231,33 @@ export function Workbench(props: Record<Column, ReactNode>) {
     <Group
       orientation="horizontal"
       className="min-h-0 flex-1"
-      groupRef={group}
+      groupRef={outer}
       elementRef={element}
-      defaultLayout={layoutFor(columns, window.innerWidth, FILES_WIDTH_PX, 0.5)}
-      onLayoutChanged={onLayoutChanged}
+      defaultLayout={outerLayout(columns, window.innerWidth, FILES_WIDTH_PX)}
+      onLayoutChanged={onOuterChanged}
     >
       <ColumnPanel column="files" visible={columns.files}>
         {props.files}
       </ColumnPanel>
-      <ResizeHandle shown={columns.files && (columns.source || columns.preview)} />
-      <ColumnPanel column="source" visible={columns.source}>
-        {props.source}
-      </ColumnPanel>
-      <ResizeHandle shown={columns.source && columns.preview} />
-      <ColumnPanel column="preview" visible={columns.preview}>
-        {props.preview}
-      </ColumnPanel>
+      <ResizeHandle shown={columns.files} />
+      <Panel id="documents" minSize="240px" className="flex min-w-0 flex-col overflow-hidden">
+        {props.tabs}
+        <Group
+          orientation="horizontal"
+          className="min-h-0 flex-1"
+          groupRef={inner}
+          defaultLayout={innerLayout(columns, 0.5)}
+          onLayoutChanged={onInnerChanged}
+        >
+          <ColumnPanel column="source" visible={columns.source}>
+            {props.source}
+          </ColumnPanel>
+          <ResizeHandle shown={columns.source && columns.preview} />
+          <ColumnPanel column="preview" visible={columns.preview}>
+            {props.preview}
+          </ColumnPanel>
+        </Group>
+      </Panel>
     </Group>
   )
 }

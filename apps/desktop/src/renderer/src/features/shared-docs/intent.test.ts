@@ -31,7 +31,8 @@ function setup(overrides: Partial<SharedDocsRepository> = {}) {
   const documents = {
     openRemote: vi.fn(async () => {}),
     text: vi.fn(() => '# local text'),
-    close: vi.fn(async () => {}),
+    closeDocument: vi.fn(async () => true),
+    closeShared: vi.fn(async () => {}),
   }
   const sessionRejected = vi.fn()
   const openDialog = vi.fn()
@@ -216,7 +217,7 @@ describe('shared docs', () => {
 
     expect(await intents.remove(' Plan ')).toBeNull()
     expect(repository.trash).toHaveBeenCalledWith('tok', 'd1')
-    expect(documents.close).toHaveBeenCalled()
+    expect(documents.closeDocument).toHaveBeenCalledExactlyOnceWith(ref)
     await vi.waitFor(() => expect(repository.list).toHaveBeenCalled())
   })
 
@@ -233,7 +234,7 @@ describe('shared docs', () => {
       .getState()
       .go({ tag: 'connecting', session: 1, ref, title: 'Plan', role: 'owner', peers: [] })
     expect(await intents.remove('Plan')).toBe('Only the owner can delete this document.')
-    expect(documents.close).not.toHaveBeenCalled()
+    expect(documents.closeDocument).not.toHaveBeenCalled()
   })
 
   it('lists the trash and restores from it', async () => {
@@ -259,14 +260,10 @@ describe('shared docs', () => {
     signIn()
     await vi.waitFor(() => expect(state().tag).toBe('ready'))
     expect(repository.list).toHaveBeenCalled()
-    const ref = { kind: 'remote' as const, docId: 'd1' }
-    useDocument.getState().go({ tag: 'loading', ref, title: 'D' })
-    useDocument
-      .getState()
-      .go({ tag: 'connecting', session: 1, ref, title: 'D', role: 'owner', peers: [] })
+    documents.closeShared.mockClear()
     useAccount.getState().go({ tag: 'signedOut', error: null })
     expect(state()).toEqual({ tag: 'hidden' })
-    expect(documents.close).toHaveBeenCalled()
+    expect(documents.closeShared).toHaveBeenCalledOnce() // whether one is shown or not
     stop()
   })
 })
