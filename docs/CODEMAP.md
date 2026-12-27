@@ -25,27 +25,28 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 | One server test class          | in `apps/server`: `./gradlew test --tests 'dev.cowrite.server.kit.YUpdateTest'`                           |
 | Server JDBC tests              | in `apps/server`: `TZ=UTC TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/cowrite_test ./gradlew test` |
 | End-to-end (real Yjs ⇄ server) | `CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e` (`apps/desktop/vitest.e2e.config.ts`)           |
+| Spelling dictionaries          | in `apps/desktop`: `pnpm dictionaries` (once; `pnpm dev` and `pnpm package` run it)                       |
 | Package                        | `pnpm package` (AppImage + .deb into `apps/desktop/dist`); `docker build -t co-write-server apps/server`  |
 
 ## Directory → responsibility
 
-| Path                                              | Owns                                                                                                       |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, keys, IPC, menu                   |
-| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                             |
-| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                              |
-| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                             |
-| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`                                |
-| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                     |
-| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (excluded from `pnpm test`)                                      |
-| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `api.ts` (HTTP/WS DTOs) |
-| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                               |
-| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance     |
-| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                 |
-| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                    |
-| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                               |
-| `deploy/`                                         | Production compose file + committed `.env` template for self-hosters                                       |
-| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build + server tests on PG), `release.yml` (`v*` tags)                       |
+| Path                                              | Owns                                                                                                                                      |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, keys, IPC, menu                                                  |
+| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                            |
+| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                             |
+| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                            |
+| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`                                                               |
+| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                    |
+| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (excluded from `pnpm test`)                                                                     |
+| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs) |
+| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                                                              |
+| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance                                    |
+| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                                                |
+| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                   |
+| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                              |
+| `deploy/`                                         | Production compose file + committed `.env` template for self-hosters                                                                      |
+| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build + server tests on PG), `release.yml` (`v*` tags)                                                      |
 
 ## Entry points and main flows
 
@@ -65,8 +66,12 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 5. `main/ipc.ts`: `registerIpc` runs `handle(channel, zodSchema, fn)`, which checks `isTrustedSender` and parses args.
 6. `main/project.ts` (`readProjectFile`, `saveProjectFile`, …), confined by `main/paths.ts` `resolveInsideRoot`.
 
-**Native menu → renderer:** `main/menu.ts` `installMenu`, then `webContents.send(IpcChannel.menuCommand)`,
-then `features/commands/repository.ts` `onMenuCommand`, then `commandIntents`, which calls other features' intents.
+**Native menu → renderer:** the catalog `packages/shared/src/commands.ts` feeds `main/menu.ts` `menuTemplate`; a click runs
+`webContents.send(IpcChannel.menuCommand)`, then `features/commands/repository.ts` `onMenuCommand`, then `commandIntents`, which
+calls other features' intents. A new command needs a catalog entry and a line in `commandIntents`' `run` (the compiler insists).
+
+**Anything → open editor:** `editorIntents` (`run`, `revealLine`, `focus`), then the `EditorHandle` that `document/view.tsx`
+registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
 
 **Renderer → server HTTP:** feature `repository.ts`, then `apiRequest(path, {token})` in
 `renderer/src/server/repository.ts`, then a Ktor route `features/<f>/<F>Route.kt`, then `<F>Intents`, then `Jdbc<F>Repository`.
@@ -85,19 +90,21 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 
 ## Where to look
 
-| Concern            | Desktop                                                                                           | Server                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Routing            | No router; `workbench` model holds visible columns + open dialog                                  | `Application.module` `routing {}`; paths in each `*Routes` fn (`/api/docs`, `/api/auth`, `/ws/docs/{id}`)            |
-| Auth               | `features/account/*`; keys in `main/keys.ts` (`signLogin`); OAuth loopback `main/oauth.ts`        | `call.requireUser(auth)` (→ `AuthIntents.authenticate`) in `AuthRoute.kt`; `startSession`; OAuth in `features/oauth` |
-| DB / persistence   | Local Y.Doc state: `main/storage.ts` `docStateFile`; credentials `storeCredentials` (safeStorage) | `Jdbc*Repository` classes; helpers `DataSource.db`, `Connection.transaction` in `db/JdbcRepository.kt`               |
-| Migrations         | —                                                                                                 | `resources/db/V*.sql` + list `SchemaRepository.MIGRATIONS`                                                           |
-| Config             | Server URL chosen at runtime: `IpcChannel.setServer`, `server/repository.ts` `loadServer`         | `AppConfig.fromEnv`; documented in `apps/server/.env.example`                                                        |
-| Errors             | `ApiError` thrown by `apiRequest` (server `{error}` body → message)                               | No StatusPages: routes respond `ErrorResponse(...)` explicitly; sealed `*Result` types in `*Model.kt`                |
-| Logging            | none (no logger module)                                                                           | `logback.xml`; the only logger is in `Main.kt`                                                                       |
-| Jobs / background  | `main/project.ts` `watchProject` (fs watcher)                                                     | Migration thread in `main()`; compaction in `CollabIntents` (`compactAfter`); expired rows via `deleteExpired`       |
-| Security boundary  | `main/csp.ts` `buildCsp`, `main/protocol.ts` `resolveAppAsset`, `ipc.ts` `isTrustedSender`        | CORS + `RateLimits` + `clientIp` in `Application.kt`                                                                 |
-| Rate limits        | —                                                                                                 | `RateLimits.SIGN_IN` / `TICKETS`, limit from `RATE_LIMIT`                                                            |
-| Architecture rules | `eslint.config.js` (per-role `files:` blocks)                                                     | `src/test/.../ArchitectureTest.kt`                                                                                   |
+| Concern            | Desktop                                                                                            | Server                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Routing            | No router; `workbench` model holds visible columns + open dialog                                   | `Application.module` `routing {}`; paths in each `*Routes` fn (`/api/docs`, `/api/auth`, `/ws/docs/{id}`)            |
+| Auth               | `features/account/*`; keys in `main/keys.ts` (`signLogin`); OAuth loopback `main/oauth.ts`         | `call.requireUser(auth)` (→ `AuthIntents.authenticate`) in `AuthRoute.kt`; `startSession`; OAuth in `features/oauth` |
+| DB / persistence   | Local Y.Doc state: `main/storage.ts` `docStateFile`; credentials `storeCredentials` (safeStorage)  | `Jdbc*Repository` classes; helpers `DataSource.db`, `Connection.transaction` in `db/JdbcRepository.kt`               |
+| Migrations         | —                                                                                                  | `resources/db/V*.sql` + list `SchemaRepository.MIGRATIONS`                                                           |
+| Config             | Server URL chosen at runtime: `IpcChannel.setServer`, `server/repository.ts` `loadServer`          | `AppConfig.fromEnv`; documented in `apps/server/.env.example`                                                        |
+| Errors             | `ApiError` thrown by `apiRequest` (server `{error}` body → message)                                | No StatusPages: routes respond `ErrorResponse(...)` explicitly; sealed `*Result` types in `*Model.kt`                |
+| Settings           | `kit/settings.ts` (schema, defaults), `features/settings/*`; editor ones via `applyEditorSettings` | —                                                                                                                    |
+| Spelling           | `main/spellcheck.ts`, dictionaries in `resources/dictionaries` (git-ignored, fetched)              | —                                                                                                                    |
+| Logging            | none (no logger module)                                                                            | `logback.xml`; the only logger is in `Main.kt`                                                                       |
+| Jobs / background  | `main/project.ts` `watchProject` (fs watcher)                                                      | Migration thread in `main()`; compaction in `CollabIntents` (`compactAfter`); expired rows via `deleteExpired`       |
+| Security boundary  | `main/csp.ts` `buildCsp`, `main/protocol.ts` `resolveAppAsset`, `ipc.ts` `isTrustedSender`         | CORS + `RateLimits` + `clientIp` in `Application.kt`                                                                 |
+| Rate limits        | —                                                                                                  | `RateLimits.SIGN_IN` / `TICKETS`, limit from `RATE_LIMIT`                                                            |
+| Architecture rules | `eslint.config.js` (per-role `files:` blocks)                                                      | `src/test/.../ArchitectureTest.kt`                                                                                   |
 
 ## Conventions that make grep precise
 

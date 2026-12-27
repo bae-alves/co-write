@@ -5,6 +5,7 @@ Three columns (files, source, preview), each toggled from the top left. See [PLA
 for the architecture and roadmap.
 
 - **Local folders.** Open a folder, edit its Markdown files, save with `Ctrl+S`. Unsaved drafts survive restarts.
+- **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
 - **Shared documents.** Connect to a co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
 - **Your own server.** There is no central server: anyone can run one with `docker compose up`.
 
@@ -63,16 +64,27 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 
 `AUTH=none pnpm server:run` runs the server without accounts.
 
-| Shortcut       | Action                     |
-| -------------- | -------------------------- |
-| `Ctrl+O`       | Open folder                |
-| `Ctrl+N`       | New file in the folder     |
-| `Ctrl+S`       | Save the local file        |
-| `Ctrl+W`       | Close the file             |
-| `Ctrl+Shift+B` | Toggle the files column    |
-| `Ctrl+Shift+E` | Toggle the source column   |
-| `Ctrl+Shift+V` | Toggle the preview column  |
-| `Ctrl+F`       | Find / replace in the file |
+| Shortcut                    | Action                                |
+| --------------------------- | ------------------------------------- |
+| `Ctrl+O`                    | Open folder                           |
+| `Ctrl+N`                    | New file in the folder                |
+| `Ctrl+S`                    | Save the local file                   |
+| `Ctrl+W` / `Ctrl+Shift+W`   | Close the file / the window           |
+| `Ctrl+,`                    | Settings                              |
+| `Ctrl+Shift+B`              | Toggle the files column               |
+| `Ctrl+Shift+E`              | Toggle the source column              |
+| `Ctrl+Shift+V`              | Toggle the preview column             |
+| `Alt+Z`                     | Wrap long lines                       |
+| `Ctrl+F` / `Ctrl+H`         | Find / replace in the file            |
+| `F3` / `Shift+F3`           | Next / previous match                 |
+| `Ctrl+G`                    | Go to line                            |
+| `Ctrl+D`                    | Also select the next occurrence       |
+| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor above / below            |
+| `Ctrl+Shift+[` / `]`        | Fold / unfold the section             |
+| `Ctrl+/`                    | Comment out (`<!-- -->`) or uncomment |
+
+The commands behind the menus, with their shortcuts, are listed in
+[`packages/shared/src/commands.ts`](packages/shared/src/commands.ts).
 
 ## Check
 

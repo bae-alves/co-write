@@ -90,7 +90,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
 **On approval:** (1) copy this plan to `/home/bae/dev/web/co-write/.claude/plan.md`; (2) add
 `mcp__jev` to `permissions.allow` in `~/.claude/settings.json` so jev calls stop prompting.
 
-### Phase 10 — Editor core, settings, menus
+### Phase 10 — Editor core, settings, menus (done)
 
 - `packages/shared/src/commands.ts` (catalog) + `MenuCommandSchema` derived from it; `main/menu.ts`
   builds File / Edit / Format / View / Go / Window from it. Window menu items are explicit (Ctrl+W/Ctrl+Shift+W

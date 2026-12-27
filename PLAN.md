@@ -9,6 +9,8 @@ License: AGPL-3.0 (see `LICENSE`).
 
 **v1 is done** (Phases 0–5, PR #1 and the follow-up on `main`): a three-column Electron editor (files, source, preview) on Yjs, a Ktor relay persisting to PostgreSQL with lossless compaction, per-document roles, presence, and Linux packages. The git history has the details. **Phases 6–9 are done too:** self-hosting (`AUTH=none` or accounts, Docker image, compose file, releases), key-based accounts, OAuth (GitHub and generic OIDC), WebSocket tickets, live role changes, rate limits and account deletion.
 
+**In progress: Phases 10–16**, a complete Markdown editor plus vector, raster, Mermaid and PlantUML rendering. The detailed plan is [`.claude/plan.md`](.claude/plan.md), in the order 10 → 13 → 14 → 15 → 11 → 12 → 16.
+
 ## Guiding rule after v1
 
 > **Anyone can run their own co-write: one container plus PostgreSQL, configured by environment variables. The desktop app points at whichever server you choose.**
@@ -30,6 +32,9 @@ Self-hosting works the way Stirling-PDF does: `docker compose up`, nothing else 
 | Theme           | WolfRose Dark only (not themeable yet). Every colour is a token in `styles.css`; the CodeMirror theme mirrors the VS Code theme.                                                                                                                                             |
 | Icon            | The Markdown mark in white (public domain, svgrepo.com): `apps/desktop/resources/icon.svg`, with `icon.png` (512²) rendered from it via `rsvg-convert`.                                                                                                                      |
 | Collaboration   | Yjs (`Y.Doc` / `Y.Text`) over WebSocket; CRDT semantics stay on the client. Zustand for app/UI state, Yjs for document state, no abstraction layer around Yjs.                                                                                                               |
+| Commands        | One catalog (`packages/shared/src/commands.ts`) behind the native menus, the shortcuts and the renderer's routing. Everything outside the source column reaches the open editor through `editorIntents`.                                                                     |
+| Settings        | Per machine, in the renderer's `localStorage` (`kit/settings.ts`), applied at once in every window.                                                                                                                                                                          |
+| Spelling        | Chromium's checker with bundled dictionaries (`pnpm dictionaries` fetches them from the pinned Electron release). Its download URL points nowhere, so nothing is ever fetched at runtime.                                                                                    |
 | Preview         | Client-side only: `remark` + `rehype`, sanitized, rendered to React elements. Never send rendered HTML through the collab layer.                                                                                                                                             |
 | Ktor's role     | Auth, authorization, document rooms, WebSocket relay, persistence. It does **not** understand Markdown or merge CRDT state.                                                                                                                                                  |
 | Persistence     | Raw Yjs update log per document plus snapshots supplied by clients. A snapshot replaces log entries only once the server has verified it contains every edit in them (`kit/YUpdate.kt`), so the current state is never lost. History beyond the latest snapshot is not kept. |
@@ -134,7 +139,17 @@ CodeMirror ⇄ y-codemirror.next ⇄ Y.Text ⇄ Y.Doc ⇄ WS provider ⇄ Ktor �
 - Web client as a capability-reduced build of the same renderer, served by the same container.
 - Themes other than WolfRose Dark (the tokens are ready).
 
+### Phases 10–16 — A complete editor, and renderers
+
+- [x] **Phase 10, editor core:** command catalog, several cursors, folding, auto-closing markup, settings, offline spelling, context menu, status bar and window title.
+- [ ] **Phase 13, preview:** links, front matter, math, highlighted code, task boxes, two-way scrolling, remote images on request.
+- [ ] **Phase 14, images:** SVG and raster files, embedded or opened, with a zoom and pan viewer; paste and drop.
+- [ ] **Phase 15, diagrams:** Mermaid and PlantUML, embedded or opened.
+- [ ] **Phase 11, authoring:** formatting commands and completion.
+- [ ] **Phase 12, files and navigation:** open, save as, rename, recent, quick open, find in files, outline.
+- [ ] **Phase 16, output:** export, print, command palette.
+
 ## Open questions
 
-- Which of the "Later" items comes first after Phase 9?
+- Which of the "Later" items comes first after Phase 16?
 - OAuth providers beyond GitHub + generic OIDC: any that must be first-class?
