@@ -1,4 +1,4 @@
-import type { ProjectInfo } from '@co-write/shared'
+import type { FileMenuChoice, ProjectInfo } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProjectIntents, normalizeFileName } from './intent'
 import { useProject } from './model'
@@ -25,6 +25,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     openFileFolder: vi.fn(async () => info),
     createFile: vi.fn(async () => {}),
     renameFile: vi.fn(async () => {}),
+    showFileMenu: vi.fn(async () => null),
     trashFile: vi.fn(async () => {}),
     onChange: vi.fn(() => () => {}),
     rememberFile: vi.fn(),
@@ -42,6 +43,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
   const assets = { changed: vi.fn(), clear: vi.fn() }
   const revealSource = vi.fn()
   const hideFiles = vi.fn()
+  const askForName = vi.fn()
   const openPath = vi.fn((): string | null => null)
   const intents = createProjectIntents({
     model: useProject,
@@ -51,8 +53,9 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     openPath,
     revealSource,
     hideFiles,
+    askForName,
   })
-  return { intents, repository, documents, assets, openPath, revealSource, hideFiles }
+  return { intents, repository, documents, assets, openPath, revealSource, hideFiles, askForName }
 }
 
 const state = () => useProject.getState().state
@@ -333,6 +336,31 @@ describe('trashing files', () => {
     expect(documents.openLocal).toHaveBeenCalledWith('readme.md')
     intents.applyChange({ kind: 'tree', tree: info.tree })
     expect(state()).toMatchObject({ error: null })
+  })
+})
+
+describe('the menu of a file', () => {
+  const choosing = async (choice: FileMenuChoice | null) => {
+    const kit = setup({ showFileMenu: vi.fn(async () => choice) })
+    await kit.intents.openFolder()
+    await kit.intents.showFileMenu('docs/a.md')
+    expect(kit.repository.showFileMenu).toHaveBeenCalledExactlyOnceWith('docs/a.md')
+    return kit
+  }
+
+  it('opens the file, asks for a new name or trashes it', async () => {
+    expect((await choosing('open')).documents.openLocal).toHaveBeenCalledWith('docs/a.md')
+    expect((await choosing('rename')).askForName).toHaveBeenCalledExactlyOnceWith('docs/a.md')
+    expect((await choosing('trash')).repository.trashFile).toHaveBeenCalledWith('docs/a.md')
+  })
+
+  it('does nothing when it is dismissed, or the file is gone', async () => {
+    const kit = await choosing(null)
+    vi.mocked(kit.repository.showFileMenu).mockRejectedValueOnce(new Error('no file'))
+    await kit.intents.showFileMenu('docs/a.md')
+    expect(kit.documents.openLocal).not.toHaveBeenCalled()
+    expect(kit.askForName).not.toHaveBeenCalled()
+    expect(kit.repository.trashFile).not.toHaveBeenCalled()
   })
 })
 

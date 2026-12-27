@@ -44,6 +44,13 @@ describe('files column', () => {
     expect(dialog()).toMatchObject({ kind: 'rename', path: 'docs/a.b.md' })
   })
 
+  it('shows the menu of a file, and not the usual one', () => {
+    const showFileMenu = vi.spyOn(projectIntents, 'showFileMenu').mockResolvedValue()
+    render(<FilesView />)
+    expect(fireEvent.contextMenu(screen.getByTitle('docs/a.b.md'))).toBe(false)
+    expect(showFileMenu).toHaveBeenCalledExactlyOnceWith('docs/a.b.md')
+  })
+
   it('does not when only the file is open, not its folder', () => {
     useProject.setState({ state: { ...open, file: 'docs/a.b.md' } })
     render(<FilesView />)

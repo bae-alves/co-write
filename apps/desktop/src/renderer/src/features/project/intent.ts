@@ -33,6 +33,8 @@ export interface ProjectDeps {
   readonly revealSource: () => void
   /** File mode starts with the files column hidden, without changing the remembered layout. */
   readonly hideFiles: () => void
+  /** Asks for a new name for a file, to call `renameFile` with. */
+  readonly askForName: (path: string) => void
 }
 
 /** `tree` without the file at `path`, and without folders that only held it (as main lists them). */
@@ -68,6 +70,7 @@ export function createProjectIntents({
   openPath,
   revealSource,
   hideFiles,
+  askForName,
 }: ProjectDeps) {
   const go = (next: Project) => model.getState().go(next)
   const show = (info: ProjectInfo, now = model.getState().state) => {
@@ -196,6 +199,17 @@ export function createProjectIntents({
       return null
     },
 
+    async showFileMenu(path: string): Promise<void> {
+      switch (await repository.showFileMenu(path).catch(() => null)) {
+        case 'open':
+          return this.openFile(path)
+        case 'rename':
+          return askForName(path)
+        case 'trash':
+          return this.trashFile(path)
+      }
+    },
+
     /** Renames or moves `path` within the project. Returns an error message, or null. */
     async renameFile(path: string, name: string): Promise<string | null> {
       const now = model.getState().state
@@ -249,4 +263,5 @@ export const projectIntents = createProjectIntents({
   openPath: () => localPath(useDocument.getState().state),
   revealSource: () => workbenchIntents.reveal('source'),
   hideFiles: () => workbenchIntents.setVisible('files', false, { remember: false }),
+  askForName: (path) => workbenchIntents.openDialog('rename', path),
 })

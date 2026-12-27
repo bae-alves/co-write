@@ -177,6 +177,16 @@ void app.whenReady().then(async () => {
       })
     },
     openExternal: (url) => shell.openExternal(url),
+    popUp: (window, template) =>
+      new Promise((resolve) =>
+        Menu.buildFromTemplate(template).popup({
+          ...(window && { window }),
+          // Not at once: the click on an item may come right after the menu has closed.
+          callback: () => setImmediate(resolve),
+        }),
+      ),
+    revealFile: (path) => shell.showItemInFolder(path),
+    copyText: (text) => clipboard.writeText(text),
     trashItem: (path) => shell.trashItem(path),
     setSpellcheckLanguages: (languages) =>
       session.defaultSession.setSpellCheckerLanguages([...languages]),

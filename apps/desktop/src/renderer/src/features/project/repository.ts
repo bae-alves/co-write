@@ -1,4 +1,4 @@
-import type { OpenedFile, ProjectChange, ProjectInfo } from '@co-write/shared'
+import type { FileMenuChoice, OpenedFile, ProjectChange, ProjectInfo } from '@co-write/shared'
 import { desktopApi } from '@/server/repository'
 
 export interface ProjectRepository {
@@ -15,6 +15,8 @@ export interface ProjectRepository {
   renameFile(from: string, to: string): Promise<void>
   /** Moves the file to the system trash. */
   trashFile(path: string): Promise<void>
+  /** Shows the native menu of a file; null if it is dismissed or main did what was chosen. */
+  showFileMenu(path: string): Promise<FileMenuChoice | null>
   onChange(listener: (change: ProjectChange) => void): () => void
   /** The file to open again if this window reloads. */
   rememberFile(path: string | null): void
@@ -40,6 +42,7 @@ export function createProjectRepository(): ProjectRepository {
     createFile: (path) => api().createFile(path),
     renameFile: (from, to) => api().renameFile(from, to),
     trashFile: (path) => api().trashFile(path),
+    showFileMenu: (path) => api().showFileMenu(path),
     onChange: (listener) => desktopApi()?.onProjectChanged(listener) ?? noop,
     rememberFile(path) {
       if (path === null) sessionStorage.removeItem(OPEN_FILE_KEY)

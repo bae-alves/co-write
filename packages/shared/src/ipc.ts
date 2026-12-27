@@ -147,6 +147,9 @@ export type ProjectChange =
   | { readonly kind: 'tree'; readonly tree: readonly FileNode[] }
   | { readonly kind: 'file'; readonly path: string }
 
+/** What the page does itself of what the menu of a file offers. */
+export type FileMenuChoice = 'open' | 'rename' | 'trash'
+
 /** What preload exposes as `window.api`. */
 export interface CoWriteApi {
   /** Shows a folder picker; the chosen folder becomes the only place file calls may touch. */
@@ -175,6 +178,8 @@ export interface CoWriteApi {
   renameFile(from: string, to: string): Promise<void>
   /** Moves a document or image to the system trash, where the user can restore it from. */
   trashFile(path: string): Promise<void>
+  /** Shows the native menu of a listed file. Main reveals it and copies its path by itself. */
+  showFileMenu(path: string): Promise<FileMenuChoice | null>
   /** Whether pages may load https images. Every window reloads if that is news, as with `setServer`. */
   setRemoteImages(allowed: boolean): Promise<void>
   /** The bytes of an image in the project, also when only one file of the folder is open. */

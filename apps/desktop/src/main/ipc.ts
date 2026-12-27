@@ -15,13 +15,21 @@ import {
   ServerUrlSchema,
   SpellcheckLanguagesSchema,
   type DocRef,
+  type FileMenuChoice,
   type OpenedFile,
   type ProjectChange,
   type ProjectInfo,
   type SpellcheckLanguage,
 } from '@co-write/shared'
-import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
+import type {
+  BrowserWindow,
+  IpcMain,
+  IpcMainInvokeEvent,
+  MenuItemConstructorOptions,
+  WebContents,
+} from 'electron'
 import { z } from 'zod'
+import { fileMenuTemplate } from './file-menu'
 import {
   exportPrivateKey,
   generateKey,
@@ -36,6 +44,7 @@ import { loopback, pkce } from './oauth'
 import {
   createProjectFile,
   launchTarget,
+  listedFile,
   listTree,
   pickedPath,
   readProjectAsset,
@@ -108,6 +117,14 @@ export interface IpcDeps {
   readonly cipher: Cipher
   /** Opens a URL in the user's browser. */
   readonly openExternal: (url: string) => Promise<void>
+  /** Shows a menu at the pointer. Settles when it is closed, after what was chosen has run. */
+  readonly popUp: (
+    window: BrowserWindow | null,
+    template: MenuItemConstructorOptions[],
+  ) => Promise<void>
+  /** Shows a file in the system's file manager. */
+  readonly revealFile: (absolute: string) => void
+  readonly copyText: (text: string) => void
   /** Moves a file to the system trash. */
   readonly trashItem: (absolute: string) => Promise<void>
   readonly setSpellcheckLanguages: (languages: readonly SpellcheckLanguage[]) => void
@@ -297,6 +314,19 @@ export function registerIpc(deps: IpcDeps): {
   handle(IpcChannel.trashFile, z.tuple([RelativePathSchema]), async (event, [path]) =>
     trashProjectFile(rootFor(event, path), path, deps.trashItem),
   )
+
+  handle(IpcChannel.showFileMenu, z.tuple([RelativePathSchema]), async (event, [path]) => {
+    const absolute = await listedFile(rootFor(event, path), path)
+    let choice: FileMenuChoice | null = null
+    const template = fileMenuTemplate(projectOf(event).file === null, {
+      choose: (chosen) => (choice = chosen),
+      reveal: () => deps.revealFile(absolute),
+      copyPath: () => deps.copyText(absolute),
+      copyRelativePath: () => deps.copyText(path),
+    })
+    await deps.popUp(deps.windowFor(event.sender), template)
+    return choice
+  })
 
   // Not `rootFor`: a document opened on its own may still show the images around it.
   handle(IpcChannel.readAsset, z.tuple([RelativePathSchema]), async (event, [path]) =>

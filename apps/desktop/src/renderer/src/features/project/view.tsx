@@ -44,6 +44,10 @@ function Tree({
               if (event.key === 'Delete') void projectIntents.trashFile(node.path)
               if (event.key === 'F2') workbenchIntents.openDialog('rename', node.path)
             }}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              void projectIntents.showFileMenu(node.path)
+            }}
             title={node.path}
             className={canChange ? 'pr-8' : undefined}
           >

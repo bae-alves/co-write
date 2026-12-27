@@ -22,7 +22,7 @@ import {
   type ProjectInfo,
   type SignedLogin,
 } from '@co-write/shared'
-import type { IpcMainInvokeEvent } from 'electron'
+import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { isTrustedSender, registerIpc, UntrustedSenderError } from './ipc'
 import { credentialsFile } from './storage'
@@ -65,6 +65,10 @@ let filePick: string | null
 let savePick: string | null
 let saveSuggestions: string[]
 let opened: string[]
+let menus: MenuItemConstructorOptions[][]
+let menuChoice: string | null
+let revealed: string[]
+let copied: string[]
 let trashed: string[]
 let spelling: (readonly string[])[]
 let remoteImages: boolean[]
@@ -97,6 +101,10 @@ beforeEach(async () => {
   savePick = null
   saveSuggestions = []
   opened = []
+  menus = []
+  menuChoice = null
+  revealed = []
+  copied = []
   trashed = []
   spelling = []
   remoteImages = []
@@ -118,6 +126,13 @@ beforeEach(async () => {
       if (!port) return
       void fetch(`http://127.0.0.1:${port}/?code=one-time`)
     },
+    popUp: async (_window: unknown, template: MenuItemConstructorOptions[]) => {
+      menus.push(template)
+      const item = template.find(({ label }) => label !== undefined && label === menuChoice)
+      ;(item?.click as unknown as (() => void) | undefined)?.()
+    },
+    revealFile: (path: string) => void revealed.push(path),
+    copyText: (text: string) => void copied.push(text),
     trashItem: async (path: string) => {
       trashed.push(path)
       await rm(path)
@@ -378,6 +393,53 @@ describe('registerIpc', () => {
       ],
     })
     expect(await call(IpcChannel.readFile, 'other.md')).toBe('other')
+  })
+
+  describe('the menu of a file', () => {
+    const choose = (label: string | null, path = 'docs/a.md') => {
+      menuChoice = label
+      return call(IpcChannel.showFileMenu, path)
+    }
+
+    beforeEach(async () => {
+      await mkdir(join(root, 'docs'))
+      await writeFile(join(root, 'docs/a.md'), 'a')
+    })
+
+    it('answers with what the page has to do, or nothing', async () => {
+      await call(IpcChannel.openProject)
+      expect(await choose('Rename…')).toBe('rename')
+      expect(await choose('Move to Trash')).toBe('trash')
+      expect(await choose(null)).toBeNull()
+      expect(await readFile(join(root, 'docs/a.md'), 'utf8')).toBe('a')
+    })
+
+    it('reveals the file and copies its paths by itself', async () => {
+      await call(IpcChannel.openProject)
+      expect(await choose('Reveal in File Manager')).toBeNull()
+      expect(revealed).toEqual([join(root, 'docs/a.md')])
+      await choose('Copy Path')
+      await choose('Copy Relative Path')
+      expect(copied).toEqual([join(root, 'docs/a.md'), 'docs/a.md'])
+    })
+
+    it('is only for files of the project', async () => {
+      await symlink(join(base, 'outside.md'), join(root, 'link.md'))
+      await expect(choose('Copy Path')).rejects.toThrow('No project')
+      await call(IpcChannel.openProject)
+      for (const path of ['../outside.md', 'link.md', 'docs', 'missing.md', '']) {
+        await expect(choose('Copy Path', path), path).rejects.toThrow()
+      }
+      expect(menus).toEqual([])
+      expect(copied).toEqual([])
+    })
+
+    it('file mode: is only for that file, and does not offer to change it', async () => {
+      ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
+      await expect(choose('Copy Path')).rejects.toThrow('Only readme.md')
+      expect(await choose('Open', 'readme.md')).toBe('open')
+      expect(menus[0]!.map(({ label }) => label)).not.toContain('Move to Trash')
+    })
   })
 
   describe('renaming', () => {

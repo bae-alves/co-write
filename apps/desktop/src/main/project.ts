@@ -173,7 +173,7 @@ export async function createProjectFile(root: string, path: string): Promise<voi
 }
 
 /** Where a listed document or image really is. Refuses links (never listed): it is about their target then. */
-async function ownFile(root: string, path: string): Promise<string> {
+export async function listedFile(root: string, path: string): Promise<string> {
   if (!fileKind(path)) throw new Error(`Not a document or image: ${path}`)
   const absolute = await resolveInsideRoot(root, path)
   if (absolute !== join(await realpath(root), ...path.split('/'))) {
@@ -188,7 +188,7 @@ async function ownFile(root: string, path: string): Promise<string> {
 
 /** Moves a document or image within the project. Never replaces a file. */
 export async function renameProjectFile(root: string, from: string, to: string): Promise<void> {
-  const absolute = await ownFile(root, from)
+  const absolute = await listedFile(root, from)
   if (!fileKind(to) || isTextFile(to) !== isTextFile(from)) {
     throw new Error(`${from} can’t become ${to}`)
   }
@@ -203,7 +203,7 @@ export async function trashProjectFile(
   path: string,
   trash: (absolute: string) => Promise<void>,
 ): Promise<void> {
-  await trash(await ownFile(root, path))
+  await trash(await listedFile(root, path))
 }
 
 /**

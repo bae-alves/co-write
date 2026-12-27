@@ -18,6 +18,7 @@ export const IpcChannel = {
   createFile: 'file:create',
   renameFile: 'file:rename',
   trashFile: 'file:trash',
+  showFileMenu: 'file:show-menu',
   readAsset: 'asset:read',
   writeAsset: 'asset:write',
   openExternal: 'link:open-external',
