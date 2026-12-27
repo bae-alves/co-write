@@ -24,6 +24,22 @@ export function resolvePath(path: string, from: string): string | null {
   return parts.join('/')
 }
 
+/** `path` as a link in the file `from` names it; both are from the project root. */
+export function relativePath(path: string, from: string): string {
+  const parts = path.split('/')
+  const folders = from.split('/').slice(0, -1)
+  let shared = 0
+  while (shared < folders.length && folders[shared] === parts[shared]) shared++
+  return [...folders.slice(shared).map(() => '..'), ...parts.slice(shared)].join('/')
+}
+
+/** `path` for `[text](here)`: with all that means something else there in its %-form. */
+export const encodeLink = (path: string): string =>
+  path.replace(
+    /[\s%#?()<>\\]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`,
+  )
+
 /**
  * Where a link in the open document leads; null for anything the app won't follow. `from` is the
  * open file's path in the project, or null for a shared document, which has no files around it.

@@ -17,6 +17,14 @@ export function grammarFor(info: string): LanguageDescription | null {
   )
 }
 
+/** Every name `grammarFor` knows a language by, with that of the language: `py`, `Python`. */
+export const languageNames: readonly { readonly name: string; readonly language: string }[] =
+  languages.flatMap((language) =>
+    [...new Set([language.name.toLowerCase(), ...language.alias])]
+      .filter((name) => /^[\w+#.-]+$/.test(name) && grammarFor(name) === language)
+      .map((name) => ({ name, language: language.name })),
+  )
+
 function grammarOf(element: Element): LanguageDescription | null {
   if (element.tagName !== 'code') return null
   const language = classesOf(element).find((name) => name.startsWith('language-'))

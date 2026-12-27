@@ -13,6 +13,7 @@ import { applyEditorSettings, editorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
 import { formatKeys } from '@/kit/format-commands'
 import { imageInput } from '@/kit/image-input'
+import { markdownCompletion } from '@/kit/markdown-completion'
 import { linkAt } from '@/kit/source-links'
 import { topLine } from '@/kit/source-scroll'
 import { documentIntents } from './intent'
@@ -74,7 +75,12 @@ export function SourceView() {
           editable.current.of(EditorState.readOnly.of(false)),
           followScroll(),
           kind === 'markdown'
-            ? [formatKeys(editorIntents.run), followLinks, imageInput(assetIntents.add)]
+            ? [
+                formatKeys(editorIntents.run),
+                markdownCompletion(linkIntents),
+                followLinks,
+                imageInput(assetIntents.add),
+              ]
             : [],
           CodeMirror.updateListener.of((update) => {
             if (update.selectionSet) lead()

@@ -85,6 +85,15 @@ describe('editing', () => {
   })
 })
 
+it('makes a link of the selection when an address is pasted over it', () => {
+  open('see docs')
+  view.dispatch({ selection: { anchor: 4, head: 8 } })
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  const clipboardData = { files: [], items: [], getData: () => 'https://a.b/c' }
+  view.contentDOM.dispatchEvent(Object.assign(event, { clipboardData }))
+  expect(view.state.doc.toString()).toBe('see [docs](https://a.b/c)')
+})
+
 it('takes `$$` lines for a formula, as the preview does', () => {
   open('$$\na *b* c\n$$')
   expect(syntaxTree(view.state).topNode.firstChild?.name).toBe('Formula')

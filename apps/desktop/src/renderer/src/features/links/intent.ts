@@ -1,10 +1,11 @@
-import type { FileNode } from '@co-write/shared'
+import { fileKind, isImage, type FileNode } from '@co-write/shared'
 import { localPath, useDocument } from '@/features/document/model'
 import { previewIntents } from '@/features/preview/intent'
 import { projectIntents } from '@/features/project/intent'
 import { useProject } from '@/features/project/model'
-import { hasFile } from '@/kit/file-tree'
-import { resolveLink } from '@/kit/links'
+import { filePaths, hasFile } from '@/kit/file-tree'
+import { relativePath, resolveLink } from '@/kit/links'
+import { headingsOf, type Heading } from '@/kit/markdown'
 import { linksRepository, type LinksRepository } from './repository'
 
 export interface LinksDeps {
@@ -16,9 +17,26 @@ export interface LinksDeps {
   readonly revealAnchor: (id: string) => void
 }
 
-/** Follows links in the open document, from the preview or the source. No state of its own. */
+/** Links in the open document: where they lead, and where they could. No state of its own. */
 export function createLinkIntents(deps: LinksDeps) {
   return {
+    /** The files a link or an image in the open document can name, and how. */
+    targets(kind: 'link' | 'image'): string[] {
+      const from = deps.openPath()
+      if (from === null) return []
+      return filePaths(deps.files())
+        .filter((path) => path !== from && (kind === 'link' || isImage(fileKind(path))))
+        .map((path) => relativePath(path, from))
+    },
+
+    /** The headings of the listed Markdown file that a link to `href` leads to. */
+    async headingsIn(href: string): Promise<readonly Heading[]> {
+      const target = resolveLink(href, deps.openPath())
+      if (target?.kind !== 'file' || fileKind(target.path) !== 'markdown') return []
+      if (!hasFile(deps.files(), target.path)) return []
+      return deps.repository.readFile(target.path).then(headingsOf, () => [])
+    },
+
     /** Anchors, files listed in the project, and web or mail addresses; ignores the rest. */
     async follow(href: string): Promise<void> {
       const target = resolveLink(href, deps.openPath())

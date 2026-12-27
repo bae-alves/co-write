@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { remoteHost, resolveLink } from './links'
+import { encodeLink, relativePath, remoteHost, resolveLink, resolvePath } from './links'
 
 describe('remoteHost', () => {
   it.each([
@@ -20,6 +20,41 @@ describe('remoteHost', () => {
     'https://',
   ])('is null for %j', (src) => {
     expect(remoteHost(src)).toBeNull()
+  })
+})
+
+describe('relativePath', () => {
+  it.each([
+    ['a.md', 'b.md', 'b.md'],
+    ['docs/a.md', 'docs/b.md', 'b.md'],
+    ['docs/a.md', 'docs/img/b.png', 'img/b.png'],
+    ['docs/a.md', 'b.md', '../b.md'],
+    ['docs/deep/a.md', 'img/b.png', '../../img/b.png'],
+    ['docs/a.md', 'docs2/b.md', '../docs2/b.md'],
+    ['a/x/a.md', 'b/x/b.md', '../../b/x/b.md'],
+  ])('from %s to %s is %s, and leads there', (from, path, expected) => {
+    expect(relativePath(path, from)).toBe(expected)
+    expect(resolvePath(expected, from)).toBe(path)
+  })
+})
+
+describe('encodeLink', () => {
+  it.each([
+    'my notes (old).md',
+    'c#.md',
+    '100%.md',
+    'why?.md',
+    'a<b>\\c.md',
+    'Olá/日本.md',
+    'a%20b.md',
+  ])('leads to %s again', (path) => {
+    const encoded = encodeLink(path)
+    expect(encoded).not.toMatch(/[\s()<>#?\\]/)
+    expect(resolveLink(encoded, 'x.md')).toEqual({ kind: 'file', path, id: null })
+  })
+
+  it('leaves the letters of every alphabet alone', () => {
+    expect(encodeLink('Olá/日本.md')).toBe('Olá/日本.md')
   })
 })
 

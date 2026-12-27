@@ -17,7 +17,10 @@ const tree: FileNode[] = [
 function setup({ openPath = 'docs/a.md' as string | null, files = tree } = {}) {
   const calls: string[] = []
   const deps = {
-    repository: { openExternal: vi.fn(async () => {}) },
+    repository: {
+      openExternal: vi.fn(async () => {}),
+      readFile: vi.fn(async (path: string) => `# In ${path}`),
+    },
     openPath: () => openPath,
     files: () => files,
     openFile: vi.fn(async (path: string) => void calls.push(`open ${path}`)),
@@ -66,6 +69,55 @@ describe('link intents', () => {
     await intents.follow('file:///etc/passwd')
     await intents.follow('javascript:alert(1)')
     expect(repository.openExternal).not.toHaveBeenCalled()
+  })
+
+  describe('what a link could lead to', () => {
+    const files: FileNode[] = [
+      ...tree,
+      {
+        name: 'img',
+        path: 'img',
+        kind: 'dir',
+        children: [{ name: 'c.png', path: 'img/c.png', kind: 'file' }],
+      },
+      { name: 'd.svg', path: 'd.svg', kind: 'file' },
+    ]
+
+    it('is every other file, from where the open one is', () => {
+      const { intents } = setup({ files })
+      expect(intents.targets('link')).toEqual(['b.md', '../img/c.png', '../d.svg'])
+    })
+
+    it('is an image, for an image', () => {
+      expect(setup({ files }).intents.targets('image')).toEqual(['../img/c.png', '../d.svg'])
+    })
+
+    it('is no file for a shared document, which has none around it', () => {
+      expect(setup({ files, openPath: null }).intents.targets('link')).toEqual([])
+    })
+
+    it('is a heading in another document', async () => {
+      const { intents, repository } = setup()
+      expect(await intents.headingsIn('b.md')).toEqual([
+        { id: 'in-docsbmd', text: 'In docs/b.md', level: 1, line: 1 },
+      ])
+      expect(repository.readFile).toHaveBeenCalledExactlyOnceWith('docs/b.md')
+    })
+
+    it.each(['missing.md', '../img/c.png', '../../etc/passwd', 'https://a.b/c.md', ''])(
+      'is no heading in %j',
+      async (path) => {
+        const { intents, repository } = setup({ files })
+        expect(await intents.headingsIn(path)).toEqual([])
+        expect(repository.readFile).not.toHaveBeenCalled()
+      },
+    )
+
+    it('is no heading in a file that can’t be read', async () => {
+      const { intents, repository } = setup()
+      repository.readFile.mockRejectedValueOnce(new Error('gone'))
+      expect(await intents.headingsIn('b.md')).toEqual([])
+    })
   })
 
   it('survives the system refusing to open an address', async () => {

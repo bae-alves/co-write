@@ -10,6 +10,7 @@ import { unified } from 'unified'
 import { rehypeDiagrams } from './diagrams'
 import { isDisplayFormula, rehypeFormulas } from './formulas'
 import { frontMatterElement } from './front-matter'
+import { eachElement, textOf } from './hast'
 import { rehypeHighlight } from './highlight'
 import { remarkPrices } from './prices'
 import { rehypeSvg } from './svg'
@@ -61,7 +62,7 @@ const toHtml: RehypeOptions = {
   },
 }
 
-const processor = unified()
+const parser = unified()
   .use(remarkParse)
   .use(remarkFrontmatter)
   .use(remarkGfm)
@@ -69,6 +70,9 @@ const processor = unified()
   .use(remarkPrices)
   .use(remarkRehype, toHtml) // raw HTML in the Markdown is dropped, not passed through
   .use(rehypeSlug)
+  .freeze()
+
+const processor = parser()
   .use(rehypeSanitize, schema)
   .use(rehypeSourceLines)
   // After sanitizing: this markup is ours, not the document's.
@@ -84,6 +88,33 @@ const processor = unified()
  */
 export function renderMarkdown(markdown: string): Root {
   return processor.runSync(processor.parse(markdown), markdown) as Root
+}
+
+export interface Heading {
+  /** What a link to it names after the `#`. */
+  readonly id: string
+  readonly text: string
+  readonly level: number
+  /** Counting from 1. */
+  readonly line: number
+}
+
+/** The headings of a Markdown source, in order, with their ids as in the preview. */
+export function headingsOf(markdown: string): Heading[] {
+  const headings: Heading[] = []
+  eachElement(parser.runSync(parser.parse(markdown)) as Root, (element) => {
+    const [, level] = /^h([1-6])$/.exec(element.tagName) ?? []
+    const line = element.position?.start.line
+    // The heading of the footnotes is nowhere in the source.
+    if (!level || !line) return
+    headings.push({
+      id: String(element.properties['id']),
+      text: textOf(element).replace(/\s+/g, ' ').trim(),
+      level: Number(level),
+      line,
+    })
+  })
+  return headings
 }
 
 /** The source lines of the rendered top-level blocks, in order. */

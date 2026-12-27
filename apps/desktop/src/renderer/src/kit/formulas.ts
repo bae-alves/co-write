@@ -3,9 +3,10 @@ import rehypeKatex from 'rehype-katex'
 import { unified } from 'unified'
 import { classesOf, replaceElements, textOf } from './hast'
 
-/** `pre > code.math-display`, which is what remark-math makes of `$$` on lines of their own. */
+/** What remark-math makes of `$$` on lines of their own, and a code block in the language `math`. */
 export const isDisplayFormula = ({ tagName, children }: Element): boolean =>
-  tagName === 'pre' && classesOf(children[0]).includes('math-display')
+  tagName === 'pre' &&
+  classesOf(children[0]).some((name) => name === 'math-display' || name === 'language-math')
 
 const keyOf = (node: Element): string | null =>
   classesOf(node).includes('math-inline') || isDisplayFormula(node)

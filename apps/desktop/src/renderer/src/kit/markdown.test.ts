@@ -1,6 +1,6 @@
 import { toHtml } from 'hast-util-to-html'
 import { describe, expect, it } from 'vitest'
-import { blockLines, renderMarkdown } from './markdown'
+import { blockLines, headingsOf, renderMarkdown } from './markdown'
 
 const html = (markdown: string) => toHtml(renderMarkdown(markdown))
 
@@ -12,6 +12,13 @@ describe('math', () => {
     const display = html('$$\n\\int_0^1 x\\,dx\n$$')
     expect(display).toContain('katex-display')
     expect(display).toContain('<math')
+  })
+
+  it('draws a `math` code block as a formula, as GitHub does', () => {
+    const markdown = 'a\n\n```math\nx < 1\n```\n\nb'
+    expect(html(markdown)).toContain('katex-display')
+    expect(html(markdown)).not.toContain('<code')
+    expect(blockLines(renderMarkdown(markdown))).toEqual([1, 3, 7])
   })
 
   it('keeps the source line of a display formula', () => {
@@ -96,6 +103,32 @@ describe('renderMarkdown', () => {
     expect(out).toContain('id="user-content-hello-world"')
     expect(out).toContain('id="user-content-hello-world-1"')
     expect(out).toContain('id="user-content-olá-você"')
+  })
+
+  it('lists the headings with the ids they have in the preview', () => {
+    const markdown = [
+      '---',
+      'title: x',
+      '---',
+      '# Olá *você* & `eu`',
+      '',
+      'a',
+      'Two lines',
+      '---',
+      '> ### In a quote, $x$ for $5',
+      '# Olá você & eu',
+      '```',
+      '# no',
+      '```',
+    ].join('\n')
+    const found = headingsOf(markdown)
+    expect(found).toEqual([
+      { id: 'olá-você--eu', text: 'Olá você & eu', level: 1, line: 4 },
+      { id: 'atwo-lines', text: 'a Two lines', level: 2, line: 6 },
+      { id: 'in-a-quote-x-for-5', text: 'In a quote, x for $5', level: 3, line: 9 },
+      { id: 'olá-você--eu-1', text: 'Olá você & eu', level: 1, line: 10 },
+    ])
+    for (const { id } of found) expect(html(markdown)).toContain(`id="user-content-${id}"`)
   })
 
   it('links footnotes to ids that exist, prefixed only once', () => {
