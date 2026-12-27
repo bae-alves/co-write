@@ -168,7 +168,12 @@ export interface CoWriteApi {
   saveFileAs(path: string, content: string): Promise<OpenedFile | null>
   /** Creates an empty file; fails if it already exists. */
   createFile(path: string): Promise<void>
-  /** Moves a Markdown file to the system trash, where the user can restore it from. */
+  /**
+   * Moves a file within the open folder, with its draft, and makes the folders it goes to. Fails if
+   * `to` exists, and if a text would become an image or the other way round.
+   */
+  renameFile(from: string, to: string): Promise<void>
+  /** Moves a document or image to the system trash, where the user can restore it from. */
   trashFile(path: string): Promise<void>
   /** Whether pages may load https images. Every window reloads if that is news, as with `setServer`. */
   setRemoteImages(allowed: boolean): Promise<void>

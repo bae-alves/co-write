@@ -36,6 +36,14 @@ export async function storeBytes(file: string, bytes: Uint8Array, mode?: number)
   await rename(temp, file)
 }
 
+/** `from` becomes `to`, whatever was there. Without `from`, `to` is gone too. */
+export async function moveBytes(from: string, to: string): Promise<void> {
+  await removeFile(to)
+  await rename(from, to).catch((error: unknown) => {
+    if (!notFound(error)) throw error
+  })
+}
+
 export async function removeFile(file: string): Promise<void> {
   await rm(file, { force: true })
 }

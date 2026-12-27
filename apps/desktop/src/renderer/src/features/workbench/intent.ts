@@ -68,8 +68,8 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
       this.setVisible(column, true)
     },
 
-    openDialog(kind: DialogKind): void {
-      model.getState().go({ ...ready(), dialog: { kind, busy: false, error: null } })
+    openDialog(kind: DialogKind, path: string | null = null): void {
+      model.getState().go({ ...ready(), dialog: { kind, path, busy: false, error: null } })
     },
 
     /**

@@ -4,6 +4,7 @@ export type Column = 'files' | 'source' | 'preview'
 
 export type DialogKind =
   | 'new-file'
+  | 'rename'
   | 'settings'
   | 'new-shared'
   | 'share'
@@ -16,6 +17,8 @@ export type DialogKind =
 
 export interface Dialog {
   readonly kind: DialogKind
+  /** The file it is about, if any. */
+  readonly path: string | null
   /** A submit is in flight. */
   readonly busy: boolean
   /** Why the last submit failed. */

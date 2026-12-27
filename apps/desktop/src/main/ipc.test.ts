@@ -380,6 +380,101 @@ describe('registerIpc', () => {
     expect(await call(IpcChannel.readFile, 'other.md')).toBe('other')
   })
 
+  describe('renaming', () => {
+    const draft = (path: string) => ({ kind: 'local', path })
+
+    it('moves a document or image within the folder, making the folders it goes to', async () => {
+      await writeFile(join(root, 'pic.png'), 'png')
+      await call(IpcChannel.openProject)
+      await call(IpcChannel.renameFile, 'readme.md', 'docs/new/intro.md')
+      await call(IpcChannel.renameFile, 'pic.png', 'docs/pic.jpg')
+      expect(await readFile(join(root, 'docs/new/intro.md'), 'utf8')).toBe('# hi')
+      expect((await readdir(root)).sort()).toEqual(['docs'])
+      expect((await readdir(join(root, 'docs'))).sort()).toEqual(['new', 'pic.jpg'])
+    })
+
+    it('never replaces a file', async () => {
+      await writeFile(join(root, 'other.md'), 'other')
+      await call(IpcChannel.openProject)
+      await expect(call(IpcChannel.renameFile, 'readme.md', 'other.md')).rejects.toThrow(
+        'other.md already exists',
+      )
+      expect(await readFile(join(root, 'other.md'), 'utf8')).toBe('other')
+      expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# hi')
+    })
+
+    it('takes the draft along, and not one a file of that name once had', async () => {
+      await writeFile(join(root, 'other.md'), 'other')
+      await call(IpcChannel.openProject)
+      await call(IpcChannel.storeDocState, draft('readme.md'), new Uint8Array([1]))
+      await call(IpcChannel.storeDocState, draft('new.md'), new Uint8Array([2]))
+      await call(IpcChannel.renameFile, 'readme.md', 'new.md')
+      expect(await call(IpcChannel.loadDocState, draft('new.md'))).toEqual(new Uint8Array([1]))
+      expect(await call(IpcChannel.loadDocState, draft('readme.md'))).toBeNull()
+      await call(IpcChannel.trashFile, 'new.md')
+      await call(IpcChannel.renameFile, 'other.md', 'new.md')
+      expect(await call(IpcChannel.loadDocState, draft('new.md'))).toBeNull()
+    })
+
+    it('leaves the draft of a file alone that is in the way', async () => {
+      await writeFile(join(root, 'other.md'), 'other')
+      await call(IpcChannel.openProject)
+      await call(IpcChannel.storeDocState, draft('readme.md'), new Uint8Array([1]))
+      await call(IpcChannel.storeDocState, draft('other.md'), new Uint8Array([2]))
+      await expect(call(IpcChannel.renameFile, 'readme.md', 'other.md')).rejects.toThrow()
+      expect(await call(IpcChannel.loadDocState, draft('other.md'))).toEqual(new Uint8Array([2]))
+      expect(await call(IpcChannel.loadDocState, draft('readme.md'))).toEqual(new Uint8Array([1]))
+    })
+
+    it('keeps text text and pictures pictures', async () => {
+      await writeFile(join(root, 'pic.png'), 'png')
+      await writeFile(join(root, 'run.sh'), 'sh')
+      await call(IpcChannel.openProject)
+      for (const [from, to] of [
+        ['readme.md', 'readme.png'],
+        ['readme.md', 'readme'],
+        ['readme.md', 'readme.sh'],
+        ['pic.png', 'pic.svg'],
+        ['pic.png', 'pic.txt'],
+        ['run.sh', 'run.md'],
+      ]) {
+        await expect(call(IpcChannel.renameFile, from, to), `${from} → ${to}`).rejects.toThrow()
+      }
+      await call(IpcChannel.renameFile, 'readme.md', 'readme.svg')
+      expect((await readdir(root)).sort()).toEqual(['pic.png', 'readme.svg', 'run.sh'])
+    })
+
+    it('stays inside the folder, and leaves links and folders alone', async () => {
+      await mkdir(join(root, 'dir.md'))
+      await mkdir(join(base, 'elsewhere'))
+      await symlink(join(base, 'elsewhere'), join(root, 'link'))
+      await symlink(join(root, 'readme.md'), join(root, 'alias.md'))
+      await call(IpcChannel.openProject)
+      for (const [from, to] of [
+        ['readme.md', '../out.md'],
+        ['readme.md', 'link/out.md'],
+        ['../outside.md', 'in.md'],
+        ['alias.md', 'b.md'],
+        ['dir.md', 'dir2.md'],
+        ['missing.md', 'b.md'],
+      ]) {
+        await expect(call(IpcChannel.renameFile, from, to), `${from} → ${to}`).rejects.toThrow()
+      }
+      expect((await readdir(root)).sort()).toEqual(['alias.md', 'dir.md', 'link', 'readme.md'])
+      expect(await readdir(join(base, 'elsewhere'))).toEqual([])
+      expect(await readFile(join(base, 'outside.md'), 'utf8')).toBe('secret')
+    })
+
+    it('needs the folder to be open, not just the file', async () => {
+      await expect(call(IpcChannel.renameFile, 'readme.md', 'a.md')).rejects.toThrow('No project')
+      ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
+      await expect(call(IpcChannel.renameFile, 'readme.md', 'a.md')).rejects.toThrow(
+        'Open the folder',
+      )
+      await expect(call(IpcChannel.renameFile, 'readme.md')).rejects.toThrow()
+    })
+  })
+
   describe('Open File…', () => {
     it('opens the picked file on its own, wherever it is', async () => {
       await call(IpcChannel.openProject)

@@ -8,11 +8,13 @@ import {
   FolderOpen,
   Trash2,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, type ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
+import { Dialog, Field } from '@/components/ui/dialog'
 import { IconButton, ListRow, SectionHeader } from '@/components/ui/section'
 import { localPath, useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
+import { fileName } from '@/kit/links'
 import { projectIntents } from './intent'
 import { useProject } from './model'
 
@@ -21,13 +23,13 @@ function Tree({
   depth,
   collapsed,
   activePath,
-  canDelete,
+  canChange,
 }: {
   nodes: readonly FileNode[]
   depth: number
   collapsed: readonly string[]
   activePath: string | null
-  canDelete: boolean
+  canChange: boolean
 }) {
   return nodes.map((node) => {
     if (node.kind === 'file') {
@@ -38,10 +40,12 @@ function Tree({
             active={node.path === activePath}
             onClick={() => void projectIntents.openFile(node.path)}
             onKeyDown={(event) => {
-              if (canDelete && event.key === 'Delete') void projectIntents.trashFile(node.path)
+              if (!canChange) return
+              if (event.key === 'Delete') void projectIntents.trashFile(node.path)
+              if (event.key === 'F2') workbenchIntents.openDialog('rename', node.path)
             }}
             title={node.path}
-            className={canDelete ? 'pr-8' : undefined}
+            className={canChange ? 'pr-8' : undefined}
           >
             {isImage(fileKind(node.path)) ? (
               <FileImage className="text-muted-foreground" />
@@ -50,7 +54,7 @@ function Tree({
             )}
             <span className="truncate">{node.name}</span>
           </ListRow>
-          {canDelete && (
+          {canChange && (
             <IconButton
               label={`Move ${node.name} to the trash`}
               className="absolute top-0.25 right-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
@@ -79,12 +83,50 @@ function Tree({
             depth={depth + 1}
             collapsed={collapsed}
             activePath={activePath}
-            canDelete={canDelete}
+            canChange={canChange}
           />
         )}
       </div>
     )
   })
+}
+
+/** Renames the file at `path`, or moves it if another folder is typed. */
+export function RenameDialog({
+  path,
+  ...common
+}: { path: string } & Pick<ComponentProps<typeof Dialog>, 'error' | 'busy' | 'onClose'>) {
+  return (
+    <Dialog
+      {...common}
+      title={`Rename ${fileName(path)}`}
+      description="Another folder moves it there. Links to it are not updated."
+      onSubmit={(form) =>
+        void workbenchIntents.submitDialog(() =>
+          projectIntents.renameFile(path, String(form.get('name') ?? '')),
+        )
+      }
+      actions={
+        <Button size="sm" type="submit">
+          Rename
+        </Button>
+      }
+    >
+      <Field
+        label="New name"
+        name="name"
+        defaultValue={path}
+        autoFocus
+        required
+        onFocus={({ currentTarget }) =>
+          currentTarget.setSelectionRange(
+            path.length - fileName(path).length,
+            path.lastIndexOf('.'),
+          )
+        }
+      />
+    </Dialog>
+  )
 }
 
 /** The local half of the files column: the open folder's documents. */
@@ -123,7 +165,7 @@ export function FilesView() {
                 depth={0}
                 collapsed={project.collapsed}
                 activePath={activePath}
-                canDelete={project.file === null}
+                canChange={project.file === null}
               />
               {project.error && (
                 <p role="alert" className="px-3 py-1 text-xs text-destructive">

@@ -21,6 +21,8 @@ export interface ProjectDeps {
     openLocal(path: string): Promise<void>
     fileChangedOnDisk(path: string): Promise<void>
     close(): Promise<void>
+    /** Closes the open file while it is moved, and goes on with it at `to`. */
+    whileMoving(to: string, move: () => Promise<void>): Promise<void>
     /** Writes the draft of the open document now. */
     flush(): Promise<void>
     saveAs(moved: (project: ProjectInfo) => void): Promise<void>
@@ -42,15 +44,20 @@ function withoutFile(tree: readonly FileNode[], path: string): FileNode[] {
   })
 }
 
-/** `name` → a safe relative path: no leading slashes, no `..`, and `.md` unless it names another document. */
-export function normalizeNewFileName(name: string): string | null {
+/**
+ * `name` → a safe relative path: no leading slashes, no `..`. A name that is not of the same class as
+ * `original` (text or image) gets its extension.
+ */
+export function normalizeFileName(name: string, original = 'new.md'): string | null {
   const parts = name
     .trim()
     .split(/[\\/]+/)
     .filter((part) => part !== '' && part !== '.')
   if (parts.length === 0 || parts.some((part) => part === '..')) return null
   const path = parts.join('/')
-  return isTextKind(fileKind(path)) ? path : `${path}.md`
+  const kind = fileKind(path)
+  const fits = kind !== null && isTextKind(kind) === isTextKind(fileKind(original))
+  return fits ? path : path + original.slice(original.lastIndexOf('.'))
 }
 
 export function createProjectIntents({
@@ -178,7 +185,7 @@ export function createProjectIntents({
     async createFile(name: string): Promise<string | null> {
       const now = model.getState().state
       if (now.tag !== 'open' || now.file !== null) return 'Open a folder first.'
-      const path = normalizeNewFileName(name)
+      const path = normalizeFileName(name)
       if (!path) return 'Enter a file name inside the project.'
       try {
         await repository.createFile(path)
@@ -186,6 +193,22 @@ export function createProjectIntents({
         return remoteMessage(error)
       }
       await this.openFile(path)
+      return null
+    },
+
+    /** Renames or moves `path` within the project. Returns an error message, or null. */
+    async renameFile(path: string, name: string): Promise<string | null> {
+      const now = model.getState().state
+      if (now.tag !== 'open' || now.file !== null) return 'Open a folder first.'
+      const to = normalizeFileName(name, path)
+      if (!to) return 'Enter a file name inside the project.'
+      if (to === path) return null
+      const move = () => repository.renameFile(path, to)
+      try {
+        await (openPath() === path ? documents.whileMoving(to, move) : move())
+      } catch (error) {
+        return remoteMessage(error)
+      }
       return null
     },
 

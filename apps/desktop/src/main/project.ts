@@ -12,6 +12,7 @@ import {
   type ProjectChange,
 } from '@co-write/shared'
 import { isWithin, resolveInsideRoot, toProjectPath } from './paths'
+import { moveFile } from './move'
 import { watchFolders } from './watch'
 
 const SKIPPED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build'])
@@ -171,20 +172,38 @@ export async function createProjectFile(root: string, path: string): Promise<voi
   await handle.close()
 }
 
+/** Where a listed document or image really is. Refuses links (never listed): it is about their target then. */
+async function ownFile(root: string, path: string): Promise<string> {
+  if (!fileKind(path)) throw new Error(`Not a document or image: ${path}`)
+  const absolute = await resolveInsideRoot(root, path)
+  if (absolute !== join(await realpath(root), ...path.split('/'))) {
+    throw new Error(`Not a file in the project: ${path}`)
+  }
+  const info = await stat(absolute).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new Error(`There is no file ${path}`) : error
+  })
+  if (!info.isFile()) throw new Error(`Not a file: ${path}`)
+  return absolute
+}
+
+/** Moves a document or image within the project. Never replaces a file. */
+export async function renameProjectFile(root: string, from: string, to: string): Promise<void> {
+  const absolute = await ownFile(root, from)
+  if (!fileKind(to) || isTextFile(to) !== isTextFile(from)) {
+    throw new Error(`${from} can’t become ${to}`)
+  }
+  await moveFile(absolute, await newFile(root, to)).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'EEXIST' ? new Error(`${to} already exists`) : error
+  })
+}
+
 /** Moves a document or image to the system trash (`trash`: Electron's `shell.trashItem`). */
 export async function trashProjectFile(
   root: string,
   path: string,
   trash: (absolute: string) => Promise<void>,
 ): Promise<void> {
-  if (!fileKind(path)) throw new Error(`Not a document or image: ${path}`)
-  const absolute = await resolveInsideRoot(root, path)
-  // Symlinks (never listed) would trash their target instead, which may not even be a document.
-  if (absolute !== join(await realpath(root), ...path.split('/'))) {
-    throw new Error(`Not a file in the project: ${path}`)
-  }
-  if (!(await stat(absolute)).isFile()) throw new Error(`Not a file: ${path}`)
-  await trash(absolute)
+  await trash(await ownFile(root, path))
 }
 
 /**

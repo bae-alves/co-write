@@ -301,6 +301,51 @@ describe('local documents', () => {
     })
   })
 
+  describe('while the open file gets another path', () => {
+    const paths: string[] = []
+    const setupMove = () => {
+      paths.length = 0
+      return setup({
+        repository: {
+          openLocal: async (path) => {
+            paths.push(path)
+            return fakeLocal(path, '# disk')
+          },
+        },
+      })
+    }
+
+    it('it is closed, and then goes on there at the same line', async () => {
+      const { intents } = setupMove()
+      await intents.openLocal('a.md')
+      await intents.whileMoving('b.md', async () => expect(state()).toEqual({ tag: 'empty' }))
+      expect(state()).toMatchObject({ tag: 'local', title: 'b.md' })
+      expect(intents.takePlace()).toEqual({ line: 7 })
+    })
+
+    it('it comes back if that fails, which the caller hears', async () => {
+      const { intents, editor } = setupMove()
+      await intents.openLocal('a.md')
+      editor.line.mockReturnValueOnce(null)
+      const move = async () => Promise.reject(new Error('exists'))
+      await expect(intents.whileMoving('b.md', move)).rejects.toThrow('exists')
+      expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
+      expect(intents.takePlace()).toBeNull()
+    })
+
+    it.each([true, false])('it stays away if another was opened meanwhile (%s)', async (works) => {
+      const { intents } = setupMove()
+      await intents.openLocal('a.md')
+      const moved = intents.whileMoving('b.md', async () => {
+        await intents.openLocal('c.md')
+        if (!works) throw new Error('exists')
+      })
+      await (works ? moved : expect(moved).rejects.toThrow('exists'))
+      expect(state()).toMatchObject({ title: 'c.md' })
+      expect(paths).toEqual(['a.md', 'c.md'])
+    })
+  })
+
   describe('reverting', () => {
     it('goes back to the file on disk, on the line the cursor is on', async () => {
       const session = fakeLocal('a.md', 'one')

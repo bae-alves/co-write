@@ -272,6 +272,28 @@ export function createDocumentIntents(deps: DocumentDeps) {
       if (latest !== text && localPath(state()) === saved.path) current?.replaceText(latest)
     },
 
+    /**
+     * Keeps the open file closed while `move` gives it the path `to`, and goes on there at the same
+     * line, or where it was if that fails. Unless another document is opened meanwhile.
+     */
+    async whileMoving(to: string, move: () => Promise<void>): Promise<void> {
+      const from = localPath(state())
+      const line = editor.line()
+      await this.close()
+      const id = sessionCounter
+      const goOn = async (path: string | null) => {
+        if (path === null || id !== sessionCounter) return
+        await this.openLocal(path, line === null ? undefined : { line })
+      }
+      try {
+        await move()
+      } catch (error) {
+        await goOn(from)
+        throw error
+      }
+      await goOn(to)
+    },
+
     /** Goes back to the file on disk. Undo brings the edits back. */
     async revert(): Promise<void> {
       const now = state()

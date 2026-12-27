@@ -16,6 +16,7 @@ export const IpcChannel = {
   saveFile: 'file:save',
   saveFileAs: 'file:save-as',
   createFile: 'file:create',
+  renameFile: 'file:rename',
   trashFile: 'file:trash',
   readAsset: 'asset:read',
   writeAsset: 'asset:write',

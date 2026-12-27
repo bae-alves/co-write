@@ -95,6 +95,19 @@ describe('workbench intents', () => {
     expect(state()).toMatchObject({ dialog: null })
   })
 
+  it('knows which file a dialog is about, also while it is busy or has failed', async () => {
+    const { intents, state } = setup()
+    intents.openDialog('rename', 'docs/a.md')
+    expect(state()).toMatchObject({ dialog: { kind: 'rename', path: 'docs/a.md' } })
+    await intents.submitDialog(async () => {
+      expect(state()).toMatchObject({ dialog: { path: 'docs/a.md', busy: true } })
+      return 'exists'
+    })
+    expect(state()).toMatchObject({ dialog: { path: 'docs/a.md', error: 'exists' } })
+    intents.openDialog('new-file')
+    expect(state()).toMatchObject({ dialog: { path: null } })
+  })
+
   it('closes a dialog whose action succeeds', async () => {
     const { intents, state } = setup()
     intents.openDialog('new-file')

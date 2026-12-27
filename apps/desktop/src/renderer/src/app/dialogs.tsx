@@ -6,6 +6,7 @@ import { useAccount } from '@/features/account/model'
 import { AccountKeys, MachineKey, ProviderButtons } from '@/features/account/view'
 import { isRemoteOpen, useDocument } from '@/features/document/model'
 import { projectIntents } from '@/features/project/intent'
+import { RenameDialog } from '@/features/project/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
 import { instanceOf, useServerStatus } from '@/features/server-status/model'
 import { SettingsFields } from '@/features/settings/view'
@@ -50,6 +51,9 @@ export function Dialogs() {
           <Field label="File name" name="name" placeholder="notes/idea.md" autoFocus required />
         </Dialog>
       )
+
+    case 'rename':
+      return dialog.path && <RenameDialog {...common} path={dialog.path} />
 
     case 'settings':
       return (

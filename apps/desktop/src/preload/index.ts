@@ -35,6 +35,7 @@ const api: CoWriteApi = {
   saveFile: (path, content) => invoke(IpcChannel.saveFile, path, content),
   saveFileAs: (path, content) => invoke(IpcChannel.saveFileAs, path, content),
   createFile: (path) => invoke(IpcChannel.createFile, path),
+  renameFile: (from, to) => invoke(IpcChannel.renameFile, from, to),
   trashFile: (path) => invoke(IpcChannel.trashFile, path),
   setRemoteImages: (allowed) => invoke(IpcChannel.setRemoteImages, allowed),
   readAsset: (path) => invoke(IpcChannel.readAsset, path),

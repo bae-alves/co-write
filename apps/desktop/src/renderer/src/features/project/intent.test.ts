@@ -1,6 +1,6 @@
 import type { ProjectInfo } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createProjectIntents, normalizeNewFileName } from './intent'
+import { createProjectIntents, normalizeFileName } from './intent'
 import { useProject } from './model'
 import type { ProjectRepository } from './repository'
 
@@ -24,6 +24,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     pickFile: vi.fn(async () => null),
     openFileFolder: vi.fn(async () => info),
     createFile: vi.fn(async () => {}),
+    renameFile: vi.fn(async () => {}),
     trashFile: vi.fn(async () => {}),
     onChange: vi.fn(() => () => {}),
     rememberFile: vi.fn(),
@@ -34,6 +35,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     openLocal: vi.fn(async () => {}),
     fileChangedOnDisk: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
+    whileMoving: vi.fn(async (_to: string, move: () => Promise<void>) => move()),
     flush: vi.fn(async () => {}),
     saveAs: vi.fn<(moved: (project: ProjectInfo) => void) => Promise<void>>(async () => {}),
   }
@@ -334,7 +336,47 @@ describe('trashing files', () => {
   })
 })
 
-describe('normalizeNewFileName', () => {
+describe('renaming files', () => {
+  it('moves a file that is not open, leaving the open one alone', async () => {
+    const { intents, repository, documents, openPath } = setup()
+    await intents.openFolder()
+    openPath.mockReturnValue('readme.md')
+    expect(await intents.renameFile('docs/a.md', 'docs/b')).toBeNull()
+    expect(repository.renameFile).toHaveBeenCalledExactlyOnceWith('docs/a.md', 'docs/b.md')
+    expect(documents.whileMoving).not.toHaveBeenCalled()
+  })
+
+  it('goes on with the open file under its new name', async () => {
+    const { intents, repository, documents, openPath } = setup()
+    await intents.openFolder()
+    openPath.mockReturnValue('readme.md')
+    expect(await intents.renameFile('readme.md', 'intro.md')).toBeNull()
+    expect(documents.whileMoving).toHaveBeenCalledExactlyOnceWith('intro.md', expect.anything())
+    expect(repository.renameFile).toHaveBeenCalledExactlyOnceWith('readme.md', 'intro.md')
+  })
+
+  it('does nothing when the name stays the same', async () => {
+    const { intents, repository, documents, openPath } = setup()
+    await intents.openFolder()
+    openPath.mockReturnValue('readme.md')
+    expect(await intents.renameFile('readme.md', ' readme ')).toBeNull()
+    expect(repository.renameFile).not.toHaveBeenCalled()
+    expect(documents.whileMoving).not.toHaveBeenCalled()
+  })
+
+  it('explains why it could not', async () => {
+    const { intents, repository, openPath } = setup()
+    expect(await intents.renameFile('a.md', 'b.md')).toBe('Open a folder first.')
+    await intents.openFolder()
+    expect(await intents.renameFile('readme.md', '../b.md')).toMatch('inside the project')
+    vi.mocked(repository.renameFile).mockRejectedValue(new Error('b.md already exists'))
+    expect(await intents.renameFile('readme.md', 'b.md')).toBe('b.md already exists')
+    openPath.mockReturnValue('readme.md')
+    expect(await intents.renameFile('readme.md', 'b.md')).toBe('b.md already exists')
+  })
+})
+
+describe('normalizeFileName', () => {
   it.each([
     ['notes', 'notes.md'],
     ['  a/b.markdown ', 'a/b.markdown'],
@@ -345,10 +387,20 @@ describe('normalizeNewFileName', () => {
     ['photo.png', 'photo.png.md'], // images can't be written by hand
     ['v1.2', 'v1.2.md'],
   ])('%j → %j', (input, expected) => {
-    expect(normalizeNewFileName(input)).toBe(expected)
+    expect(normalizeFileName(input)).toBe(expected)
+  })
+
+  it.each([
+    ['cat', 'photo.png', 'cat.png'],
+    ['cat.jpg', 'photo.PNG', 'cat.jpg'],
+    ['cat.md', 'photo.PNG', 'cat.md.PNG'], // a picture stays one
+    ['flow', 'docs/a.mmd', 'flow.mmd'],
+    ['flow.svg', 'docs/a.mmd', 'flow.svg'],
+  ])('%j for %s → %j', (input, original, expected) => {
+    expect(normalizeFileName(input, original)).toBe(expected)
   })
 
   it.each(['', '   ', '../escape', 'a/../../b', '.'])('rejects %j', (input) => {
-    expect(normalizeNewFileName(input)).toBeNull()
+    expect(normalizeFileName(input)).toBeNull()
   })
 })

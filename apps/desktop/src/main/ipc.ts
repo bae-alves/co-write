@@ -41,6 +41,7 @@ import {
   readProjectAsset,
   readProjectFile,
   type LaunchTarget,
+  renameProjectFile,
   saveProjectFile,
   saveProjectFileAs,
   trashProjectFile,
@@ -52,6 +53,7 @@ import {
   docStateFile,
   loadBytes,
   loadCredentials,
+  moveBytes,
   removeFile,
   storeBytes,
   storeCredentials,
@@ -278,6 +280,18 @@ export function registerIpc(deps: IpcDeps): {
 
   handle(IpcChannel.createFile, z.tuple([RelativePathSchema]), async (event, [path]) =>
     createProjectFile(rootFor(event, path), path),
+  )
+
+  handle(
+    IpcChannel.renameFile,
+    z.tuple([RelativePathSchema, RelativePathSchema]),
+    async (event, [from, to]) => {
+      const { root, file } = projectOf(event)
+      if (file !== null) throw new Error('Open the folder first to rename files in it')
+      await renameProjectFile(root, from, to)
+      const draft = (path: string) => docStateFile(docStateDir, { kind: 'local', path }, root)
+      await moveBytes(draft(from), draft(to))
+    },
   )
 
   handle(IpcChannel.trashFile, z.tuple([RelativePathSchema]), async (event, [path]) =>
