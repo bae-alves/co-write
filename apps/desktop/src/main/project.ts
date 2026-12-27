@@ -123,13 +123,23 @@ export async function writeProjectAsset(
   await writeFile(await newFile(root, path), bytes, { flag: 'wx' })
 }
 
-/** Writes via a temp file + rename so a crash never leaves a half-written document. */
-export async function saveProjectFile(root: string, path: string, content: string): Promise<void> {
+/**
+ * Writes via a temp file + rename so a crash never leaves a half-written document. With a `base`, only
+ * over a file that still reads that; false if it does not, or if it is gone.
+ */
+export async function saveProjectFile(
+  root: string,
+  path: string,
+  content: string,
+  base: string | null = null,
+): Promise<boolean> {
   if (!isTextFile(path)) throw new Error(`Not a document: ${path}`)
   const absolute = await resolveInsideRoot(root, path)
+  if (base !== null && (await readFile(absolute, 'utf8').catch(() => null)) !== base) return false
   const temp = join(dirname(absolute), `.${basename(absolute)}.co-write-${randomUUID()}.tmp`)
   await writeFile(temp, content, { encoding: 'utf8', flag: 'wx' })
   await rename(temp, absolute)
+  return true
 }
 
 /** A file picked in a dialog, as its path in the project; null if it is somewhere else. */

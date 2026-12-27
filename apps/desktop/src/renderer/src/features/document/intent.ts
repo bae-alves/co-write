@@ -13,11 +13,15 @@ import { useAccount } from '@/features/account/model'
 import { editorIntents } from '@/features/editor/intent'
 import { useEditor } from '@/features/editor/model'
 import { previewIntents } from '@/features/preview/intent'
+import { useProject } from '@/features/project/model'
+import { useSettings } from '@/features/settings/model'
 import { useWorkbench } from '@/features/workbench/model'
 import type { Place } from '@/kit/editor-handle'
 import { message } from '@/kit/errors'
 import { createHistory } from '@/kit/history'
 import { fileName } from '@/kit/links'
+import { schedule, type Schedule } from '@/kit/schedule'
+import type { Settings } from '@/kit/settings'
 import {
   isRemoteOpen,
   localPath,
@@ -60,6 +64,11 @@ export interface DocumentDeps {
     /** Runs something that replaces the text, without moving the cursor to another line. */
     keepLine(change: () => void): void
   }
+  /** When to save without being asked. */
+  readonly autoSave: () => Settings['autoSave']
+  /** False while the project is being replaced: main may have another one by then. */
+  readonly projectIsOpen: () => boolean
+  readonly schedule: Schedule
   /** Called when the server says the session token is no longer valid. */
   readonly sessionRejected: () => void
 }
@@ -80,6 +89,7 @@ const CLOSE_REASONS: Record<number, string> = {
 }
 
 const MAX_RECENT = 50
+const AUTO_SAVE_DELAY_MS = 1000
 
 /** A place in a document, with what it takes to open that again. */
 type Stop = { readonly line: number } & (
@@ -104,6 +114,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
   let current: LocalSession | RemoteSession | null = null
   let unsubscribe: (() => void)[] = []
   let sessionCounter = 0
+  let cancelAutoSave: (() => void) | null = null
   /** The latest first. */
   let opened: readonly DocRef[] = []
   /** Where `travel` is going, until it is there. */
@@ -126,8 +137,10 @@ export function createDocumentIntents(deps: DocumentDeps) {
     unsubscribe.forEach((stop) => stop())
     unsubscribe = []
     const closing = current
+    // Both start now, as a window that is closing waits for nothing.
+    const saved = deps.projectIsOpen() ? autoSave() : stopWaiting()
     current = null
-    await closing?.close()
+    await Promise.all([saved, closing?.close()])
   }
 
   /** Runs `open` unless another open started meanwhile; a stale session is closed again. */
@@ -180,6 +193,28 @@ export function createDocumentIntents(deps: DocumentDeps) {
     go({ ...after, ...change, saving: false, dirty: session.text() !== session.baseText() })
   }
 
+  const stopWaiting = (): void => {
+    cancelAutoSave?.()
+    cancelAutoSave = null
+  }
+
+  /** Saves what is not saved, if that is wanted, but not over a change on disk: see `diskChanged`. */
+  async function autoSave(): Promise<void> {
+    stopWaiting()
+    const now = state()
+    if (deps.autoSave() === 'off' || now.tag !== 'local' || !now.dirty || now.diskChanged) return
+    await saving(async (session) => ({ diskChanged: !(await session.saveUnchanged()) }))
+  }
+
+  const autoSaveSoon = (): void => {
+    stopWaiting()
+    cancelAutoSave = deps.schedule(() => {
+      const now = state()
+      if (now.tag === 'local' && now.saving) autoSaveSoon()
+      else if (deps.projectIsOpen()) void autoSave()
+    }, AUTO_SAVE_DELAY_MS)
+  }
+
   async function closeDocument(): Promise<void> {
     sessionCounter++
     await closeCurrent()
@@ -229,6 +264,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
         preview.textChanged(text)
         const now = state()
         if (now.tag === 'local' && now.dirty !== isDirty()) go({ ...now, dirty: isDirty() })
+        if (deps.autoSave() === 'delay') autoSaveSoon()
       }),
     )
   }
@@ -423,9 +459,14 @@ export function createDocumentIntents(deps: DocumentDeps) {
       if (after.tag === 'local') go({ ...after, dirty: false, diskChanged: false, error: null })
     },
 
-    /** Writes the draft now, not after the usual delay. */
+    /** Writes the draft now, not after the usual delay, and the file if it is saved without asking. */
     async flush(): Promise<void> {
-      await current?.flush()
+      await Promise.all([autoSave(), current?.flush()])
+    },
+
+    /** The focus left the editor, or the window. */
+    async focusLeft(): Promise<void> {
+      if (deps.autoSave() === 'blur' && deps.projectIsOpen()) await autoSave()
     },
 
     /** Where the editor that just opened should put the cursor, if anywhere. */
@@ -514,4 +555,7 @@ export const documentIntents = createDocumentIntents({
     keepLine: (change) => editorIntents.keepLine(change),
   },
   sessionRejected: () => void accountIntents.sessionRejected(),
+  autoSave: () => useSettings.getState().state.settings.autoSave,
+  projectIsOpen: () => useProject.getState().state.tag === 'open',
+  schedule,
 })

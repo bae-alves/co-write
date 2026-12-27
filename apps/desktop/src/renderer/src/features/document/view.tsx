@@ -85,6 +85,7 @@ export function SourceView() {
               ]
             : [],
           CodeMirror.updateListener.of((update) => {
+            if (update.focusChanged && !update.view.hasFocus) void documentIntents.focusLeft()
             if (update.selectionSet) lead()
             if (update.docChanged || update.selectionSet) {
               editorIntents.changed({ text: update.docChanged })
@@ -121,6 +122,13 @@ export function SourceView() {
       effects: editable.current.reconfigure(EditorState.readOnly.of(readOnly)),
     })
   }, [readOnly, session])
+
+  useEffect(() => {
+    // The editor tells by itself, but a task in the preview may have been ticked.
+    const left = () => void documentIntents.focusLeft()
+    window.addEventListener('blur', left)
+    return () => window.removeEventListener('blur', left)
+  }, [])
 
   useEffect(() => {
     commandIntents.offerFormats(formats)

@@ -16,6 +16,8 @@ describe('readSettings', () => {
 
   it('keeps only a list of languages the app can check', () => {
     expect(readSettings({ languages: ['pt-BR'] }).languages).toEqual(['pt-BR'])
+    expect(readSettings({ autoSave: 'blur' }).autoSave).toBe('blur')
+    expect(readSettings({ autoSave: true }).autoSave).toBe('off')
     expect(readSettings({ languages: ['xx'] }).languages).toEqual(DEFAULT_SETTINGS.languages)
   })
 
@@ -34,5 +36,6 @@ describe('withChange', () => {
 
   it('refuses an invalid one as a whole', () => {
     expect(withChange(DEFAULT_SETTINGS, { tabSize: 0, wrap: false })).toBeNull()
+    expect(withChange(DEFAULT_SETTINGS, { autoSave: 'always' as never })).toBeNull()
   })
 })

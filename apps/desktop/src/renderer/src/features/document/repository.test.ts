@@ -16,7 +16,11 @@ beforeEach(() => {
   states = new Map()
   const api: Partial<CoWriteApi> = {
     readFile: async (path) => files.get(path) ?? Promise.reject(new Error('ENOENT')),
-    saveFile: async (path, content) => void files.set(path, content),
+    saveFile: async (path, content, base) => {
+      if (base !== null && files.get(path) !== base) return false
+      files.set(path, content)
+      return true
+    },
     saveFileAs,
     loadDocState: async (ref) => states.get(key(ref)) ?? null,
     storeDocState: async (ref, state) => void states.set(key(ref), state),
@@ -68,6 +72,29 @@ describe('local sessions', () => {
     expect(files.get('a.md')).toBe('> # disk')
     expect(session.baseText()).toBe('> # disk')
     await session.close()
+  })
+
+  it('saves only over the text it knows when nobody asked it to', async () => {
+    const session = await repository.openLocal('a.md', user)
+    session.binding.ytext.insert(0, '> ')
+    expect(await session.saveUnchanged()).toBe(true)
+    expect([files.get('a.md'), session.baseText()]).toEqual(['> # disk', '> # disk'])
+    session.binding.ytext.insert(0, '> ')
+    files.set('a.md', 'edited elsewhere')
+    expect(await session.saveUnchanged()).toBe(false)
+    expect([files.get('a.md'), session.baseText()]).toEqual(['edited elsewhere', '> # disk'])
+    await session.save()
+    expect(files.get('a.md')).toBe('> > # disk')
+    await session.close()
+  })
+
+  it('can be closed while it saves', async () => {
+    const first = await repository.openLocal('a.md', user)
+    first.binding.ytext.insert(0, '> ')
+    await Promise.all([first.saveUnchanged(), first.close()])
+    const second = await repository.openLocal('a.md', user)
+    expect([second.text(), second.baseText()]).toEqual(['> # disk', '> # disk'])
+    await second.close()
   })
 
   it('hands its text over to be saved elsewhere, with the draft written before', async () => {

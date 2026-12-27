@@ -50,6 +50,15 @@ describe('SettingsFields', () => {
     expect(update).toHaveBeenCalledExactlyOnceWith({ [key]: false })
   })
 
+  it('offers when to save without being asked', () => {
+    show({ autoSave: 'delay' })
+    const choice = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Save automatically' })
+    expect(choice.value).toBe('delay')
+    expect([...choice.options].map(({ value }) => value)).toEqual(['off', 'delay', 'blur'])
+    fireEvent.change(choice, { target: { value: 'blur' } })
+    expect(update).toHaveBeenCalledExactlyOnceWith({ autoSave: 'blur' })
+  })
+
   it('offers the languages while spelling is checked', () => {
     show({ languages: ['pt-BR'] })
     const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name })

@@ -211,8 +211,24 @@ describe('registerIpc', () => {
   it('reads and saves files inside the project', async () => {
     await call(IpcChannel.openProject)
     expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
-    await call(IpcChannel.saveFile, 'readme.md', '# changed')
+    await call(IpcChannel.saveFile, 'readme.md', '# changed', null)
     expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# changed')
+  })
+
+  it('saves over what the page has seen, and nothing else, if it says what that is', async () => {
+    const file = join(root, 'readme.md')
+    const save = (content: string, base: string | null) =>
+      call(IpcChannel.saveFile, 'readme.md', content, base)
+    await call(IpcChannel.openProject)
+    expect(await save('# one', '# hi')).toBe(true)
+    expect(await save('# two', '# hi')).toBe(false)
+    expect(await readFile(file, 'utf8')).toBe('# one')
+    expect(await save('# two', null)).toBe(true)
+    await rm(file)
+    expect(await save('# three', '# two')).toBe(false) // nor does it bring a file back
+    expect(await call(IpcChannel.listProject)).toMatchObject({ tree: [] })
+    expect(await save('# three', null)).toBe(true)
+    expect(await readFile(file, 'utf8')).toBe('# three')
   })
 
   it('checks spelling in the languages chosen, and only in bundled ones', async () => {
@@ -258,20 +274,24 @@ describe('registerIpc', () => {
     await call(IpcChannel.openProject)
     await expect(call(IpcChannel.readFile, 42)).rejects.toThrow()
     await expect(call(IpcChannel.readFile)).rejects.toThrow()
-    await expect(call(IpcChannel.saveFile, 'readme.md', { toString: () => 'x' })).rejects.toThrow()
+    await expect(
+      call(IpcChannel.saveFile, 'readme.md', { toString: () => 'x' }, null),
+    ).rejects.toThrow()
     await expect(call(IpcChannel.readFile, 'readme.md', 'extra')).rejects.toThrow()
   })
 
   it('rejects paths that escape the project', async () => {
     await call(IpcChannel.openProject)
     await expect(call(IpcChannel.readFile, '../outside.md')).rejects.toThrow('outside the project')
-    await expect(call(IpcChannel.saveFile, '../outside.md', 'pwned')).rejects.toThrow()
+    await expect(call(IpcChannel.saveFile, '../outside.md', 'pwned', null)).rejects.toThrow()
     expect(await readFile(join(base, 'outside.md'), 'utf8')).toBe('secret')
   })
 
   it('only writes documents', async () => {
     await call(IpcChannel.openProject)
-    await expect(call(IpcChannel.saveFile, 'run.sh', 'rm -rf /')).rejects.toThrow('Not a document')
+    await expect(call(IpcChannel.saveFile, 'run.sh', 'rm -rf /', null)).rejects.toThrow(
+      'Not a document',
+    )
     await expect(call(IpcChannel.createFile, 'run.sh')).rejects.toThrow('Not a document')
   })
 
@@ -312,14 +332,14 @@ describe('registerIpc', () => {
     expect(names(later.tree)).toEqual(['photos', 'a.PNG', 'logo.svg', 'readme.md'])
     await call(IpcChannel.trashFile, 'photos/a.PNG')
     expect(trashed).toEqual([join(root, 'photos/a.PNG')])
-    await call(IpcChannel.saveFile, 'logo.svg', '<svg></svg>')
+    await call(IpcChannel.saveFile, 'logo.svg', '<svg></svg>', null)
     expect(await readFile(join(root, 'logo.svg'), 'utf8')).toBe('<svg></svg>')
     await call(IpcChannel.createFile, 'img/new.svg')
     expect(await readFile(join(root, 'img/new.svg'), 'utf8')).toBe('')
     await call(IpcChannel.trashFile, 'logo.svg')
     expect(trashed).toContain(join(root, 'logo.svg'))
     for (const path of ['secret.txt', 'photo.png']) {
-      await expect(call(IpcChannel.saveFile, path, 'x')).rejects.toThrow()
+      await expect(call(IpcChannel.saveFile, path, 'x', null)).rejects.toThrow()
       await expect(call(IpcChannel.createFile, path)).rejects.toThrow()
     }
     await expect(call(IpcChannel.trashFile, 'secret.txt')).rejects.toThrow()
@@ -403,7 +423,7 @@ describe('registerIpc', () => {
     })
     expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
     await expect(call(IpcChannel.readFile, 'other.md')).rejects.toThrow('Only readme.md is open')
-    await expect(call(IpcChannel.saveFile, 'other.md', 'x')).rejects.toThrow('Only readme.md')
+    await expect(call(IpcChannel.saveFile, 'other.md', 'x', null)).rejects.toThrow('Only readme.md')
     await expect(call(IpcChannel.createFile, 'new.md')).rejects.toThrow('Only readme.md')
     await expect(call(IpcChannel.trashFile, 'other.md')).rejects.toThrow('Only readme.md')
     const otherState = { kind: 'local', path: 'other.md' }
@@ -809,6 +829,18 @@ describe('registerIpc', () => {
     await pending
     expect(await call(IpcChannel.loadDocState, remote)).toEqual(new Uint8Array([7]))
     await write
+    expect(ipc.pendingWrites()).toBeNull()
+  })
+
+  it('waits for files being saved too', async () => {
+    await call(IpcChannel.openProject)
+    const write = call(IpcChannel.saveFile, 'readme.md', '# last words', null)
+    await ipc.pendingWrites()
+    expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# last words')
+    await write
+    const refused = call(IpcChannel.saveFile, 'readme.md', '# more', '# other')
+    await ipc.pendingWrites()
+    expect(await refused).toBe(false)
     expect(ipc.pendingWrites()).toBeNull()
   })
 

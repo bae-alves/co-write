@@ -218,7 +218,11 @@ export interface CoWriteApi {
   /** Opens one of them. Fails if it is gone. */
   openRecent(id: string): Promise<ProjectInfo>
   readFile(path: string): Promise<string>
-  saveFile(path: string, content: string): Promise<void>
+  /**
+   * Writes a document. With a `base`, only if the file still reads that; false if it does not, or if
+   * it is gone.
+   */
+  saveFile(path: string, content: string, base: string | null): Promise<boolean>
   /**
    * Asks where in the project to save `content`, the text of `path`, and writes it there. The draft
    * of `path` is dropped, and file mode moves on to the new file. Null if cancelled.

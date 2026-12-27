@@ -2,6 +2,7 @@ import type { OpenedFile, Role } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
+import type { Settings } from '@/kit/settings'
 import { colorFor, createDocumentIntents } from './intent'
 import { useDocument } from './model'
 import type {
@@ -64,12 +65,19 @@ function fakeLocal(path: string, disk: string) {
       onDisk = base.text()
       baseText = onDisk
     }),
+    saveUnchanged: vi.fn(async () => {
+      if (onDisk !== baseText) return false
+      onDisk = base.text()
+      baseText = onDisk
+      return true
+    }),
     readDisk: async () => onDisk,
     reload: (text: string) => {
       base.replaceText(text)
       baseText = text
     },
     setDisk: (text: string) => (onDisk = text),
+    onDisk: () => onDisk,
   }
   return session satisfies LocalSession
 }
@@ -101,7 +109,13 @@ function fakeRemote(docId: string, initial = '') {
 
 const state = () => useDocument.getState().state
 
-function setup(options: { repository?: Partial<DocumentRepository>; token?: string | null } = {}) {
+interface SetupOptions {
+  repository?: Partial<DocumentRepository>
+  token?: string | null
+  autoSave?: Settings['autoSave']
+}
+
+function setup(options: SetupOptions = {}) {
   const preview = {
     opened: vi.fn(),
     imageOpened: vi.fn(),
@@ -110,6 +124,8 @@ function setup(options: { repository?: Partial<DocumentRepository>; token?: stri
     clear: vi.fn(),
   }
   const sessionRejected = vi.fn()
+  const pending: { task: () => void; ms: number }[] = []
+  const project = { open: true }
   const editor = {
     line: vi.fn((): number | null => 7),
     shows: vi.fn(() => true),
@@ -130,8 +146,19 @@ function setup(options: { repository?: Partial<DocumentRepository>; token?: stri
     preview,
     editor,
     sessionRejected,
+    autoSave: () => options.autoSave ?? 'off',
+    projectIsOpen: () => project.open,
+    schedule: (task, ms) => {
+      const entry = { task, ms }
+      pending.push(entry)
+      return () => void (pending.includes(entry) && pending.splice(pending.indexOf(entry), 1))
+    },
   })
-  return { intents, preview, editor, sessionRejected }
+  const flush = async () => {
+    pending.splice(0).forEach(({ task }) => task())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  return { intents, preview, editor, sessionRejected, pending, flush, project }
 }
 
 beforeEach(() => {
@@ -256,6 +283,181 @@ describe('local documents', () => {
     expect(state()).toMatchObject({ dirty: true, saving: false, error: 'Not saved: disk full' })
     await intents.save()
     expect(state()).toMatchObject({ dirty: false, error: null })
+  })
+
+  describe('saving without being asked', () => {
+    const open = async (autoSave: Settings['autoSave']) => {
+      const session = fakeLocal('a.md', 'x')
+      const other = fakeLocal('b.md', 'x')
+      const kit = setup({
+        autoSave,
+        repository: { openLocal: async (path) => (path === 'a.md' ? session : other) },
+      })
+      await kit.intents.openLocal('a.md')
+      return { ...kit, session, other }
+    }
+
+    it('saves a second after the last change', async () => {
+      const { session, pending, flush } = await open('delay')
+      expect(pending).toEqual([])
+      session.type('y')
+      session.type('z')
+      expect(pending.map(({ ms }) => ms)).toEqual([1000])
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+      await flush()
+      expect(session.onDisk()).toBe('xyz')
+      expect(state()).toMatchObject({ dirty: false, saving: false, error: null })
+      expect(pending).toEqual([])
+    })
+
+    it('saves when the focus leaves, if there is something to save', async () => {
+      const { intents, session, pending } = await open('blur')
+      await intents.focusLeft()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+      session.type('y')
+      expect(pending).toEqual([])
+      await intents.focusLeft()
+      expect(session.onDisk()).toBe('xy')
+      expect(state()).toMatchObject({ dirty: false })
+    })
+
+    it.each(['off', 'delay'] as const)('%s: is not about the focus', async (mode) => {
+      const { intents, session } = await open(mode)
+      session.type('y')
+      await intents.focusLeft()
+      expect(session.onDisk()).toBe('x')
+    })
+
+    it('off: leaves that to the user', async () => {
+      const { intents, session, pending } = await open('off')
+      session.type('y')
+      expect(pending).toEqual([])
+      await intents.flush()
+      await intents.close()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+    })
+
+    it('never decides a conflict', async () => {
+      const { intents, session, flush } = await open('delay')
+      session.type('y')
+      session.setDisk('other')
+      await flush() // nobody has noticed yet
+      expect(session.onDisk()).toBe('other')
+      expect(state()).toMatchObject({ dirty: true, saving: false, diskChanged: true })
+      session.saveUnchanged.mockClear()
+      session.type('z')
+      await flush()
+      await intents.flush()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+      await intents.save()
+      expect(session.onDisk()).toBe('xyz')
+      session.type('!')
+      await flush()
+      expect(session.onDisk()).toBe('xyz!')
+      session.setDisk('other')
+      session.type('?')
+      await intents.fileChangedOnDisk('a.md')
+      session.saveUnchanged.mockClear()
+      await intents.close()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+    })
+
+    it('waits for a save that is under way', async () => {
+      const { intents, session, pending, flush } = await open('delay')
+      let done = () => {}
+      session.save.mockImplementationOnce(() => new Promise((resolve) => (done = resolve)))
+      session.type('y')
+      const saving = intents.save()
+      session.type('z')
+      await flush()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+      expect(pending).toHaveLength(1)
+      done()
+      await saving
+      await flush()
+      expect(session.onDisk()).toBe('xyz')
+    })
+
+    it('says why it failed, and tries again after the next change', async () => {
+      const { session, pending, flush } = await open('delay')
+      session.saveUnchanged.mockRejectedValueOnce(new Error('disk full'))
+      session.type('y')
+      await flush()
+      expect(state()).toMatchObject({ dirty: true, error: 'Not saved: disk full' })
+      expect(pending).toEqual([])
+      session.type('z')
+      await flush()
+      expect(state()).toMatchObject({ dirty: false, error: null })
+    })
+
+    it.each(['delay', 'blur'] as const)(
+      '%s: saves what is closed, before anything else',
+      async (mode) => {
+        const { intents, session, other, pending } = await open(mode)
+        const order: string[] = []
+        let done = () => {}
+        session.saveUnchanged.mockImplementationOnce(() => {
+          order.push('save')
+          return new Promise((resolve) => (done = () => resolve(true)))
+        })
+        session.close.mockImplementation(async () => void order.push('close'))
+        session.type('y')
+        const opening = intents.openLocal('b.md')
+        // Both at once: a window that is closing waits for nothing.
+        expect(order).toEqual(['save', 'close'])
+        expect(pending).toEqual([])
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(state()).toMatchObject({ title: 'a.md' }) // or a file could be moved while it is written
+        done()
+        await opening
+        expect(state()).toMatchObject({ title: 'b.md', dirty: false, saving: false })
+        expect(other.saveUnchanged).not.toHaveBeenCalled()
+      },
+    )
+
+    it('writes nothing once another folder may be open, where paths mean other files', async () => {
+      const { intents, session, project, flush, pending } = await open('delay')
+      session.type('y')
+      project.open = false // it is being replaced
+      await flush()
+      await intents.focusLeft()
+      expect(session.onDisk()).toBe('x')
+      session.type('z')
+      await intents.leaveProject()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+      expect(pending).toEqual([])
+    })
+
+    it('blur: writes nothing then either', async () => {
+      const { intents, session, project } = await open('blur')
+      session.type('y')
+      project.open = false
+      await intents.focusLeft()
+      expect(session.saveUnchanged).not.toHaveBeenCalled()
+    })
+
+    it('saves before that, along with the draft', async () => {
+      const { intents, session, project, pending } = await open('delay')
+      session.type('y')
+      project.open = false
+      await intents.flush() // main still has the old folder
+      expect(session.onDisk()).toBe('xy')
+      expect(session.flush).toHaveBeenCalledOnce()
+      expect(pending).toEqual([])
+    })
+
+    it('has nothing to do with shared documents', async () => {
+      const remote = fakeRemote('doc1')
+      const { intents, pending } = setup({
+        autoSave: 'delay',
+        repository: { openRemote: async () => remote },
+      })
+      await intents.openRemote('doc1', 'Notes', 'editor')
+      remote.type('y')
+      expect(pending).toEqual([])
+      await intents.focusLeft()
+      await intents.close()
+    })
   })
 
   it('reloads a clean file that changed on disk', async () => {

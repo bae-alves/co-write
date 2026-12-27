@@ -1,7 +1,7 @@
 import { SPELLCHECK_LANGUAGES } from '@co-write/shared'
 import { Minus, Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/section'
-import { FONT_SIZE, TAB_SIZE } from '@/kit/settings'
+import { FONT_SIZE, TAB_SIZE, type Settings } from '@/kit/settings'
 import { settingsIntents, type Switch } from './intent'
 import { useSettings } from './model'
 
@@ -68,6 +68,12 @@ const languageNames = new Intl.DisplayNames('en', {
   languageDisplay: 'standard',
 })
 
+const AUTO_SAVE: readonly { value: Settings['autoSave']; label: string }[] = [
+  { value: 'off', label: 'Never' },
+  { value: 'delay', label: 'After a pause in typing' },
+  { value: 'blur', label: 'When the focus leaves' },
+]
+
 const SWITCHES: readonly { key: Switch; label: string }[] = [
   { key: 'insertSpaces', label: 'Indent with spaces' },
   { key: 'wrap', label: 'Wrap long lines' },
@@ -101,6 +107,22 @@ export function SettingsFields() {
           onChange={(checked) => settingsIntents.update({ [key]: checked })}
         />
       ))}
+      <label className="flex items-center justify-between gap-4 text-sm">
+        Save automatically
+        <select
+          value={settings.autoSave}
+          onChange={({ target }) =>
+            settingsIntents.update({ autoSave: target.value as Settings['autoSave'] })
+          }
+          className="h-7 rounded-md bg-input px-2 text-[13px] text-foreground focus:ring-1 focus:ring-ring focus:outline-none"
+        >
+          {AUTO_SAVE.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
       {settings.spellcheck && (
         <fieldset className="flex flex-col gap-2 pl-4 text-subtle-foreground">
           <legend className="sr-only">Languages to check</legend>

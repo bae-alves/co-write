@@ -15,6 +15,8 @@ const fields = {
   spellcheck: z.boolean(),
   /** To check spelling in, while `spellcheck` is on. */
   languages: SpellcheckLanguagesSchema,
+  /** Save without being asked: once typing pauses (`delay`), or when the focus leaves (`blur`). */
+  autoSave: z.enum(['off', 'delay', 'blur']),
   /** Load https images in the preview, which tells their hosts who is reading. */
   remoteImages: z.boolean(),
 }
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lineNumbers: true,
   spellcheck: true,
   languages: ['en-US'],
+  autoSave: 'off',
   remoteImages: false,
 }
 

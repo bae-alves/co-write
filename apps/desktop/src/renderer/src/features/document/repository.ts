@@ -48,6 +48,8 @@ export interface LocalSession extends BaseSession {
   /** The file content as last read from or written to disk. */
   baseText(): string
   save(): Promise<void>
+  /** Saves only if the file still reads `baseText`; false if it does not. */
+  saveUnchanged(): Promise<boolean>
   /** Asks where to save the text and writes it there; this session stays with its own file. */
   saveAs(): Promise<OpenedFile | null>
   readDisk(): Promise<string>
@@ -243,16 +245,19 @@ export function createDocumentRepository(server: () => string | null): DocumentR
           base.replaceText(text)
           meta.set('base', text)
         }, origin)
+      const write = async (over: string | null) => {
+        const text = binding.ytext.toString()
+        const saved = await api.saveFile(path, text, over)
+        if (saved) doc.transact(() => meta.set('base', text), DISK)
+        return saved
+      }
       return {
         ...base,
         kind: 'local',
         path,
         baseText: () => meta.get('base') ?? '',
-        async save() {
-          const text = binding.ytext.toString()
-          await api.saveFile(path, text)
-          doc.transact(() => meta.set('base', text), DISK)
-        },
+        save: async () => void (await write(null)),
+        saveUnchanged: () => write(meta.get('base') ?? ''),
         async saveAs() {
           await base.flush()
           return api.saveFileAs(path, binding.ytext.toString())

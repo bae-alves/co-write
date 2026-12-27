@@ -164,7 +164,7 @@ const NoArgs = z.tuple([])
 export function registerIpc(deps: IpcDeps): {
   /** `co-write <path>`: opens a folder (folder mode) or one file (file mode) before the renderer asks. */
   openLaunchTarget(sender: WebContents, target: LaunchTarget): void
-  /** Settles once the document states being written are on disk; null when none are. */
+  /** Settles once the files and document states being written are on disk; null when none are. */
   pendingWrites(): Promise<unknown> | null
 } {
   const projects = new Map<number, ProjectSession>()
@@ -174,7 +174,14 @@ export function registerIpc(deps: IpcDeps): {
     const server = deps.server.current()
     return server ? credentialsFile(deps.userDataDir, server) : null
   }
-  const writes = new Set<Promise<void>>()
+  const writes = new Set<Promise<unknown>>()
+  /** Lets quitting wait for `write`. */
+  const finish = <Result>(write: Promise<Result>): Promise<Result> => {
+    const done = () => void writes.delete(write)
+    writes.add(write)
+    write.then(done, done)
+    return write
+  }
   /** By window. */
   const searches = new Map<number, AbortController>()
 
@@ -298,8 +305,9 @@ export function registerIpc(deps: IpcDeps): {
 
   handle(
     IpcChannel.saveFile,
-    z.tuple([RelativePathSchema, FileContentSchema]),
-    async (event, [path, content]) => saveProjectFile(rootFor(event, path), path, content),
+    z.tuple([RelativePathSchema, FileContentSchema, FileContentSchema.nullable()]),
+    async (event, [path, content, base]) =>
+      finish(saveProjectFile(rootFor(event, path), path, content, base)),
   )
 
   handle(
@@ -401,11 +409,7 @@ export function registerIpc(deps: IpcDeps): {
     IpcChannel.storeDocState,
     z.tuple([DocRefSchema, DocStateSchema]),
     async (event, [ref, state]) => {
-      const write = storeBytes(stateFile(event, ref), state)
-      const done = () => void writes.delete(write)
-      writes.add(write)
-      write.then(done, done)
-      return write
+      return finish(storeBytes(stateFile(event, ref), state))
     },
   )
 
