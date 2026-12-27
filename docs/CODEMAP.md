@@ -73,6 +73,10 @@ calls other features' intents. A new command needs a catalog entry and a line in
 **Anything → open editor:** `editorIntents` (`run`, `revealLine`, `focus`), then the `EditorHandle` that `document/view.tsx`
 registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
 
+**Text → preview:** `previewIntents.textChanged` → `kit/markdown.ts` `renderMarkdown` (remark, sanitize, then our own markup:
+source lines, tasks, math, code) → `preview/view.tsx`. Clicks go to `linkIntents` or `previewIntents.toggleTask`. Scrolling: the
+column last touched is the `leader`; `kit/scroll-map.ts` and `kit/source-scroll.ts` match lines to positions.
+
 **Renderer → server HTTP:** feature `repository.ts`, then `apiRequest(path, {token})` in
 `renderer/src/server/repository.ts`, then a Ktor route `features/<f>/<F>Route.kt`, then `<F>Intents`, then `Jdbc<F>Repository`.
 
@@ -100,6 +104,7 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 | Errors             | `ApiError` thrown by `apiRequest` (server `{error}` body → message)                                | No StatusPages: routes respond `ErrorResponse(...)` explicitly; sealed `*Result` types in `*Model.kt`                |
 | Settings           | `kit/settings.ts` (schema, defaults), `features/settings/*`; editor ones via `applyEditorSettings` | —                                                                                                                    |
 | Spelling           | `main/spellcheck.ts`, dictionaries in `resources/dictionaries` (git-ignored, fetched)              | —                                                                                                                    |
+| Remote images      | Setting → `IpcChannel.setRemoteImages` → `buildCsp`; `Picture` in `preview/view.tsx`               | —                                                                                                                    |
 | Logging            | none (no logger module)                                                                            | `logback.xml`; the only logger is in `Main.kt`                                                                       |
 | Jobs / background  | `main/project.ts` `watchProject` (fs watcher)                                                      | Migration thread in `main()`; compaction in `CollabIntents` (`compactAfter`); expired rows via `deleteExpired`       |
 | Security boundary  | `main/csp.ts` `buildCsp`, `main/protocol.ts` `resolveAppAsset`, `ipc.ts` `isTrustedSender`         | CORS + `RateLimits` + `clientIp` in `Application.kt`                                                                 |

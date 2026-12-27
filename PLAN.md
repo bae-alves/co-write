@@ -35,7 +35,10 @@ Self-hosting works the way Stirling-PDF does: `docker compose up`, nothing else 
 | Commands        | One catalog (`packages/shared/src/commands.ts`) behind the native menus, the shortcuts and the renderer's routing. Everything outside the source column reaches the open editor through `editorIntents`.                                                                     |
 | Settings        | Per machine, in the renderer's `localStorage` (`kit/settings.ts`), applied at once in every window.                                                                                                                                                                          |
 | Spelling        | Chromium's checker with bundled dictionaries (`pnpm dictionaries` fetches them from the pinned Electron release). Its download URL points nowhere, so nothing is ever fetched at runtime.                                                                                    |
-| Preview         | Client-side only: `remark` + `rehype`, sanitized, rendered to React elements. Never send rendered HTML through the collab layer.                                                                                                                                             |
+| Links           | Followed only to anchors, files the project lists, and `http(s):`/`mailto:` addresses, which main opens in the system.                                                                                                                                                       |
+| Scrolling       | Source and preview scroll together. The column last touched leads and the other's scroll events are ignored: no timers, no loops.                                                                                                                                            |
+| Remote images   | Off by default, as loading one tells its host who is reading. The CSP enforces it; https only.                                                                                                                                                                               |
+| Preview         | Client-side only: `remark` + `rehype`, sanitized, rendered to React elements. Never send rendered HTML through the collab layer. Math (KaTeX) and code colours are added after sanitizing, so that markup is ours.                                                           |
 | Ktor's role     | Auth, authorization, document rooms, WebSocket relay, persistence. It does **not** understand Markdown or merge CRDT state.                                                                                                                                                  |
 | Persistence     | Raw Yjs update log per document plus snapshots supplied by clients. A snapshot replaces log entries only once the server has verified it contains every edit in them (`kit/YUpdate.kt`), so the current state is never lost. History beyond the latest snapshot is not kept. |
 | Data layer      | **Plain JDBC + HikariCP** behind repositories, SQL migrations in `resources/db/`. Exposed/jOOQ: closed, not needed.                                                                                                                                                          |
@@ -142,7 +145,7 @@ CodeMirror ⇄ y-codemirror.next ⇄ Y.Text ⇄ Y.Doc ⇄ WS provider ⇄ Ktor �
 ### Phases 10–16 — A complete editor, and renderers
 
 - [x] **Phase 10, editor core:** command catalog, several cursors, folding, auto-closing markup, settings, offline spelling, context menu, status bar and window title.
-- [ ] **Phase 13, preview:** links, front matter, math, highlighted code, task boxes, two-way scrolling, remote images on request.
+- [x] **Phase 13, preview:** links, front matter, math, highlighted code, task boxes, two-way scrolling, remote images on request.
 - [ ] **Phase 14, images:** SVG and raster files, embedded or opened, with a zoom and pan viewer; paste and drop.
 - [ ] **Phase 15, diagrams:** Mermaid and PlantUML, embedded or opened.
 - [ ] **Phase 11, authoring:** formatting commands and completion.

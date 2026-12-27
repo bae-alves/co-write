@@ -165,7 +165,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
   actions), search worker (literal, regex, whole word, timeout kills, caps, skipped dirs), fuzzy,
   workbench sidebar, document intent (history, revert, save as), search intent (stale results).
 
-### Phase 13 — Preview completeness
+### Phase 13 — Preview completeness (done)
 
 - Links (`previewIntents.followLink(href)`, `kit/links.ts` resolver): `#id` → scroll to
   `user-content-id`; relative path to a listed file (+ `#frag`), resolved against the open file and

@@ -6,6 +6,7 @@ for the architecture and roadmap.
 
 - **Local folders.** Open a folder, edit its Markdown files, save with `Ctrl+S`. Unsaved drafts survive restarts.
 - **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
+- **A complete preview.** Math (KaTeX), highlighted code, front matter, footnotes and links that lead somewhere. It scrolls together with the source, tasks can be ticked in it, and images from the web only load if you allow it in the settings.
 - **Shared documents.** Connect to a co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
 - **Your own server.** There is no central server: anyone can run one with `docker compose up`.
 
@@ -82,6 +83,8 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor above / below            |
 | `Ctrl+Shift+[` / `]`        | Fold / unfold the section             |
 | `Ctrl+/`                    | Comment out (`<!-- -->`) or uncomment |
+| `Ctrl+click`                | Follow the link in the source         |
+| Double-click the preview    | Go to that block in the source        |
 
 The commands behind the menus, with their shortcuts, are listed in
 [`packages/shared/src/commands.ts`](packages/shared/src/commands.ts).
