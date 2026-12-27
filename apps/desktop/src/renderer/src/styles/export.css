@@ -1,0 +1,69 @@
+/*
+ * All the styles of an exported page, which holds them as text. It looks like the preview; on paper
+ * it is dark on light, and laid out for that.
+ */
+@layer theme, base, components;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import './tokens.css';
+@import './prose.css';
+
+body {
+  background: var(--background);
+}
+/* Fonts with brackets that grow. The one that `math` stands for may have none. */
+math {
+  font-family:
+    'Latin Modern Math', 'STIX Two Math', 'Cambria Math', 'TeX Gyre Termes Math',
+    'DejaVu Math TeX Gyre', 'Noto Sans Math', math;
+}
+/* Preflight takes the space out of matrices, too. */
+math * {
+  margin: revert;
+  padding: revert;
+}
+
+@page {
+  margin: 18mm;
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+    --background: #ffffff;
+    --surface: #f5f0f1;
+    --raised: #d9cdd1;
+    --foreground: #241419;
+    --subtle-foreground: #6d5a60;
+    --muted-foreground: #85757a;
+    --primary: #a83263;
+    --destructive: #a3341f;
+    --link: #1c6687;
+    --link-active: #1c6687;
+
+    --syntax-comment: #85757a;
+    --syntax-punctuation: #6d5a60;
+    --syntax-string: #87590a;
+    --syntax-keyword: #a3341f;
+    --syntax-type: #a02c5c;
+    --syntax-function: #1c6687;
+    --syntax-variable: #22707d;
+    --syntax-constant: #6b46a3;
+    --syntax-inserted: #22702f;
+  }
+  .prose-wolfrose {
+    max-width: none;
+    padding: 0;
+  }
+  /* There is no scrolling on paper. */
+  .prose-wolfrose pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .prose-wolfrose :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .prose-wolfrose :is(img, math, tr, blockquote) {
+    break-inside: avoid;
+  }
+}

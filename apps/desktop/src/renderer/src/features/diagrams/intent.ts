@@ -1,4 +1,5 @@
 import type { DiagramKind } from '@co-write/shared'
+import type { DiagramTheme, Drawing } from '@/kit/diagrams'
 import { message } from '@/kit/errors'
 import { schedule, type Schedule } from '@/kit/schedule'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'
@@ -19,7 +20,18 @@ interface Job {
   readonly turn: number
 }
 
+/** A drawing for something else than the page. */
+interface Order {
+  readonly kind: DiagramKind
+  readonly source: string
+  readonly theme: DiagramTheme
+  readonly done: (drawing: Drawing | null) => void
+}
+
 const TYPING_PAUSE_MS = 250
+
+const drawingOf = (result: DiagramResult): Drawing | null =>
+  result.status === 'ready' ? result.drawing : null
 
 /** Diagrams drawn when a view shows them: one at a time, because drawing one blocks the page. */
 export function createDiagramIntents({ model, repository, idleResults, schedule }: DiagramDeps) {
@@ -28,6 +40,8 @@ export function createDiagramIntents({ model, repository, idleResults, schedule 
   /** Results without views, the one idle longest first. */
   const idle = new Set<string>()
   const queue = new Map<string, Job>()
+  /** Drawn when the queue is empty. */
+  const orders: Order[] = []
   let drawing: string | null = null
   let running = false
   let turn = 0
@@ -53,19 +67,25 @@ export function createDiagramIntents({ model, repository, idleResults, schedule 
     return next
   }
 
+  const render = (kind: DiagramKind, source: string, theme: DiagramTheme) =>
+    repository.render(kind, source, theme).then(
+      (drawing): DiagramResult => ({ status: 'ready', drawing }),
+      (error: unknown): DiagramResult => ({ status: 'failed', reason: message(error) }),
+    )
+
   const drawNext = async () => {
     const next = takeNext()
     if (!next) {
-      running = false
+      const order = orders.shift()
+      if (order) order.done(drawingOf(await render(order.kind, order.source, order.theme)))
+      else running = false
+      if (order) schedule(drawNext, 0)
       return
     }
     const [key, { kind, source }] = next
     drawing = key
     turn++
-    const result = await repository.render(kind, source).then(
-      (drawing): DiagramResult => ({ status: 'ready', drawing }),
-      (error: unknown): DiagramResult => ({ status: 'failed', reason: message(error) }),
-    )
+    const result = await render(kind, source, 'dark')
     drawing = null
     publish((next) => next.set(key, result))
     if (!views.has(key)) idle.add(key)
@@ -73,15 +93,32 @@ export function createDiagramIntents({ model, repository, idleResults, schedule 
     schedule(drawNext, 0)
   }
 
-  const enqueue = (key: string, kind: DiagramKind, source: string) => {
-    if (key === drawing || results().has(key)) return
-    queue.set(key, { kind, source, turn })
+  const run = () => {
     if (running) return
     running = true
     schedule(drawNext, 0)
   }
 
+  const enqueue = (key: string, kind: DiagramKind, source: string) => {
+    if (key === drawing || results().has(key)) return
+    queue.set(key, { kind, source, turn })
+    run()
+  }
+
   return {
+    /**
+     * Draws a diagram for an export, once the page has what it waits for: the engines draw one at a
+     * time, in the colors they were told last. Null if it can't be drawn.
+     */
+    async draw(kind: DiagramKind, source: string, theme: DiagramTheme): Promise<Drawing | null> {
+      const known = theme === 'dark' ? results().get(diagramKey(kind, source)) : undefined
+      if (known) return drawingOf(known)
+      return new Promise((done) => {
+        orders.push({ kind, source, theme, done })
+        run()
+      })
+    },
+
     /**
      * A view shows this diagram; while its author is `typing`, only once they pause. Returns the
      * function to call when the view no longer does.

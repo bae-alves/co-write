@@ -21,6 +21,7 @@ function setup({ idleBytes = 100 } = {}) {
       return url
     }),
     revoke: vi.fn((url: string) => void live.delete(url)),
+    embed: vi.fn(async (path: string, bytes: Uint8Array) => `data:${path},${bytes.length}`),
     write: vi.fn<(path: string, bytes: Uint8Array) => Promise<void>>(async () => {}),
   }
   const pending: (() => void)[] = []
@@ -236,6 +237,17 @@ describe('asset intents', () => {
       pending.shift()?.()
       expect(image('x.png')).toMatchObject({ status: 'ready' })
     })
+  })
+
+  it('gives an image as text, for a page that stands on its own', async () => {
+    const { intents, reads } = setup()
+    const image = intents.embed('img/a.png')
+    reads[0]!.resolve(new Uint8Array(3))
+    expect(await image).toBe('data:img/a.png,3')
+    const missing = intents.embed('gone.png')
+    reads[1]!.reject(new Error('ENOENT'))
+    expect(await missing).toBeNull()
+    expect(useAssets.getState().state.images.size).toBe(0)
   })
 
   describe('when a file changes', () => {

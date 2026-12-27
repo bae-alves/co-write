@@ -1,0 +1,82 @@
+/*
+ * WolfRose Dark. One theme for now; every colour the app uses is a token here so a theme
+ * switcher later only has to swap this block. Names follow shadcn/ui, plus a few extras
+ * (surface, raised, subtle, syntax-*) that the VS Code palette distinguishes.
+ */
+:root {
+  color-scheme: dark;
+
+  /* base layers */
+  --background: #1d0f14; /* editor.background */
+  --surface: #26171c; /* sideBar / titleBar / statusBar */
+  --raised: #35262b; /* menus, dropdowns, line highlight, selection in lists */
+  --foreground: #f6dce2;
+  --subtle-foreground: #a78992; /* punctuation, active line number */
+  --muted-foreground: #695b5f; /* comments, inactive tabs, placeholders */
+
+  /* shadcn roles */
+  --primary: #ffb0cb;
+  --primary-hover: #ff83b3;
+  --primary-foreground: #1d0f14;
+  --secondary: #35262b;
+  --secondary-foreground: #f6dce2;
+  --muted: #26171c;
+  --accent: #35262b;
+  --accent-foreground: #f6dce2;
+  --destructive: #f1a59c;
+  --success: #a8e6b0;
+  --warning: #e7af55;
+  --info: #85c3ce;
+  --link: #5ea9c8;
+  --link-active: #85c3ce;
+  --border: #00000000; /* WolfRose separates by shade, not by lines */
+  --separator: #35262b;
+  --input: #26171c;
+  --ring: #ffb0cb; /* focusBorder */
+  --selection: #ffb0cb33;
+  --scrollbar: #695b5f55;
+  --scrollbar-hover: #695b5f88;
+  --radius: 0.5rem;
+
+  /* syntax (tokenColors) */
+  --syntax-comment: #695b5f;
+  --syntax-punctuation: #a78992;
+  --syntax-string: #e7af55;
+  --syntax-keyword: #f1a59c;
+  --syntax-type: #ffb0cb;
+  --syntax-function: #5ea9c8;
+  --syntax-variable: #85c3ce;
+  --syntax-constant: #c4a7e7;
+  --syntax-inserted: #a8e6b0;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-foreground: var(--foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-link: var(--link);
+  --color-border: var(--border);
+  --color-separator: var(--separator);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --font-mono:
+    'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+}

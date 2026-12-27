@@ -1,11 +1,12 @@
 import type { DiagramKind } from '@co-write/shared'
-import type { Drawing } from '@/kit/diagrams'
+import type { DiagramTheme, Drawing } from '@/kit/diagrams'
+import type { MermaidConfig } from 'mermaid'
 import { plantUmlError } from '@/kit/plantuml'
 import { svgDataUrl } from '@/kit/svg'
 
 export interface DiagramRepository {
-  /** Draws a diagram. Rejects with what is wrong with it, for its author to read. */
-  render(kind: DiagramKind, source: string): Promise<Drawing>
+  /** Draws a diagram, for the screen unless told otherwise. Rejects with what is wrong with it, for its author to read. */
+  render(kind: DiagramKind, source: string, theme?: DiagramTheme): Promise<Drawing>
 }
 
 /** The engines are large, so each is loaded with the first diagram that needs it. */
@@ -18,13 +19,12 @@ function lazy<T>(load: () => Promise<T>): () => Promise<T> {
 const color = (token: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--${token}`).trim()
 
-const mermaid = lazy(async () => {
-  const { default: engine } = await import('mermaid')
-  engine.initialize({
-    startOnLoad: false,
-    securityLevel: 'strict',
-    suppressErrorRendering: true,
-    fontFamily: 'sans-serif',
+const mermaid = lazy(async () => (await import('mermaid')).default)
+
+/** Mermaid's own `neutral` is made for paper. */
+const mermaidTheme = (theme: DiagramTheme): MermaidConfig => {
+  if (theme === 'light') return { theme: 'neutral' }
+  return {
     theme: 'base',
     themeVariables: {
       darkMode: true,
@@ -41,12 +41,18 @@ const mermaid = lazy(async () => {
       noteTextColor: color('foreground'),
       noteBorderColor: color('warning'),
     },
-  })
-  return engine
-})
+  }
+}
 
-async function renderMermaid(source: string): Promise<Drawing> {
+async function renderMermaid(source: string, theme: DiagramTheme): Promise<Drawing> {
   const engine = await mermaid()
+  engine.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    suppressErrorRendering: true,
+    fontFamily: 'sans-serif',
+    ...mermaidTheme(theme),
+  })
   try {
     const { svg, width, height } = await engine.render('diagram', source)
     // An image can't be as wide as the page it doesn't know.
@@ -74,14 +80,14 @@ const plantUml = lazy(async () => {
   return import('@plantuml/core')
 })
 
-async function renderPlantUml(source: string): Promise<Drawing> {
+async function renderPlantUml(source: string, theme: DiagramTheme): Promise<Drawing> {
   const { renderToString } = await plantUml()
   const svg = await new Promise<string>((resolve, reject) =>
     renderToString(
       source.split('\n'),
       resolve,
       (error) => reject(new Error(String(error).replace(/^[\w.]+Exception: /, ''))),
-      { dark: true, maxSvgSize: 0 },
+      { dark: theme === 'dark', maxSvgSize: 0 },
     ),
   )
   const { documentElement } = new DOMParser().parseFromString(svg, 'image/svg+xml')
@@ -96,5 +102,6 @@ async function renderPlantUml(source: string): Promise<Drawing> {
 }
 
 export const diagramRepository: DiagramRepository = {
-  render: (kind, source) => (kind === 'mermaid' ? renderMermaid(source) : renderPlantUml(source)),
+  render: (kind, source, theme = 'dark') =>
+    kind === 'mermaid' ? renderMermaid(source, theme) : renderPlantUml(source, theme),
 }

@@ -37,6 +37,9 @@ export const COMMANDS = [
     accelerator: 'Ctrl+Shift+S',
   },
   { id: 'revert-file', label: 'Revert File', menu: 'file', group: 'save' },
+  { id: 'export-html', label: 'Export as HTML…', menu: 'file', group: 'export' },
+  { id: 'export-pdf', label: 'Export as PDF…', menu: 'file', group: 'export' },
+  { id: 'print', label: 'Print…', menu: 'file', group: 'export' },
   { id: 'settings', label: 'Settings…', menu: 'file', group: 'settings', accelerator: 'Ctrl+,' },
   { id: 'close-file', label: 'Close File', menu: 'file', group: 'close', accelerator: 'Ctrl+W' },
   {

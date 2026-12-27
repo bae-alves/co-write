@@ -1,4 +1,5 @@
 import { isDiagram, type TextKind } from '@co-write/shared'
+import type { Root } from 'hast'
 import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, lineOfId, renderMarkdown } from '@/kit/markdown'
@@ -92,6 +93,14 @@ export function createPreviewIntents({
     imageOpened(path: string): void {
       clear()
       model.getState().go({ tag: 'image', path })
+    },
+
+    /** The open document as it is now, all of its code highlighted; null if it isn't Markdown. */
+    async page(): Promise<Root | null> {
+      if (model.getState().state.tag !== 'rendered') return null
+      const text = latest
+      const tree = render(text)
+      return (await loadGrammars(tree)) ? render(text) : tree
     },
 
     /** The document text changed. Renders right away the first time, then at most every 120 ms. */

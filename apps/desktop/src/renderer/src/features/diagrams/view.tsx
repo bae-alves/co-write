@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { LiveImage, Nothing } from '@/features/viewer/view'
 import type { DiagramKind } from '@co-write/shared'
-import type { Drawing } from '@/kit/diagrams'
+import { DIAGRAM_NAMES, type Drawing } from '@/kit/diagrams'
 import { useNear } from '@/kit/near'
 import { diagramIntents } from './intent'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'
@@ -14,11 +14,6 @@ interface Shown {
   readonly drawing: Drawing | null
   /** What is wrong with the newest text that was drawn. */
   readonly error: string | null
-}
-
-const NAMES: Readonly<Record<DiagramKind, string>> = {
-  mermaid: 'Mermaid diagram',
-  plantuml: 'PlantUML diagram',
 }
 
 /**
@@ -64,7 +59,7 @@ export function DiagramView({
   const { drawing, error } = useDiagram(kind, source, near)
   const [enlarged, setEnlarged] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
-  const name = NAMES[kind]
+  const name = DIAGRAM_NAMES[kind]
   const close = () => {
     setEnlarged(false)
     button.current?.focus()
@@ -126,5 +121,5 @@ export function OpenDiagram({ kind, source }: { kind: DiagramKind; source: strin
   const { drawing, error } = useDiagram(kind, source, !empty)
   if (empty) return <Nothing />
   if (!drawing && !error) return null
-  return <LiveImage src={drawing?.url ?? null} name={NAMES[kind]} error={error} />
+  return <LiveImage src={drawing?.url ?? null} name={DIAGRAM_NAMES[kind]} error={error} />
 }

@@ -7,17 +7,30 @@ export interface AssetRepository {
   /** An address `<img>` can load the bytes from, until it is revoked. */
   publish(path: string, bytes: Uint8Array): string
   revoke(url: string): void
+  /** An address that holds the bytes itself. */
+  embed(path: string, bytes: Uint8Array): Promise<string>
 }
 
 const NEEDS_APP = 'Images of a folder need the desktop app'
 
-/** Chromium recognises raster images by their content, but not SVG. */
-const typeOf = (path: string): string => (/\.svg$/i.test(path) ? 'image/svg+xml' : '')
+const TYPES: Readonly<Record<string, string>> = { svg: 'svg+xml', jpg: 'jpeg', ico: 'x-icon' }
+const typeOf = (path: string): string => {
+  const extension = path.split('.').at(-1)!.toLowerCase()
+  return `image/${TYPES[extension] ?? extension}`
+}
+const toBlob = (path: string, bytes: Uint8Array) =>
+  new Blob([new Uint8Array(bytes)], { type: typeOf(path) })
 
 export const assetRepository: AssetRepository = {
   read: (path) => requireApi(NEEDS_APP).readAsset(path),
   write: (path, bytes) => requireApi(NEEDS_APP).writeAsset(path, bytes),
-  publish: (path, bytes) =>
-    URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: typeOf(path) })),
+  publish: (path, bytes) => URL.createObjectURL(toBlob(path, bytes)),
   revoke: (url) => URL.revokeObjectURL(url),
+  embed: (path, bytes) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error!)
+      reader.readAsDataURL(toBlob(path, bytes))
+    }),
 }

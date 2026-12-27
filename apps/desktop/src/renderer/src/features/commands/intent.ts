@@ -2,6 +2,7 @@ import { FORMAT_COMMANDS, type FormatCommand, type MenuCommand } from '@co-write
 import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
+import { exportIntents } from '@/features/export/intent'
 import { projectIntents } from '@/features/project/intent'
 import { quickOpenIntents } from '@/features/quick-open/intent'
 import { searchIntents } from '@/features/search/intent'
@@ -59,6 +60,9 @@ export const commandIntents = createCommandIntents({
     save: () => void documentIntents.save(),
     'save-as': () => void projectIntents.saveFileAs(),
     'revert-file': () => void documentIntents.revert(),
+    'export-html': () => void exportIntents.start('html'),
+    'export-pdf': () => void exportIntents.start('pdf'),
+    print: () => void exportIntents.start('print'),
     settings: () => workbenchIntents.openDialog('settings'),
     'close-file': () =>
       void closeFile({

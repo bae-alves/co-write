@@ -159,3 +159,19 @@ describe('plantuml', () => {
     expect((await render('plantuml', messages.join('\n'))).height).toBeGreaterThan(8192)
   })
 })
+
+describe('themes', () => {
+  const svgOf = async (kind: 'mermaid' | 'plantuml', source: string, theme: 'dark' | 'light') =>
+    decodeURIComponent((await diagramRepository.render(kind, source, theme)).url)
+
+  it.each([
+    ['mermaid', 'graph TD; a --> b'],
+    ['plantuml', 'a -> b'],
+  ] as const)('%s: draws for the screen and for paper by turns', async (kind, source) => {
+    const dark = await svgOf(kind, source, 'dark')
+    const light = await svgOf(kind, source, 'light')
+    expect(light).not.toBe(dark)
+    expect(await svgOf(kind, source, 'dark')).toBe(dark)
+    expect(await svgOf(kind, source, 'light')).toBe(light)
+  })
+})

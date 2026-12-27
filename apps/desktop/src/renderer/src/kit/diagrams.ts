@@ -1,6 +1,14 @@
-import { fileKind, isDiagram } from '@co-write/shared'
+import { fileKind, isDiagram, type DiagramKind } from '@co-write/shared'
 import type { Root } from 'hast'
 import { classesOf, eachElement, textOf } from './hast'
+
+export const DIAGRAM_NAMES: Readonly<Record<DiagramKind, string>> = {
+  mermaid: 'Mermaid diagram',
+  plantuml: 'PlantUML diagram',
+}
+
+/** For the screen, or for paper. */
+export type DiagramTheme = 'dark' | 'light'
 
 /** A diagram as an image. */
 export interface Drawing {

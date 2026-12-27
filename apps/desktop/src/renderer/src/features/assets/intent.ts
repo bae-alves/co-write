@@ -152,6 +152,12 @@ export function createAssetIntents({
       return added.length > 0 ? added.join('\n') : null
     },
 
+    /** The image at `path` as an address that holds it, for an export; null if it can't be read. */
+    async embed(path: string): Promise<string | null> {
+      const bytes = await repository.read(path).catch(() => null)
+      return bytes && repository.embed(path, bytes)
+    },
+
     /** A view shows the image at `path`. Returns the function to call when it no longer does. */
     retain(path: string): () => void {
       let entry = entries.get(path)

@@ -52,7 +52,7 @@ export async function loadGrammars(tree: Root): Promise<boolean> {
   return loaded.includes(true)
 }
 
-/** The stable `tok-*` classes styles.css colours, plus one for functions. */
+/** The stable `tok-*` classes styles/prose.css colours, plus one for functions. */
 const highlighters = [
   classHighlighter,
   tagHighlighter([

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { schedule } from '@/kit/schedule'
 import type { DiagramKind } from '@co-write/shared'
-import type { Drawing } from '@/kit/diagrams'
+import type { Drawing, DiagramTheme } from '@/kit/diagrams'
 import { createDiagramIntents } from './intent'
 import { diagramKey, useDiagrams } from './model'
 
@@ -10,10 +10,12 @@ function setup({ idleResults = 10 } = {}) {
   let current: { resolve(drawing: Drawing): void; reject(error: Error): void } | null = null
   /** What was drawn, oldest first. */
   const drawn: string[] = []
+  const themes: (DiagramTheme | undefined)[] = []
   const intents = createDiagramIntents({
     model: useDiagrams,
     repository: {
-      render: (_kind, source) => {
+      render: (_kind, source, theme) => {
+        themes.push(theme)
         expect(current, 'one diagram at a time').toBeNull()
         drawn.push(source)
         return new Promise((resolve, reject) => (current = { resolve, reject }))
@@ -31,6 +33,8 @@ function setup({ idleResults = 10 } = {}) {
   }
   return {
     drawn,
+    themes,
+    draw: (source: string, theme: DiagramTheme) => intents.draw('mermaid', source, theme),
     show: (source: string, typing = false, kind: DiagramKind = 'mermaid') =>
       intents.request(kind, source, typing),
     finish: () =>
@@ -235,5 +239,84 @@ describe('diagrams that are no longer shown', () => {
     await wait()
     for (let left = 3; left > 0; left--) await finish()
     for (const source of ['a', 'b', 'c']) expect(result(source)).toEqual(ready(source))
+  })
+})
+
+describe('for an export', () => {
+  it('draws in the colors asked for, after what the reader waits for', async () => {
+    const { show, draw, wait, finish, drawn, themes } = setup()
+    const paper = draw('a', 'light')
+    show('a')
+    show('b')
+    await wait()
+    await finish()
+    await finish()
+    await finish()
+    expect(drawn).toEqual(['a', 'b', 'a'])
+    expect(themes).toEqual(['dark', 'dark', 'light'])
+    expect(await paper).toEqual(ready('a').drawing)
+    expect(result('a')).toEqual(ready('a'))
+  })
+
+  it('never draws at the same time as the page: the engines know one set of colors', async () => {
+    const { show, draw, wait, finish, drawn, themes } = setup()
+    void draw('paper', 'light')
+    await wait()
+    show('screen') // while the one for paper is being drawn
+    void draw('more paper', 'light')
+    await wait()
+    expect(drawn).toEqual(['paper'])
+    await finish()
+    expect(drawn).toEqual(['paper', 'screen'])
+    await finish()
+    expect(drawn).toEqual(['paper', 'screen', 'more paper'])
+    await finish()
+    expect(themes).toEqual(['light', 'dark', 'light'])
+    expect([...useDiagrams.getState().state.results.keys()]).toEqual([
+      diagramKey('mermaid', 'screen'),
+    ])
+  })
+
+  it('takes what is on screen if that will do', async () => {
+    const { show, draw, wait, finish, drawn } = setup()
+    show('a')
+    await wait()
+    await finish()
+    expect(await draw('a', 'dark')).toEqual(ready('a').drawing)
+    expect(drawn).toEqual(['a'])
+    void draw('a', 'light')
+    await wait()
+    expect(drawn).toEqual(['a', 'a'])
+  })
+
+  it('does not hold on to what it drew, nor mix up the colors', async () => {
+    const { show, draw, wait, finish, themes } = setup()
+    const paper = draw('a', 'light')
+    await wait()
+    await finish()
+    await paper
+    expect(useDiagrams.getState().state.results.size).toBe(0)
+    show('a')
+    await wait()
+    await finish()
+    expect(themes).toEqual(['light', 'dark'])
+  })
+
+  it('gives up on a diagram with an error, and goes on', async () => {
+    const { draw, wait, fail, finish } = setup()
+    const [bad, good] = [draw('bad', 'dark'), draw('good', 'dark')]
+    await wait()
+    await fail('oops')
+    await finish()
+    expect(await Promise.all([bad, good])).toEqual([null, ready('good').drawing])
+  })
+
+  it('knows a diagram on screen that can’t be drawn', async () => {
+    const { show, draw, wait, fail, drawn } = setup()
+    show('bad')
+    await wait()
+    await fail('oops')
+    expect(await draw('bad', 'dark')).toBeNull()
+    expect(drawn).toEqual(['bad'])
   })
 })

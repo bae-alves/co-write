@@ -40,6 +40,33 @@ beforeEach(() => {
   usePreview.setState(usePreview.getInitialState(), true)
 })
 
+describe('page', () => {
+  it('has what was typed last, with all of its code in color', async () => {
+    const loadGrammars = vi.fn(async () => true)
+    const { intents, render } = setup({ loadGrammars })
+    expect(await intents.page()).toBeNull()
+    intents.opened('markdown', 'one')
+    await Promise.resolve()
+    intents.textChanged('two')
+    render.mockClear()
+    loadGrammars.mockClear()
+    const page = intents.page()
+    intents.textChanged('three')
+    expect(blockLines((await page)!)).toEqual([1])
+    expect(loadGrammars).toHaveBeenCalledOnce()
+    // Again after its grammars came, and still the text it was asked for.
+    expect(render.mock.calls).toEqual([['two'], ['two']])
+  })
+
+  it('is only there for Markdown', async () => {
+    const { intents } = setup()
+    intents.opened('svg', '<svg/>')
+    expect(await intents.page()).toBeNull()
+    intents.imageOpened('a.png')
+    expect(await intents.page()).toBeNull()
+  })
+})
+
 describe('preview intents', () => {
   it('renders the first text immediately', () => {
     const { intents, state } = setup()
