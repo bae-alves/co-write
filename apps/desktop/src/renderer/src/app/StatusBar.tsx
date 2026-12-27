@@ -2,6 +2,7 @@ import { AssetNoticeView } from '@/features/assets/view'
 import { DocumentStatusView, PeersView } from '@/features/document/view'
 import { EditorStatusView } from '@/features/editor/view'
 import { ExportNoticeView } from '@/features/export/view'
+import { PdfStatusView } from '@/features/pdf/view'
 import { ServerStatusView } from '@/features/server-status/view'
 import { ZoomView } from '@/features/viewer/view'
 
@@ -13,6 +14,7 @@ export function StatusBar() {
       <ExportNoticeView />
       <div className="ml-auto flex items-center gap-3">
         <ZoomView />
+        <PdfStatusView />
         <EditorStatusView />
         <PeersView />
         <ServerStatusView />

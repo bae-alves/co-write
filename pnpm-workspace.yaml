@@ -4,3 +4,6 @@ packages:
 onlyBuiltDependencies:
   - electron
   - esbuild
+# For drawing PDFs without a browser; the app has one.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

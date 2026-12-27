@@ -94,10 +94,10 @@ export function createPreviewIntents({
       renderNow()
     },
 
-    /** An image file was opened. */
-    imageOpened(path: string): void {
+    /** An image or a PDF was opened. */
+    fileOpened(path: string): void {
       clear()
-      model.getState().go({ tag: 'image', path })
+      model.getState().go({ tag: 'viewed', path })
     },
 
     /** The open document as it is now, all of its code highlighted; null if it has no pages. */

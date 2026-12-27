@@ -2,7 +2,7 @@ import { createDfaModel } from '@/kit/dfa'
 
 export interface QuickOpenItem {
   readonly id: string
-  readonly kind: 'text' | 'image' | 'shared'
+  readonly kind: 'file' | 'shared'
   readonly label: string
   /** Where it is. */
   readonly detail: string

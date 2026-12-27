@@ -49,6 +49,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     saveAs: vi.fn<(moved: (project: ProjectInfo) => void) => Promise<void>>(async () => {}),
   }
   const assets = { changed: vi.fn(), clear: vi.fn() }
+  const pdf = { changed: vi.fn() }
   const revealSource = vi.fn()
   const hideFiles = vi.fn()
   const askForName = vi.fn()
@@ -58,12 +59,23 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     repository,
     documents,
     assets,
+    pdf,
     openPath,
     revealSource,
     hideFiles,
     askForName,
   })
-  return { intents, repository, documents, assets, openPath, revealSource, hideFiles, askForName }
+  return {
+    intents,
+    repository,
+    documents,
+    assets,
+    pdf,
+    openPath,
+    revealSource,
+    hideFiles,
+    askForName,
+  }
 }
 
 const state = () => useProject.getState().state
@@ -88,11 +100,12 @@ describe('project intents', () => {
   })
 
   it('passes on changed files, and forgets the images of the folder it leaves', async () => {
-    const { intents, documents, assets } = setup()
+    const { intents, documents, assets, pdf } = setup()
     await intents.openFolder()
     expect(assets.clear).toHaveBeenCalledOnce()
     intents.applyChange({ kind: 'file', path: 'img/a.png' })
     expect(assets.changed).toHaveBeenCalledExactlyOnceWith('img/a.png')
+    expect(pdf.changed).toHaveBeenCalledExactlyOnceWith('img/a.png')
     expect(documents.fileChangedOnDisk).toHaveBeenCalledExactlyOnceWith('img/a.png')
   })
 
@@ -366,6 +379,15 @@ describe('project intents', () => {
       line: 3,
       match: { col: 2, length: 4 },
     })
+  })
+
+  it('leaves the columns alone for files that have only one', async () => {
+    const { intents, documents, revealSource } = setup()
+    for (const path of ['paper.pdf', 'data.json']) {
+      await intents.openFile(path)
+      expect(documents.openLocal).toHaveBeenLastCalledWith(path, undefined)
+    }
+    expect(revealSource).not.toHaveBeenCalled()
   })
 
   it('creates and opens a new file', async () => {

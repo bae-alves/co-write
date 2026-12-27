@@ -9,7 +9,7 @@ const item = (id: string, more: Partial<QuickOpenItem> = {}): QuickOpenItem => (
   id,
   label: id,
   detail: 'docs',
-  kind: 'text',
+  kind: 'file',
   marks: { label: [], detail: [] },
   ...more,
 })

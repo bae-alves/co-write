@@ -119,7 +119,7 @@ interface SetupOptions {
 function setup(options: SetupOptions = {}) {
   const preview = {
     opened: vi.fn(),
-    imageOpened: vi.fn(),
+    fileOpened: vi.fn(),
     textChanged: vi.fn(),
     showLine: vi.fn(),
     clear: vi.fn(),
@@ -198,11 +198,11 @@ describe('local documents', () => {
       const { intents, preview } = setup({ repository: { openLocal } })
       await intents.openLocal('img/photo.png')
       expect(state()).toEqual({
-        tag: 'image',
+        tag: 'viewed',
         ref: { kind: 'local', path: 'img/photo.png' },
         title: 'photo.png',
       })
-      expect(preview.imageOpened).toHaveBeenCalledExactlyOnceWith('img/photo.png')
+      expect(preview.fileOpened).toHaveBeenCalledExactlyOnceWith('img/photo.png')
       expect(openLocal).not.toHaveBeenCalled()
       expect(intents.binding()).toBeNull()
       expect(intents.text()).toBeNull()
@@ -211,7 +211,14 @@ describe('local documents', () => {
       await intents.fileChangedOnDisk('img/photo.png')
       await intents.openLocal('img/photo.png') // again
       expect(state()).toBe(before)
-      expect(preview.imageOpened).toHaveBeenCalledOnce()
+      expect(preview.fileOpened).toHaveBeenCalledOnce()
+    })
+
+    it('are like PDF files in this', async () => {
+      const { intents, preview } = setup()
+      await intents.openLocal('paper.pdf')
+      expect(state()).toMatchObject({ tag: 'viewed', title: 'paper.pdf' })
+      expect(preview.fileOpened).toHaveBeenCalledExactlyOnceWith('paper.pdf')
     })
 
     it('close the document before them, and are left for the next one', async () => {
@@ -238,14 +245,14 @@ describe('local documents', () => {
       await intents.openLocal('b.png')
       finish(session)
       await opening
-      expect(state()).toMatchObject({ tag: 'image', title: 'b.png' })
+      expect(state()).toMatchObject({ tag: 'viewed', title: 'b.png' })
       expect(session.close).toHaveBeenCalledOnce()
 
       const image = intents.openLocal('c.png')
       const next = intents.openLocal('a.md')
       await Promise.all([image, next])
       expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
-      expect(preview.imageOpened).not.toHaveBeenCalledWith('c.png')
+      expect(preview.fileOpened).not.toHaveBeenCalledWith('c.png')
     })
   })
 

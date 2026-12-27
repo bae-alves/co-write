@@ -151,7 +151,8 @@ export function SourceView() {
       </Placeholder>
     )
   }
-  if (state.tag === 'image') return <ImageFacts path={state.ref.path} />
+  // A PDF only has a preview.
+  if (state.tag === 'viewed') return <ImageFacts path={state.ref.path} />
   return (
     <div
       ref={host}

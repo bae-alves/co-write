@@ -14,6 +14,7 @@ declare module '@plantuml/core' {
     options?: { readonly dark?: boolean; /** 0 for no limit */ readonly maxSvgSize?: number },
   ): void
 }
+declare module 'pdfjs-dist/build/pdf.worker.min.mjs'
 declare module '@plantuml/core/themes.js'
 declare module '@plantuml/core/emoji.js'
 declare module '@plantuml/core/openiconic.js'

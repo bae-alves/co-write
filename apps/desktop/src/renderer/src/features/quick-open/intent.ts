@@ -1,10 +1,4 @@
-import {
-  fileKind,
-  isTextKind,
-  type DocRef,
-  type DocumentSummary,
-  type FileNode,
-} from '@co-write/shared'
+import { type DocRef, type DocumentSummary, type FileNode } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
 import { projectIntents } from '@/features/project/intent'
@@ -53,7 +47,7 @@ export function createQuickOpenIntents(deps: QuickOpenDeps) {
       const name = path.lastIndexOf('/') + 1
       return {
         id: path,
-        kind: isTextKind(fileKind(path)) ? 'text' : 'image',
+        kind: 'file',
         label: path.slice(name),
         detail: path.slice(0, Math.max(name - 1, 0)),
         text: path,

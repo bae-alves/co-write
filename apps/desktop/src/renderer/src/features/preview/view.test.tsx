@@ -13,6 +13,7 @@ import { useSettings } from '@/features/settings/model'
 import { viewerIntents } from '@/features/viewer/intent'
 import { useViewer } from '@/features/viewer/model'
 import { DEFAULT_SETTINGS } from '@/kit/settings'
+import { pdfIntents } from '@/features/pdf/intent'
 import { previewIntents } from './intent'
 import { usePreview } from './model'
 import { PreviewView } from './view'
@@ -420,8 +421,16 @@ describe('PreviewView', () => {
         (path) => [path, { status: 'ready', url: `blob:${path}`, bytes: 1 }] as const,
       )
       act(() => useAssets.getState().go({ tag: 'ready', notice: null, images: new Map(images) }))
-      act(() => previewIntents.imageOpened('a.png'))
-      expectFreshZoom(() => previewIntents.imageOpened('b.png'))
+      act(() => previewIntents.fileOpened('a.png'))
+      expectFreshZoom(() => previewIntents.fileOpened('b.png'))
+    })
+
+    it('are told from PDFs', () => {
+      vi.stubGlobal('ResizeObserver', NoObserver)
+      const open = vi.spyOn(pdfIntents, 'open').mockReturnValue(release)
+      act(() => previewIntents.fileOpened('paper.pdf'))
+      expect(open).toHaveBeenCalledExactlyOnceWith('paper.pdf')
+      expect(screen.getByRole('region', { name: 'PDF' })).toBeTruthy()
     })
 
     it('stay on screen while typing above or next to them', () => {

@@ -29,23 +29,23 @@ export type Preview =
     }
   /** The text of a diagram file, for the view to have drawn. */
   | { readonly tag: 'diagram'; readonly kind: DiagramKind; readonly source: string }
-  /** An image file of the project. */
-  | { readonly tag: 'image'; readonly path: string }
+  /** An image or a PDF of the project. */
+  | { readonly tag: 'viewed'; readonly path: string }
 
 /**
  *   empty ◄──► rendered ─┐
  *                 ▲      │ (new text, new anchor)
  *                 └──────┘
- *   An SVG file and a diagram are the same, `drawing` ⟲ and `diagram` ⟲. An image never changes:
- *   empty ◄──► image
+ *   An SVG file and a diagram are the same, `drawing` ⟲ and `diagram` ⟲. An image or a PDF is looked after elsewhere:
+ *   empty ◄──► viewed
  */
 export const usePreview = createDfaModel<Preview>(
   { tag: 'empty' },
   {
-    empty: ['rendered', 'drawing', 'diagram', 'image', 'empty'],
+    empty: ['rendered', 'drawing', 'diagram', 'viewed', 'empty'],
     rendered: ['rendered', 'empty'],
     drawing: ['drawing', 'empty'],
     diagram: ['diagram', 'empty'],
-    image: ['empty'],
+    viewed: ['empty'],
   },
 )

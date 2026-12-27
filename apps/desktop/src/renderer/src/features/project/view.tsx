@@ -1,15 +1,7 @@
-import { extensionOf, fileKind, isImage, type FileNode } from '@co-write/shared'
-import {
-  ChevronDown,
-  ChevronRight,
-  FileImage,
-  FilePlus,
-  FileText,
-  Folder,
-  FolderOpen,
-  Trash2,
-} from 'lucide-react'
+import { extensionOf, type FileNode } from '@co-write/shared'
+import { ChevronDown, ChevronRight, FilePlus, Folder, FolderOpen, Trash2 } from 'lucide-react'
 import { useEffect, type ComponentProps } from 'react'
+import { FileIcon } from '@/components/file-icon'
 import { Button } from '@/components/ui/button'
 import { Dialog, Field } from '@/components/ui/dialog'
 import { IconButton, ListRow, SectionHeader } from '@/components/ui/section'
@@ -52,11 +44,7 @@ function Tree({
             title={node.path}
             className={canChange ? 'pr-8' : undefined}
           >
-            {isImage(fileKind(node.path)) ? (
-              <FileImage className="text-muted-foreground" />
-            ) : (
-              <FileText className="text-muted-foreground" />
-            )}
+            <FileIcon path={node.path} />
             <span className="truncate">{node.name}</span>
           </ListRow>
           {canChange && (

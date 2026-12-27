@@ -47,8 +47,8 @@ export interface DocumentDeps {
   readonly identity: () => { readonly username: string; readonly token: string | null } | null
   readonly preview: {
     opened(kind: TextKind, text: string): void
-    /** An image file, which the preview loads by itself. */
-    imageOpened(path: string): void
+    /** An image or a PDF, which the preview loads by itself. */
+    fileOpened(path: string): void
     textChanged(text: string): void
     showLine(line: number): void
     clear(): void
@@ -222,15 +222,15 @@ export function createDocumentIntents(deps: DocumentDeps) {
     if (state().tag !== 'empty') go({ tag: 'empty' })
   }
 
-  async function openImage(path: string): Promise<void> {
+  async function openViewed(path: string): Promise<void> {
     const id = ++sessionCounter
     await closeCurrent()
     if (id !== sessionCounter) return
-    const image = { ref: { kind: 'local' as const, path }, title: fileName(path) }
-    go({ tag: 'loading', ...image })
-    preview.imageOpened(path)
-    remember(image.ref)
-    go({ tag: 'image', ...image })
+    const file = { ref: { kind: 'local' as const, path }, title: fileName(path) }
+    go({ tag: 'loading', ...file })
+    preview.fileOpened(path)
+    remember(file.ref)
+    go({ tag: 'viewed', ...file })
   }
 
   async function showLocal(path: string, at?: Place): Promise<void> {
@@ -239,7 +239,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       return
     }
     const kind = fileKind(path) ?? 'markdown'
-    if (!isTextKind(kind)) return openImage(path)
+    if (!isTextKind(kind)) return openViewed(path)
     const ref = { kind: 'local' as const, path }
     const opened = await begin({ tag: 'loading', ref, title: fileName(path) }, kind, () =>
       repository.openLocal(path, user()),
@@ -333,7 +333,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
   /** Whether that document is open already. */
   const isShown = (ref: DocRef): boolean => {
     const now = state()
-    return (isRemoteOpen(now) || now.tag === 'local' || now.tag === 'image') && same(now.ref, ref)
+    return (isRemoteOpen(now) || now.tag === 'local' || now.tag === 'viewed') && same(now.ref, ref)
   }
 
   /** The place in the open document, or in the one on its way; null while there is none. */
@@ -342,7 +342,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
     const now = state()
     const line = editor.line() ?? 1
     if (isRemoteOpen(now)) return { ref: now.ref, title: now.title, role: now.role, line }
-    return now.tag === 'local' || now.tag === 'image' ? { ref: now.ref, line } : null
+    return now.tag === 'local' || now.tag === 'viewed' ? { ref: now.ref, line } : null
   }
 
   const leavePlace = (): void => {

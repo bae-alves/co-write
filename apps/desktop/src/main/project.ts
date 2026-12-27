@@ -15,9 +15,11 @@ import { fileURLToPath } from 'node:url'
 import {
   fileKind,
   isImage,
+  isSameSort,
   isTextKind,
   MAX_ASSET_BYTES,
   MAX_FILE_BYTES,
+  MAX_PDF_BYTES,
   namedAfter,
   type FileNode,
   type ProjectChange,
@@ -122,11 +124,13 @@ export async function readProjectFile(root: string, path: string): Promise<strin
   }
 }
 
+/** The bytes of an image or a PDF. */
 export async function readProjectAsset(root: string, path: string): Promise<Uint8Array> {
   const absolute = await resolveInsideRoot(root, path)
   // Of the file itself: a link named .png may point at anything in the project.
-  if (!isImage(fileKind(absolute))) throw new Error(`Not an image: ${path}`)
-  await checkFile(absolute, path, MAX_ASSET_BYTES)
+  const kind = fileKind(absolute)
+  if (!isImage(kind) && kind !== 'pdf') throw new Error(`Not an image or PDF: ${path}`)
+  await checkFile(absolute, path, kind === 'pdf' ? MAX_PDF_BYTES : MAX_ASSET_BYTES)
   return readFile(absolute)
 }
 
@@ -225,7 +229,7 @@ export async function listedFile(root: string, path: string): Promise<string> {
 /** Moves a document or image within the project. Never replaces a file. */
 export async function renameProjectFile(root: string, from: string, to: string): Promise<void> {
   const absolute = await listedFile(root, from)
-  if (!fileKind(to) || isTextFile(to) !== isTextFile(from)) {
+  if (!isSameSort(from, to)) {
     throw new Error(`${from} can’t become ${to}`)
   }
   await moveFile(absolute, await newFile(root, to)).catch((error: NodeJS.ErrnoException) => {

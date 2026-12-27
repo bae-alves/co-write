@@ -1,15 +1,13 @@
-import { FileImage, FileText, Users } from 'lucide-react'
+import { Users } from 'lucide-react'
+import { FileIcon } from '@/components/file-icon'
 import { Marked, Picker } from '@/components/ui/picker'
 import { quickOpenIntents } from './intent'
 import { useQuickOpen, type QuickOpenItem } from './model'
 
-const ICONS = { text: FileText, image: FileImage, shared: Users } as const
-
-function Item({ kind, label, detail, marks }: QuickOpenItem) {
-  const Icon = ICONS[kind]
+function Item({ kind, id, label, detail, marks }: QuickOpenItem) {
   return (
     <>
-      <Icon className="text-muted-foreground" />
+      {kind === 'shared' ? <Users className="text-muted-foreground" /> : <FileIcon path={id} />}
       <span className="truncate">
         <Marked text={label} marks={marks.label} />
       </span>

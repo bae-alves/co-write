@@ -18,6 +18,7 @@ import { DiagramView, OpenDiagram } from '@/features/diagrams/view'
 import { isReadOnly, localPath, useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
+import { OpenPdf } from '@/features/pdf/view'
 import { useSettings } from '@/features/settings/model'
 import { remoteHost, resolveLink } from '@/kit/links'
 import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
@@ -144,6 +145,9 @@ function Diagram({
 const components = { img: Picture, input: TaskBox, 'cw-diagram': Diagram }
 const toReact = { Fragment, jsx, jsxs, components }
 
+const Viewed = ({ path }: { path: string }) =>
+  fileKind(path) === 'pdf' ? <OpenPdf path={path} /> : <OpenImage path={path} />
+
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
@@ -193,7 +197,7 @@ export function PreviewView() {
   if (state.tag !== 'rendered') {
     return (
       <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
-        {state.tag === 'image' && <OpenImage key={state.path} path={state.path} />}
+        {state.tag === 'viewed' && <Viewed key={state.path} path={state.path} />}
         {state.tag === 'diagram' && (
           <OpenDiagram key={session} kind={state.kind} source={state.source} />
         )}

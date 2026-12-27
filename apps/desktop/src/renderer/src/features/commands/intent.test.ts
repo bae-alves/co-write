@@ -144,7 +144,7 @@ describe('which commands apply', () => {
     const document = { ...shared, role: 'viewer' as const }
     expect(of([...TEXT, ...FORMAT], { document })).toEqual(['find', 'go-to-line'])
     expect(of([...TEXT, ...FORMAT], { document: { ...local, kind: 'svg' } })).toEqual(TEXT)
-    expect(of(TEXT, { document: { tag: 'image', ref, title: 'a.png' } })).toEqual([])
+    expect(of(TEXT, { document: { tag: 'viewed', ref, title: 'a.png' } })).toEqual([])
   })
 
   it('only a rendered page can be exported', () => {

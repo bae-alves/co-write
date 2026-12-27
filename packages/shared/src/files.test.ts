@@ -6,6 +6,7 @@ import {
   fileKind,
   isDiagram,
   isImage,
+  isSameSort,
   isTextKind,
   namedAfter,
   type FileKind,
@@ -34,6 +35,7 @@ describe('fileKind', () => {
     ['favicon.ico', 'raster'],
     ['a.txt', 'text'],
     ['letter.RTF', 'rtf'],
+    ['paper.PDF', 'pdf'],
     ['data.JSON', 'text'],
     ['a.json5', 'text'],
     ['conf/app.yaml', 'text'],
@@ -88,6 +90,20 @@ it.each([
   expect(extensionOf(path)).toBe(extension)
 })
 
+it.each([
+  ['a.md', 'b.json', true],
+  ['a.md', 'Makefile', true],
+  ['a.png', 'b.jpg', true],
+  ['a.pdf', 'b.pdf', true],
+  ['a.md', 'a.png', false],
+  ['a.png', 'a.pdf', false],
+  ['a.pdf', 'a.md', false],
+  ['a.exe', 'b.exe', false],
+])('%s and %s hold the same sort of data: %s', (a, b, same) => {
+  expect(isSameSort(a, b)).toBe(same)
+  expect(isSameSort(b, a)).toBe(same)
+})
+
 describe('namedAfter', () => {
   it.each([
     ['a.md', 'b', 'b.md'],
@@ -100,6 +116,9 @@ describe('namedAfter', () => {
     ['a.PNG', 'b', 'b.PNG'],
     ['a.png', 'b.md', 'b.md.png'],
     ['a.png', 'LICENSE', 'LICENSE.png'],
+    ['a.pdf', 'b', 'b.pdf'],
+    ['a.pdf', 'b.png', 'b.png.pdf'],
+    ['a.png', 'b.pdf', 'b.pdf.png'],
   ])('%s → %s: %s', (original, path, name) => {
     expect(namedAfter(original, path)).toBe(name)
   })
@@ -113,6 +132,7 @@ describe('columnsOf', () => {
     ['rtf', true, true],
     ['raster', true, true], // facts about the image stand in for its source
     ['text', true, false],
+    ['pdf', false, true],
     [null, true, true],
   ])('%s', (kind, source, preview) => {
     expect(columnsOf(kind)).toEqual({ source, preview })
@@ -129,6 +149,7 @@ describe('what a kind allows', () => {
     ['raster', { text: false, image: true, diagram: false }],
     ['text', { text: true, image: false, diagram: false }],
     ['rtf', { text: true, image: false, diagram: false }],
+    ['pdf', { text: false, image: false, diagram: false }],
     [null, { text: false, image: false, diagram: false }],
   ] as const)('%s', (kind, { text, image, diagram }) => {
     expect(isTextKind(kind)).toBe(text)

@@ -42,8 +42,8 @@ describe('quick open', () => {
     expect(showDialog).toHaveBeenCalledOnce()
     expect(ids()).toEqual(['docs/plan.md', 'docs/x.png', 'a.md', 'readme.md', 'shared:d1'])
     expect(state()).toMatchObject({ query: '', selected: 0 })
-    expect(state().items[0]).toMatchObject({ label: 'plan.md', detail: 'docs', kind: 'text' })
-    expect(state().items[1]).toMatchObject({ label: 'x.png', kind: 'image' })
+    expect(state().items[0]).toMatchObject({ label: 'plan.md', detail: 'docs', kind: 'file' })
+    expect(state().items[1]).toMatchObject({ label: 'x.png', kind: 'file' })
     expect(state().items[4]).toMatchObject({
       label: 'Plan for May',
       detail: 'Shared',

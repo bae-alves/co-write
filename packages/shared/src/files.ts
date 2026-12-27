@@ -17,6 +17,7 @@ const EXTENSIONS = {
     'dart', 'sql', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'gradle', 'cmake', 'tf', 'proto',
     'tex', 'bib', 'sty', 'cls', 'rst', 'adoc', 'asciidoc', 'org',
   ],
+  pdf: ['pdf'],
   raster: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'],
 } as const
 
@@ -30,7 +31,7 @@ const TEXTS = new Set([
 
 export type FileKind = keyof typeof EXTENSIONS
 /** Edited as text in the source column. */
-export type TextKind = Exclude<FileKind, 'raster'>
+export type TextKind = Exclude<FileKind, 'raster' | 'pdf'>
 /** Text that describes a diagram, which is drawn. */
 export type DiagramKind = Extract<TextKind, 'mermaid' | 'plantuml'>
 
@@ -40,6 +41,7 @@ export interface ContentColumns {
 }
 const BOTH: ContentColumns = { source: true, preview: true }
 const SOURCE_ONLY: ContentColumns = { source: true, preview: false }
+const PREVIEW_ONLY: ContentColumns = { source: false, preview: true }
 
 const KINDS = new Map<string, FileKind>(
   (Object.keys(EXTENSIONS) as FileKind[]).flatMap((kind) =>
@@ -62,10 +64,8 @@ export function fileKind(path: string): FileKind | null {
  * says itself that it is such a file. `README` does not say that it is Markdown.
  */
 export function namedAfter(original: string, path: string): string {
-  const [kind, was] = [fileKind(path), fileKind(original)]
-  const vague = PROSE.has(nameOf(path).toLowerCase()) && was === 'markdown'
-  const fits = kind !== null && isTextKind(kind) === isTextKind(was) && !vague
-  return fits ? path : path + (extensionOf(original) || '.txt')
+  const vague = PROSE.has(nameOf(path).toLowerCase()) && fileKind(original) === 'markdown'
+  return isSameSort(original, path) && !vague ? path : path + (extensionOf(original) || '.txt')
 }
 
 /** The extensions of the kinds that `fits` accepts, for file dialogs. */
@@ -73,13 +73,23 @@ export const extensionsOf = (fits: (kind: FileKind) => boolean): string[] =>
   (Object.keys(EXTENSIONS) as FileKind[]).filter(fits).flatMap((kind) => EXTENSIONS[kind])
 
 export const isTextKind = (kind: FileKind | null): kind is TextKind =>
-  kind !== null && kind !== 'raster'
+  kind !== null && kind !== 'raster' && kind !== 'pdf'
+
+/** Whether both are text, images or PDFs, so that one can be renamed to the other. */
+export function isSameSort(a: string, b: string): boolean {
+  const [sortOfA, sortOfB] = [a, b].map((path) => {
+    const kind = fileKind(path)
+    return isTextKind(kind) ? 'text' : kind
+  })
+  return sortOfA !== null && sortOfA === sortOfB
+}
 
 /** Shown as an image, embedded or opened. An SVG is both. */
 export const isImage = (kind: FileKind | null): boolean => kind === 'svg' || kind === 'raster'
 
 /** The columns there is something to show in for a kind of file; an image has facts for a source. */
-export const columnsOf = (kind: FileKind | null) => (kind === 'text' ? SOURCE_ONLY : BOTH)
+export const columnsOf = (kind: FileKind | null): ContentColumns =>
+  kind === 'text' ? SOURCE_ONLY : kind === 'pdf' ? PREVIEW_ONLY : BOTH
 
 export const isDiagram = (kind: FileKind | null): kind is DiagramKind =>
   kind === 'mermaid' || kind === 'plantuml'

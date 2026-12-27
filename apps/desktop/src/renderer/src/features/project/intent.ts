@@ -1,7 +1,15 @@
-import { namedAfter, type FileNode, type ProjectChange, type ProjectInfo } from '@co-write/shared'
+import {
+  columnsOf,
+  fileKind,
+  namedAfter,
+  type FileNode,
+  type ProjectChange,
+  type ProjectInfo,
+} from '@co-write/shared'
 import { assetIntents } from '@/features/assets/intent'
 import { documentIntents } from '@/features/document/intent'
 import { localPath, useDocument } from '@/features/document/model'
+import { pdfIntents } from '@/features/pdf/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import type { Place } from '@/kit/editor-handle'
 import { message, remoteMessage } from '@/kit/errors'
@@ -27,6 +35,7 @@ export interface ProjectDeps {
     saveAs(moved: (project: ProjectInfo) => void): Promise<void>
   }
   readonly assets: { changed(path: string): void; clear(): void }
+  readonly pdf: { changed(path: string): void }
   /** The local file open in the editor, if any. */
   readonly openPath: () => string | null
   readonly revealSource: () => void
@@ -60,6 +69,7 @@ export function createProjectIntents({
   repository,
   documents,
   assets,
+  pdf,
   openPath,
   revealSource,
   hideFiles,
@@ -166,6 +176,7 @@ export function createProjectIntents({
       if (change.kind === 'tree') go({ ...now, tree: change.tree, error: null })
       else {
         assets.changed(change.path)
+        pdf.changed(change.path)
         void documents.fileChangedOnDisk(change.path)
       }
     },
@@ -181,7 +192,8 @@ export function createProjectIntents({
 
     /** Opens a listed file, with the cursor at `at`. */
     async openFile(path: string, at?: Place): Promise<void> {
-      revealSource()
+      const { source, preview } = columnsOf(fileKind(path))
+      if (source && preview) revealSource()
       await documents.openLocal(path, at)
     },
 
@@ -268,6 +280,7 @@ export const projectIntents = createProjectIntents({
   repository: projectRepository,
   documents: documentIntents,
   assets: assetIntents,
+  pdf: pdfIntents,
   openPath: () => localPath(useDocument.getState().state),
   revealSource: () => workbenchIntents.reveal('source'),
   hideFiles: () => workbenchIntents.setVisible('files', false, { remember: false }),

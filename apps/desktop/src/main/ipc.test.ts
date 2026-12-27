@@ -20,6 +20,7 @@ import {
   IpcChannel,
   type FileNode,
   MAX_ASSET_BYTES,
+  MAX_PDF_BYTES,
   type KeyInfo,
   type OAuthCode,
   type ProjectInfo,
@@ -491,6 +492,16 @@ describe('registerIpc', () => {
       }
     })
 
+    it('are not the only ones: PDFs are, too, up to 100 MB', async () => {
+      await call(IpcChannel.openProject)
+      await writeFile(join(root, 'paper.pdf'), '%PDF')
+      expect(await call(IpcChannel.readAsset, 'paper.pdf')).toEqual(Buffer.from('%PDF'))
+      await truncate(join(root, 'paper.pdf'), MAX_ASSET_BYTES + 1)
+      expect(await call(IpcChannel.readAsset, 'paper.pdf')).toHaveLength(MAX_ASSET_BYTES + 1)
+      await truncate(join(root, 'paper.pdf'), MAX_PDF_BYTES + 1)
+      await expect(call(IpcChannel.readAsset, 'paper.pdf')).rejects.toThrow('too large')
+    })
+
     it('are refused beyond 20 MB', async () => {
       await call(IpcChannel.openProject)
       await writeFile(join(root, 'big.png'), '')
@@ -758,6 +769,8 @@ describe('registerIpc', () => {
         ['readme.md', 'other'],
         ['readme.md', 'readme.bin'],
         ['pic.png', 'pic.svg'],
+        ['pic.png', 'pic.pdf'],
+        ['readme.md', 'readme.pdf'],
         ['pic.png', 'pic.txt'],
         ['run.bin', 'run.md'],
       ]) {

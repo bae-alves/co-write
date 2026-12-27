@@ -1,18 +1,13 @@
 import type { DiagramKind } from '@co-write/shared'
 import type { DiagramTheme, Drawing } from '@/kit/diagrams'
 import type { MermaidConfig } from 'mermaid'
+import { lazy } from '@/kit/lazy'
 import { plantUmlError } from '@/kit/plantuml'
 import { svgDataUrl } from '@/kit/svg'
 
 export interface DiagramRepository {
   /** Draws a diagram, for the screen unless told otherwise. Rejects with what is wrong with it, for its author to read. */
   render(kind: DiagramKind, source: string, theme?: DiagramTheme): Promise<Drawing>
-}
-
-/** The engines are large, so each is loaded with the first diagram that needs it. */
-function lazy<T>(load: () => Promise<T>): () => Promise<T> {
-  let loading: Promise<T> | null = null
-  return () => (loading ??= load())
 }
 
 /** Images don't see the styles of the page, so the colors are handed to the engine. */

@@ -26,6 +26,7 @@ describe('kindOf', () => {
     ['nothing', { tag: 'empty' }, null],
     ['a file on its way', at('docs/a.json'), 'text'],
     ['a picture', at('a.png'), 'raster'],
+    ['a PDF', at('a.pdf'), 'pdf'],
     ['a file of no known kind', at('a.xyz'), 'markdown'],
     ['a shared document', shared('synced', 'viewer'), 'markdown'],
   ])('%s: %s', (_name, state, kind) => {
