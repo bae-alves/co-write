@@ -9,8 +9,6 @@ License: AGPL-3.0 (see `LICENSE`).
 
 **v1 is done** (Phases 0–5, PR #1 and the follow-up on `main`): a three-column Electron editor (files, source, preview) on Yjs, a Ktor relay persisting to PostgreSQL with lossless compaction, per-document roles, presence, and Linux packages. The git history has the details. **Phases 6–9 are done too:** self-hosting (`AUTH=none` or accounts, Docker image, compose file, releases), key-based accounts, OAuth (GitHub and generic OIDC), WebSocket tickets, live role changes, rate limits and account deletion. **Phases 10–16 are done as well:** a complete editor (settings, spelling, formatting, completion), a complete preview (math, code, links, images, diagrams), file management, search and navigation, export and print, and the command palette.
 
-**In progress: Phases 10–16**, a complete Markdown editor plus vector, raster, Mermaid and PlantUML rendering. The detailed plan is [`.claude/plan.md`](.claude/plan.md), in the order 10 → 13 → 14 → 15 → 11 → 12 → 16.
-
 ## Guiding rule after v1
 
 > **Anyone can run their own co-write: one container plus PostgreSQL, configured by environment variables. The desktop app points at whichever server you choose.**
@@ -154,6 +152,7 @@ CodeMirror ⇄ y-codemirror.next ⇄ Y.Text ⇄ Y.Doc ⇄ WS provider ⇄ Ktor �
 - Comments/annotations, document history/versioning (this would also make forged snapshots recoverable).
 - Web client as a capability-reduced build of the same renderer, served by the same container.
 - Themes other than WolfRose Dark (the tokens are ready).
+- Replacing text across files, drawing tools for images, and syntax highlighting for the source of diagrams.
 
 ### Phases 10–16 — A complete editor, and renderers
 

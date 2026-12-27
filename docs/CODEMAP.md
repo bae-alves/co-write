@@ -146,4 +146,4 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 - **Generated, don't hand-edit:** `apps/server/src/test/resources/*-fixtures.json` come from the sibling
   `generate-*-fixtures.mjs` scripts. `renderer/src/components/ui/*` are shadcn components (`components.json`).
 - **ESLint ignores `apps/server/**`**; `./gradlew test` is the only server check.
-- **Plans:** `PLAN.md` is architecture + done phases; `.claude/plan.md` has the details of Phases 10–16.
+- **Plans:** `PLAN.md` is architecture + done phases. The detailed plan of Phases 10–16 is in the history: `git log -- .claude/plan.md`.
