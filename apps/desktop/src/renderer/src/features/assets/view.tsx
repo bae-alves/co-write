@@ -126,3 +126,14 @@ export function ImageFacts({ path }: { path: string }) {
     </div>
   )
 }
+
+/** In the status bar: why a pasted or dropped image was not added. */
+export function AssetNoticeView() {
+  const notice = useAssets((s) => s.state.notice)
+  if (!notice) return null
+  return (
+    <span role="alert" className="truncate text-warning">
+      {notice}
+    </span>
+  )
+}

@@ -292,6 +292,7 @@ describe('PreviewView', () => {
       act(() =>
         useAssets.getState().go({
           tag: 'ready',
+          notice: null,
           images: new Map([['img/my cat.png', { status: 'ready', url: 'blob:cat', bytes: 1 }]]),
         }),
       )
@@ -311,6 +312,7 @@ describe('PreviewView', () => {
       act(() =>
         useAssets.getState().go({
           tag: 'ready',
+          notice: null,
           images: new Map([['cat.png', { status: 'ready', url: 'blob:cat', bytes: 1 }]]),
         }),
       )
@@ -333,6 +335,7 @@ describe('PreviewView', () => {
       act(() =>
         useAssets.getState().go({
           tag: 'ready',
+          notice: null,
           images: new Map([['docs/cat.png', { status: 'ready', url: 'blob:cat', bytes: 1 }]]),
         }),
       )
@@ -351,6 +354,7 @@ describe('PreviewView', () => {
       act(() =>
         useAssets.getState().go({
           tag: 'ready',
+          notice: null,
           images: new Map([['gone.png', { status: 'failed', reason: 'ENOENT: no such file' }]]),
         }),
       )

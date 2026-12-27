@@ -3,11 +3,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assetIntents } from './intent'
 import { useAssets, type Asset } from './model'
-import { ImageFacts, OpenImage } from './view'
+import { AssetNoticeView, ImageFacts, OpenImage } from './view'
 
 const release = vi.fn()
 const put = (path: string, asset: Asset) =>
-  act(() => useAssets.getState().go({ tag: 'ready', images: new Map([[path, asset]]) }))
+  act(() =>
+    useAssets.getState().go({ tag: 'ready', notice: null, images: new Map([[path, asset]]) }),
+  )
 
 beforeEach(() => {
   release.mockClear()
@@ -67,4 +69,11 @@ describe('the facts of an image file', () => {
     fireEvent.load(thumbnail)
     expect(facts()).toBe('JPG image640 × 480 pixels2 KB')
   })
+})
+
+it('says in the status bar why an image was not added', () => {
+  render(<AssetNoticeView />)
+  expect(screen.queryByRole('alert')).toBeNull()
+  act(() => useAssets.getState().go({ tag: 'ready', images: new Map(), notice: 'disk full' }))
+  expect(screen.getByRole('alert').textContent).toBe('disk full')
 })

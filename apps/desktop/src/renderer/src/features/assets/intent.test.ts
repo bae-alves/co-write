@@ -1,3 +1,4 @@
+import { MAX_ASSET_BYTES } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAssetIntents } from './intent'
 import { useAssets } from './model'
@@ -20,13 +21,28 @@ function setup({ idleBytes = 100 } = {}) {
       return url
     }),
     revoke: vi.fn((url: string) => void live.delete(url)),
+    write: vi.fn<(path: string, bytes: Uint8Array) => Promise<void>>(async () => {}),
   }
-  const intents = createAssetIntents({ model: useAssets, repository, idleBytes })
+  const pending: (() => void)[] = []
+  const openPath = vi.fn<() => string | null>(() => 'docs/a.md')
+  const intents = createAssetIntents({
+    model: useAssets,
+    repository,
+    idleBytes,
+    openPath,
+    now: () => new Date(2026, 0, 2, 3, 4, 5),
+    schedule: (task) => {
+      pending.push(task)
+      return () => pending.splice(pending.indexOf(task), 1)
+    },
+  })
   return {
     intents,
     repository,
     reads,
     live,
+    pending,
+    openPath,
     answer: async (size = 10) => {
       reads.shift()?.resolve(new Uint8Array(size))
       await settle()
@@ -122,6 +138,104 @@ describe('asset intents', () => {
     expect(image('gone.png')).toBeUndefined()
     intents.retain('gone.png')
     expect(repository.read).toHaveBeenCalledTimes(2)
+  })
+
+  describe('adding images', () => {
+    const file = (name: string, size = 3) =>
+      new File([new Uint8Array(size)], name, { type: 'image/png' })
+    const notice = () => useAssets.getState().state.notice
+
+    it('stores them next to the document and gives the Markdown to insert', async () => {
+      const { intents, repository } = setup()
+      expect(await intents.add([file('cat.png'), file('dog.png')])).toBe(
+        '![](assets/cat-20260102-030405.png)\n![](assets/dog-20260102-030405.png)',
+      )
+      expect(repository.write.mock.calls).toEqual([
+        ['docs/assets/cat-20260102-030405.png', new Uint8Array(3)],
+        ['docs/assets/dog-20260102-030405.png', new Uint8Array(3)],
+      ])
+      expect(notice()).toBeNull()
+    })
+
+    it('finds a free name', async () => {
+      const { intents, repository, openPath } = setup()
+      openPath.mockReturnValue('a.md')
+      const taken = new Set<string>()
+      repository.write.mockImplementation(async (path) => {
+        if (taken.has(path)) {
+          throw new Error("Error invoking remote method 'asset:write': Error: EEXIST: file exists")
+        }
+        taken.add(path)
+      })
+      expect(await intents.add([file('a.png'), file('a.png'), file('a.png')])).toBe(
+        '![](assets/a-20260102-030405.png)\n![](assets/a-20260102-030405-2.png)\n![](assets/a-20260102-030405-3.png)',
+      )
+      expect(taken.size).toBe(3)
+    })
+
+    it('says so when that fails, and inserts what did work', async () => {
+      const { intents, repository, pending } = setup()
+      repository.write.mockRejectedValueOnce(
+        new Error("Error invoking remote method 'asset:write': Error: ENOSPC: no space left"),
+      )
+      expect(await intents.add([file('a.png'), file('b.png')])).toBe(
+        '![](assets/b-20260102-030405.png)',
+      )
+      expect(notice()).toBe('a.png was not added: ENOSPC: no space left')
+      pending.shift()?.()
+      expect(notice()).toBeNull()
+    })
+
+    it('shows the newest message for its full time', async () => {
+      const { intents, repository, pending } = setup()
+      repository.write.mockRejectedValue(new Error('disk full'))
+      await intents.add([file('a.png')])
+      await intents.add([file('b.png')])
+      expect(pending).toHaveLength(1)
+      expect(notice()).toBe('b.png was not added: disk full')
+    })
+
+    it('does not even read a file that is too large', async () => {
+      const { intents, repository } = setup()
+      const huge = file('huge.png')
+      Object.defineProperty(huge, 'size', { value: MAX_ASSET_BYTES + 1 })
+      huge.arrayBuffer = vi.fn()
+      expect(await intents.add([huge])).toBeNull()
+      expect(huge.arrayBuffer).not.toHaveBeenCalled()
+      expect(repository.write).not.toHaveBeenCalled()
+      expect(notice()).toBe('huge.png was not added: it is larger than 20 MB')
+    })
+
+    it('has nowhere to put them in a shared document', async () => {
+      const { intents, repository, openPath } = setup()
+      openPath.mockReturnValue(null)
+      expect(await intents.add([file('a.png')])).toBeNull()
+      expect(repository.write).not.toHaveBeenCalled()
+      expect(notice()).toBe("Images in shared documents aren't stored on the server yet.")
+    })
+
+    it('passes on why main refuses them while only a single file is open', async () => {
+      const { intents, repository } = setup()
+      repository.write.mockRejectedValue(
+        new Error(
+          "Error invoking remote method 'asset:write': Error: Open the folder first to add images to it",
+        ),
+      )
+      expect(await intents.add([file('a.png')])).toBeNull()
+      expect(repository.write).toHaveBeenCalledOnce() // no other name is tried
+      expect(notice()).toBe('a.png was not added: Open the folder first to add images to it')
+    })
+
+    it('keeps the message when images load, and the images when a message goes', async () => {
+      const { intents, repository, answer, pending } = setup()
+      repository.write.mockRejectedValue(new Error('disk full'))
+      await intents.add([file('a.png')])
+      intents.retain('x.png')
+      await answer()
+      expect(notice()).toContain('disk full')
+      pending.shift()?.()
+      expect(image('x.png')).toMatchObject({ status: 'ready' })
+    })
   })
 
   describe('when a file changes', () => {

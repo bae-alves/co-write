@@ -322,6 +322,8 @@ describe('registerIpc', () => {
       expect(await call(IpcChannel.readAsset, 'img/a.png')).toBeTruthy()
       await expect(call(IpcChannel.readAsset, '../outside.png')).rejects.toThrow()
       await expect(call(IpcChannel.writeAsset, 'new.png', png)).rejects.toThrow('folder')
+      await expect(call(IpcChannel.writeAsset, 'new/x.png', png)).rejects.toThrow('folder')
+      expect((await readdir(root)).sort()).toEqual(['img', 'readme.md'])
     })
   })
 

@@ -2,6 +2,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView as CodeMirror, keymap } from '@codemirror/view'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
+import { assetIntents } from '@/features/assets/intent'
 import { ImageFacts } from '@/features/assets/view'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
@@ -9,6 +10,7 @@ import { previewIntents } from '@/features/preview/intent'
 import { useSettings } from '@/features/settings/model'
 import { applyEditorSettings, editorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
+import { imageInput } from '@/kit/image-input'
 import { linkAt } from '@/kit/source-links'
 import { topLine } from '@/kit/source-scroll'
 import { documentIntents } from './intent'
@@ -68,7 +70,7 @@ export function SourceView() {
           keymap.of(yUndoManagerKeymap),
           editable.current.of(EditorState.readOnly.of(false)),
           followScroll(),
-          kind === 'markdown' ? followLinks : [],
+          kind === 'markdown' ? [followLinks, imageInput(assetIntents.add)] : [],
           CodeMirror.updateListener.of((update) => {
             if (update.selectionSet) lead()
             if (update.docChanged || update.selectionSet) {
