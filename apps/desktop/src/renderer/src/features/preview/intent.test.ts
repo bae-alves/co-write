@@ -7,12 +7,14 @@ function setup({ loadGrammars = async () => false } = {}) {
   const pending: (() => void)[] = []
   const render = vi.fn(renderMarkdown)
   const scrollSource = vi.fn()
+  const placeCursor = vi.fn<(line: number) => void>()
   const toggleInSource = vi.fn<(line: number, text: string) => boolean>(() => true)
   const intents = createPreviewIntents({
     model: usePreview,
     render,
     loadGrammars,
     scrollSource,
+    placeCursor,
     toggleInSource,
     draw: (source) =>
       source.startsWith('<svg') ? { url: `data:${source}` } : { error: 'Not an SVG' },
@@ -28,6 +30,7 @@ function setup({ loadGrammars = async () => false } = {}) {
     pending,
     render,
     scrollSource,
+    placeCursor,
     toggleInSource,
     state: () => usePreview.getState().state,
   }
@@ -303,6 +306,19 @@ describe('preview intents', () => {
       intents.toggleTask(Number.NaN)
       expect(toggleInSource).not.toHaveBeenCalled()
     })
+  })
+
+  it('takes the cursor along to an anchor, and still leads', () => {
+    const { intents, placeCursor, state } = setup()
+    // Moving the cursor makes the source lead, as in the document view.
+    placeCursor.mockImplementation(() => intents.lead('source'))
+    intents.textChanged('text[^1]\n\n# There\n\n[^1]: A note.')
+    intents.revealAnchor('there')
+    expect(placeCursor).toHaveBeenCalledExactlyOnceWith(3)
+    expect(state()).toMatchObject({ leader: 'preview', target: { id: 'user-content-there' } })
+    intents.revealAnchor('fn-1')
+    expect(placeCursor).toHaveBeenCalledOnce()
+    expect(state()).toMatchObject({ target: { id: 'user-content-fn-1' } })
   })
 
   it('jumps to an anchor, again each time it is asked to', () => {

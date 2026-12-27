@@ -21,6 +21,10 @@ export interface ProjectDeps {
     openLocal(path: string): Promise<void>
     fileChangedOnDisk(path: string): Promise<void>
     close(): Promise<void>
+    /** Closes the open document and forgets the files of the project. */
+    leaveProject(): Promise<void>
+    /** A file has another path now. */
+    renamed(from: string, to: string): void
     /** Closes the open file while it is moved, and goes on with it at `to`. */
     whileMoving(to: string, move: () => Promise<void>): Promise<void>
     /** Writes the draft of the open document now. */
@@ -106,7 +110,7 @@ export function createProjectIntents({
   async function replaceFolder(ask: () => Promise<ProjectInfo | null>): Promise<void> {
     const answer = await pick(ask)
     if (!answer) return
-    await documents.close()
+    await documents.leaveProject()
     assets.clear()
     show(answer.picked)
   }
@@ -152,7 +156,7 @@ export function createProjectIntents({
       if (!answer) return
       const { project, path } = answer.picked
       if (project.file) {
-        await documents.close()
+        await documents.leaveProject()
         assets.clear()
       }
       show(project, answer.before)
@@ -224,7 +228,10 @@ export function createProjectIntents({
       const to = normalizeFileName(name, path)
       if (!to) return 'Enter a file name inside the project.'
       if (to === path) return null
-      const move = () => repository.renameFile(path, to)
+      const move = async () => {
+        await repository.renameFile(path, to)
+        documents.renamed(path, to)
+      }
       try {
         await (openPath() === path ? documents.whileMoving(to, move) : move())
       } catch (error) {

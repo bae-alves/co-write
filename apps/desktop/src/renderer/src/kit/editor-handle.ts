@@ -38,6 +38,8 @@ export interface EditorHandle {
   run(command: EditorCommand): void
   /** Moves the cursor to `line` and scrolls it into view; with `match`, selects it. */
   revealLine(line: number, match?: Place['match']): void
+  /** Moves the cursor to `line`, leaving focus and scroll position alone. */
+  placeCursor(line: number): void
   /** Scrolls `line` (12.5: halfway down line 12) to the top, leaving cursor and focus alone. */
   scrollToLine(line: number): void
   /**
@@ -52,6 +54,12 @@ export interface EditorHandle {
 
 /** `endUndoStep`: what is done from here on is undone by itself. */
 export function createEditorHandle(view: EditorView, endUndoStep = () => {}): EditorHandle {
+  /** The nearest there is: the text may be shorter by now. */
+  const lineAt = (number: number) => {
+    const { doc } = view.state
+    return doc.line(Math.min(Math.max(number, 1), doc.lines))
+  }
+
   return {
     run: (command) => {
       view.focus()
@@ -65,7 +73,7 @@ export function createEditorHandle(view: EditorView, endUndoStep = () => {}): Ed
     },
     revealLine(number, match) {
       const { doc } = view.state
-      const line = doc.line(Math.min(Math.max(number, 1), doc.lines))
+      const line = lineAt(number)
       const anchor = Math.min(line.from + (match ? match.col - 1 : 0), line.to)
       const head = Math.min(anchor + (match?.length ?? 0), doc.length)
       view.dispatch({
@@ -74,6 +82,7 @@ export function createEditorHandle(view: EditorView, endUndoStep = () => {}): Ed
       })
       view.focus()
     },
+    placeCursor: (number) => view.dispatch({ selection: { anchor: lineAt(number).from } }),
     scrollToLine: (line) => scrollToLine(view, line),
     toggleTask(number, text) {
       const { doc, readOnly } = view.state

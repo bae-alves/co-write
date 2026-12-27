@@ -320,6 +320,217 @@ describe('local documents', () => {
     ])
   })
 
+  describe('going back and forward', () => {
+    const at = (line: number) => ({ line })
+    const setupTrip = () => {
+      const kit = setup()
+      const line = (n: number | null) => void kit.editor.line.mockReturnValue(n)
+      const where = () => {
+        const now = state()
+        return [now.tag === 'empty' ? null : now.title, kit.intents.takePlace()]
+      }
+      return { ...kit, line, where }
+    }
+
+    it('returns to the documents and lines that were left', async () => {
+      const { intents, line, where } = setupTrip()
+      await intents.openLocal('a.md')
+      line(12)
+      await intents.openLocal('p.png')
+      line(null) // a picture has no lines
+      await intents.openRemote('doc1', 'Notes', 'viewer')
+      line(3)
+      await intents.back()
+      expect(where()).toEqual(['p.png', null])
+      line(null)
+      await intents.back()
+      expect(where()).toEqual(['a.md', at(12)])
+      line(12)
+      await intents.back()
+      expect(where()).toEqual(['a.md', null])
+      await intents.forward()
+      line(null)
+      await intents.forward()
+      expect(where()).toEqual(['Notes', at(3)])
+      expect(state()).toMatchObject({ role: 'viewer', ref: { docId: 'doc1' } })
+    })
+
+    it('returns from jumps within a document', async () => {
+      const { intents, editor, line, where } = setupTrip()
+      await intents.openLocal('a.md')
+      line(5)
+      await intents.openLocal('a.md', at(80)) // a search result
+      line(80)
+      intents.leavePlace() // for an anchor
+      line(200)
+      editor.reveal.mockClear()
+      await intents.back()
+      expect(editor.reveal).toHaveBeenLastCalledWith(at(80))
+      line(80)
+      await intents.back()
+      expect(editor.reveal).toHaveBeenLastCalledWith(at(5))
+      expect(where()).toEqual(['a.md', null])
+      expect(editor.reveal).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not count opening what is open already', async () => {
+      const { intents, line } = setupTrip()
+      await intents.openLocal('a.md')
+      line(5)
+      await intents.openLocal('a.md')
+      line(9)
+      await intents.back()
+      expect(state()).toMatchObject({ title: 'a.md' })
+      await intents.openLocal('b.md')
+      await intents.back()
+      expect(intents.takePlace()).toEqual(at(9))
+    })
+
+    it('returns to a document that was closed', async () => {
+      const { intents, line, where } = setupTrip()
+      await intents.openLocal('a.md')
+      line(7)
+      await intents.close()
+      expect(state()).toEqual({ tag: 'empty' })
+      line(null)
+      await intents.back()
+      expect(where()).toEqual(['a.md', at(7)])
+    })
+
+    it('loses nothing when keys are pressed faster than documents open', async () => {
+      const { intents, line, where } = setupTrip()
+      line(4)
+      for (const path of ['a.md', 'b.md', 'c.md', 'd.md']) await intents.openLocal(path)
+      await Promise.all([intents.back(), intents.back(), intents.back()])
+      expect(where()).toEqual(['a.md', at(4)])
+      await Promise.all([intents.forward(), intents.forward()])
+      expect(where()).toEqual(['c.md', at(4)])
+      await intents.forward()
+      expect(where()).toEqual(['d.md', at(4)])
+      await Promise.all([intents.back(), intents.openLocal('e.md')])
+      expect(where()).toEqual(['e.md', null])
+      await intents.back()
+      expect(where()).toEqual(['c.md', at(4)])
+    })
+
+    it('counts a document that is still opening when keys are pressed', async () => {
+      let show = () => {}
+      const kit = setup({
+        repository: {
+          openLocal: async (path) => {
+            if (path === 'b.md' && slow) await new Promise<void>((done) => (show = done))
+            return fakeLocal(path, '')
+          },
+        },
+      })
+      let slow = false
+      for (const path of ['a.md', 'b.md', 'c.md', 'd.md']) await kit.intents.openLocal(path)
+      slow = true
+      const [first, second] = [kit.intents.back(), kit.intents.back()]
+      await first
+      expect(state()).toMatchObject({ tag: 'loading', title: 'b.md' })
+      await kit.intents.forward()
+      expect(state()).toMatchObject({ title: 'c.md' })
+      show()
+      await second
+      expect(state()).toMatchObject({ title: 'c.md' })
+      slow = false
+      await kit.intents.back()
+      expect(state()).toMatchObject({ title: 'b.md' })
+    })
+
+    it('still goes forward after opening what is open already', async () => {
+      const { intents } = setupTrip()
+      await intents.openRemote('doc1', 'Notes', 'viewer')
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      await intents.back()
+      await intents.openLocal('a.md')
+      await intents.forward()
+      expect(state()).toMatchObject({ title: 'b.md' })
+      await intents.back()
+      await intents.back()
+      await intents.openRemote('doc1', 'Notes', 'viewer')
+      await intents.forward()
+      expect(state()).toMatchObject({ title: 'a.md' })
+    })
+
+    it('returns to the top of a document whose editor was never there', async () => {
+      const { intents, line, where } = setupTrip()
+      line(null)
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      await intents.back()
+      expect(where()).toEqual(['a.md', at(1)])
+    })
+
+    it('goes on from a document that does not open any more', async () => {
+      let gone = false
+      const kit = setup({
+        repository: {
+          openLocal: async (path) =>
+            gone && path === 'b.md' ? Promise.reject(new Error('gone')) : fakeLocal(path, ''),
+        },
+      })
+      for (const path of ['a.md', 'b.md', 'c.md']) await kit.intents.openLocal(path)
+      gone = true
+      await kit.intents.back()
+      expect(state()).toMatchObject({ tag: 'failed', title: 'b.md' })
+      await kit.intents.back()
+      expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
+      await kit.intents.forward()
+      expect(state()).toMatchObject({ tag: 'local', title: 'c.md' })
+    })
+
+    it('follows files that are renamed, open or not', async () => {
+      const { intents, line, where } = setupTrip()
+      line(4)
+      for (const path of ['a.md', 'b.md', 'c.md']) await intents.openLocal(path)
+      intents.renamed('a.md', 'x.md')
+      await intents.whileMoving('y.md', async () => intents.renamed('c.md', 'y.md'))
+      expect(where()).toEqual(['y.md', at(4)])
+      expect(intents.recentlyOpened().map((ref) => ref.kind === 'local' && ref.path)).toEqual([
+        'y.md',
+        'b.md',
+        'x.md',
+      ])
+      await intents.back()
+      expect(where()).toEqual(['b.md', at(4)])
+      await intents.back()
+      expect(where()).toEqual(['x.md', at(4)])
+    })
+
+    it('stays with the new file after saving under another name', async () => {
+      const session = fakeLocal('b.md', 'x')
+      session.saveAs.mockResolvedValue({ path: 'c.md', project: { name: 'n', tree: [] } })
+      const { intents } = setup({
+        repository: {
+          openLocal: async (path) => (path === 'b.md' ? session : fakeLocal(path, 'x')),
+        },
+      })
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.md')
+      await intents.saveAs(() => {})
+      expect(state()).toMatchObject({ title: 'c.md' })
+      await intents.back()
+      expect(state()).toMatchObject({ title: 'a.md' })
+    })
+
+    it('forgets the files of a project that is left, but not the shared documents', async () => {
+      const { intents } = setupTrip()
+      await intents.openLocal('a.md')
+      await intents.openRemote('doc1', 'Notes', 'editor')
+      await intents.openLocal('b.md')
+      await intents.leaveProject()
+      expect(state()).toEqual({ tag: 'empty' })
+      expect(intents.recentlyOpened()).toEqual([{ kind: 'remote', docId: 'doc1' }])
+      await intents.back()
+      expect(state()).toMatchObject({ title: 'Notes' })
+      await intents.back()
+      expect(state()).toMatchObject({ title: 'Notes' })
+    })
+  })
+
   describe('while the open file gets another path', () => {
     const paths: string[] = []
     const setupMove = () => {

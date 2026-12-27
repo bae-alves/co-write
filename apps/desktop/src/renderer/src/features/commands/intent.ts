@@ -27,11 +27,11 @@ export async function closeFile(deps: {
 }
 
 export interface CommandsDeps {
-  readonly repository: Pick<CommandsRepository, 'onMenuCommand' | 'setFormatting'>
+  readonly repository: Omit<CommandsRepository, 'closeWindow'>
   readonly run: Record<MenuCommand, () => void>
 }
 
-/** Routes native menu commands to the feature intents that handle them. No state of its own. */
+/** Routes the commands of the native menu and the mouse to the feature intents that handle them. No state of its own. */
 export function createCommandIntents({ repository, run }: CommandsDeps) {
   return {
     dispatch(command: MenuCommand): void {
@@ -42,7 +42,9 @@ export function createCommandIntents({ repository, run }: CommandsDeps) {
       repository.setFormatting(on)
     },
     listen(): () => void {
-      return repository.onMenuCommand((command) => this.dispatch(command))
+      const dispatch = (command: MenuCommand) => this.dispatch(command)
+      const stops = [repository.onMenuCommand(dispatch), repository.onMouseCommand(dispatch)]
+      return () => stops.forEach((stop) => stop())
     },
   }
 }
@@ -67,6 +69,8 @@ export const commandIntents = createCommandIntents({
     redo: history('redo'),
     find: () => editorIntents.run('find'),
     replace: () => editorIntents.run('replace'),
+    'go-back': () => void documentIntents.back(),
+    'go-forward': () => void documentIntents.forward(),
     'quick-open': () => quickOpenIntents.show(),
     'go-to-line': () => editorIntents.run('go-to-line'),
     ...(Object.fromEntries(

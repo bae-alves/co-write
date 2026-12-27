@@ -1,7 +1,7 @@
 import { isDiagram, type TextKind } from '@co-write/shared'
 import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
-import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
+import { ID_PREFIX, lineOfId, renderMarkdown } from '@/kit/markdown'
 import { drawSvg } from '@/kit/svg'
 import { schedule, type Schedule } from '@/kit/schedule'
 import { usePreview, type Side } from './model'
@@ -13,6 +13,7 @@ export interface PreviewDeps {
   readonly draw: typeof drawSvg
   /** Scrolls the source so that `line` is at its top. */
   readonly scrollSource: (line: number) => void
+  readonly placeCursor: (line: number) => void
   /** Ticks or unticks the task on `line` if it still reads `text`. False if nothing changed. */
   readonly toggleInSource: (line: number, text: string) => boolean
   readonly schedule: Schedule
@@ -26,6 +27,7 @@ export function createPreviewIntents({
   loadGrammars,
   draw,
   scrollSource,
+  placeCursor,
   toggleInSource,
   schedule,
 }: PreviewDeps) {
@@ -133,10 +135,16 @@ export function createPreviewIntents({
       if (state.tag === 'rendered' && state.leader === 'preview') scrollSource(state.anchorLine)
     },
 
-    /** Scrolls to the heading or footnote with this id (as links write it, unprefixed). */
+    /**
+     * Scrolls to the heading or footnote with this id (as links write it, unprefixed). The cursor
+     * goes along: it is what tells where the reader is, and where to go back to.
+     */
     revealAnchor(id: string): void {
-      const state = model.getState().state
+      const { state } = model.getState()
       if (state.tag !== 'rendered') return
+      const line = lineOfId(state.tree, id)
+      // Before the preview leads: the source does when its cursor moves.
+      if (line !== null) placeCursor(line)
       model.getState().go({ ...state, leader: 'preview', target: { id: `${ID_PREFIX}${id}` } })
     },
 
@@ -150,6 +158,7 @@ export const previewIntents = createPreviewIntents({
   loadGrammars,
   draw: drawSvg,
   scrollSource: (line) => editorIntents.scrollToLine(line),
+  placeCursor: (line) => editorIntents.placeCursor(line),
   toggleInSource: (line, text) => editorIntents.toggleTask(line, text),
   schedule,
 })

@@ -12,6 +12,7 @@ function fakeHandle(initial = 'hello world') {
     position: () => position,
     run: vi.fn(),
     revealLine: vi.fn(),
+    placeCursor: vi.fn(),
     scrollToLine: vi.fn(),
     toggleTask: vi.fn(() => true),
     focus: vi.fn(),

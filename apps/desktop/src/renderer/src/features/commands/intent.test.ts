@@ -9,6 +9,7 @@ function setup() {
     ReturnType<typeof vi.fn<() => void>>
   >
   let listener: ((command: MenuCommand) => void) | null = null
+  let mouse: ((command: MenuCommand) => void) | null = null
   const stop = vi.fn(() => void (listener = null))
   const setFormatting = vi.fn()
   const intents = createCommandIntents({
@@ -17,6 +18,10 @@ function setup() {
       onMenuCommand: (next) => {
         listener = next
         return stop
+      },
+      onMouseCommand: (next) => {
+        mouse = next
+        return () => void (mouse = null)
       },
     },
     run,
@@ -27,6 +32,7 @@ function setup() {
     run,
     stop,
     choose: (command: MenuCommand) => listener?.(command),
+    press: (command: MenuCommand) => mouse?.(command),
   }
 }
 
@@ -45,12 +51,16 @@ describe('command intents', () => {
     expect(setFormatting.mock.calls).toEqual([[true], [false]])
   })
 
-  it('runs commands chosen in the native menu until told to stop', () => {
-    const { intents, run, stop, choose } = setup()
+  it('runs commands chosen in the native menu or with the mouse until told to stop', () => {
+    const { intents, run, stop, choose, press } = setup()
     const unlisten = intents.listen()
     choose('open-folder')
     expect(run['open-folder']).toHaveBeenCalledOnce()
+    press('go-back')
+    expect(run['go-back']).toHaveBeenCalledOnce()
     unlisten()
+    press('go-back')
+    expect(run['go-back']).toHaveBeenCalledOnce()
     expect(stop).toHaveBeenCalled()
     choose('open-folder')
     expect(run['open-folder']).toHaveBeenCalledOnce()

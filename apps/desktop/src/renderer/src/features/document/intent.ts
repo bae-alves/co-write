@@ -15,6 +15,7 @@ import { useEditor } from '@/features/editor/model'
 import { previewIntents } from '@/features/preview/intent'
 import type { Place } from '@/kit/editor-handle'
 import { message } from '@/kit/errors'
+import { createHistory } from '@/kit/history'
 import { fileName } from '@/kit/links'
 import {
   isRemoteOpen,
@@ -74,6 +75,21 @@ const CLOSE_REASONS: Record<number, string> = {
 
 const MAX_RECENT = 50
 
+/** A place in a document, with what it takes to open that again. */
+type Stop = { readonly line: number } & (
+  | { readonly ref: Extract<DocRef, { kind: 'local' }> }
+  | {
+      readonly ref: Extract<DocRef, { kind: 'remote' }>
+      readonly title: string
+      readonly role: Role
+    }
+)
+
+const same = (a: DocRef, b: DocRef): boolean =>
+  a.kind === 'local'
+    ? b.kind === 'local' && a.path === b.path
+    : b.kind === 'remote' && a.docId === b.docId
+
 export function createDocumentIntents(deps: DocumentDeps) {
   const { model, repository, preview, editor } = deps
   const go = (next: DocumentState) => model.getState().go(next)
@@ -84,6 +100,9 @@ export function createDocumentIntents(deps: DocumentDeps) {
   let sessionCounter = 0
   /** The latest first. */
   let opened: readonly DocRef[] = []
+  /** Where `travel` is going, until it is there. */
+  let destination: Stop | null = null
+  const history = createHistory<Stop>((a, b) => a.line === b.line && same(a.ref, b.ref))
   /** Where the editor of the document that is opening should start. */
   let place: Place | null = null
 
@@ -91,11 +110,6 @@ export function createDocumentIntents(deps: DocumentDeps) {
     const name = deps.identity()?.username ?? 'You'
     return { name, color: colorFor(name) }
   }
-
-  const same = (a: DocRef, b: DocRef) =>
-    a.kind === 'local'
-      ? b.kind === 'local' && a.path === b.path
-      : b.kind === 'remote' && a.docId === b.docId
 
   const remember = (ref: DocRef) => {
     opened = [ref, ...opened.filter((other) => !same(ref, other))].slice(0, MAX_RECENT)
@@ -160,6 +174,13 @@ export function createDocumentIntents(deps: DocumentDeps) {
     go({ ...after, ...change, saving: false, dirty: session.text() !== session.baseText() })
   }
 
+  async function closeDocument(): Promise<void> {
+    sessionCounter++
+    await closeCurrent()
+    preview.clear()
+    if (state().tag !== 'empty') go({ tag: 'empty' })
+  }
+
   async function openImage(path: string): Promise<void> {
     const id = ++sessionCounter
     await closeCurrent()
@@ -171,42 +192,130 @@ export function createDocumentIntents(deps: DocumentDeps) {
     go({ tag: 'image', ...image })
   }
 
+  async function showLocal(path: string, at?: Place): Promise<void> {
+    if (isShown({ kind: 'local', path })) {
+      if (at) editor.reveal(at)
+      return
+    }
+    const kind = fileKind(path) ?? 'markdown'
+    if (!isTextKind(kind)) return openImage(path)
+    const ref = { kind: 'local' as const, path }
+    const opened = await begin({ tag: 'loading', ref, title: fileName(path) }, kind, () =>
+      repository.openLocal(path, user()),
+    )
+    if (!opened) return
+    const { session, id } = opened
+    place = at ?? null
+    const isDirty = () => session.text() !== session.baseText()
+    go({
+      tag: 'local',
+      session: id,
+      ref,
+      title: fileName(path),
+      kind,
+      dirty: isDirty(),
+      saving: false,
+      diskChanged: false,
+      error: null,
+    })
+    unsubscribe.push(
+      session.onTextChange((text) => {
+        preview.textChanged(text)
+        const now = state()
+        if (now.tag === 'local' && now.dirty !== isDirty()) go({ ...now, dirty: isDirty() })
+      }),
+    )
+  }
+
+  async function showRemote(
+    docId: string,
+    title: string,
+    role: Role,
+    { seed, at }: { seed?: string | undefined; at?: Place } = {},
+  ): Promise<void> {
+    if (isShown({ kind: 'remote', docId })) {
+      if (at) editor.reveal(at)
+      return
+    }
+    const ref = { kind: 'remote' as const, docId }
+    const identity = deps.identity()
+    const opened = await begin({ tag: 'loading', ref, title }, 'markdown', async () => {
+      if (!identity) throw new Error('Sign in to open shared documents.')
+      return repository.openRemote(docId, identity.token, user())
+    })
+    if (!opened) return
+    const { session, id } = opened
+    place = at ?? null
+    const doc: RemoteDocument = { session: id, ref, title, role, peers: [] }
+    go({ tag: 'connecting', ...doc })
+    let seedPending = seed !== undefined && role !== 'viewer'
+
+    unsubscribe.push(
+      session.onTextChange((text) => preview.textChanged(text)),
+      session.onSynced(() => {
+        if (seedPending) {
+          seedPending = false
+          if (session.text() === '') session.replaceText(seed!)
+        }
+        updateRemote((now) => (now.tag === 'synced' ? null : { ...now, tag: 'synced' }))
+      }),
+      session.onStatus((status) => {
+        if (status === 'disconnected') {
+          updateRemote((now) => (now.tag === 'offline' ? null : { ...now, tag: 'offline' }))
+        }
+      }),
+      session.onPeers((peers) => updateRemote((now) => ({ ...now, peers }))),
+      // A role change reconnects the socket; the new ticket brings the new role (e.g. read-only lifted).
+      session.onRole((next) =>
+        updateRemote((now) => (now.role === next ? null : { ...now, role: next })),
+      ),
+      session.onClosed((code, reason) => {
+        if (code === CollabCloseCode.unauthenticated) deps.sessionRejected()
+        updateRemote((now) => ({
+          tag: 'closed',
+          ref: now.ref,
+          title: now.title,
+          reason: CLOSE_REASONS[code] ?? (reason || 'The server closed this document.'),
+        }))
+      }),
+    )
+  }
+
+  /** Whether that document is open already. */
+  const isShown = (ref: DocRef): boolean => {
+    const now = state()
+    return (isRemoteOpen(now) || now.tag === 'local' || now.tag === 'image') && same(now.ref, ref)
+  }
+
+  /** The place in the open document, or in the one on its way; null while there is none. */
+  const here = (): Stop | null => {
+    if (destination) return destination
+    const now = state()
+    const line = editor.line() ?? 1
+    if (isRemoteOpen(now)) return { ref: now.ref, title: now.title, role: now.role, line }
+    return now.tag === 'local' || now.tag === 'image' ? { ref: now.ref, line } : null
+  }
+
+  const leavePlace = (): void => {
+    const stop = here()
+    if (stop) history.leave(stop)
+  }
+
+  async function travel(direction: 'back' | 'forward'): Promise<void> {
+    const stop = history[direction](here())
+    if (!stop) return
+    destination = stop
+    const at = { line: stop.line }
+    if ('role' in stop) await showRemote(stop.ref.docId, stop.title, stop.role, { at })
+    else await showLocal(stop.ref.path, at)
+    if (destination === stop) destination = null
+  }
+
   return {
     /** Opens a file of the project, with the cursor at `at`. */
     async openLocal(path: string, at?: Place): Promise<void> {
-      const now = state()
-      if ((now.tag === 'local' || now.tag === 'image') && now.ref.path === path) {
-        if (at) editor.reveal(at)
-        return
-      }
-      const kind = fileKind(path) ?? 'markdown'
-      if (!isTextKind(kind)) return openImage(path)
-      const ref = { kind: 'local' as const, path }
-      const opened = await begin({ tag: 'loading', ref, title: fileName(path) }, kind, () =>
-        repository.openLocal(path, user()),
-      )
-      if (!opened) return
-      const { session, id } = opened
-      place = at ?? null
-      const isDirty = () => session.text() !== session.baseText()
-      go({
-        tag: 'local',
-        session: id,
-        ref,
-        title: fileName(path),
-        kind,
-        dirty: isDirty(),
-        saving: false,
-        diskChanged: false,
-        error: null,
-      })
-      unsubscribe.push(
-        session.onTextChange((text) => {
-          preview.textChanged(text)
-          const now = state()
-          if (now.tag === 'local' && now.dirty !== isDirty()) go({ ...now, dirty: isDirty() })
-        }),
-      )
+      if (at || !isShown({ kind: 'local', path })) leavePlace()
+      await showLocal(path, at)
     },
 
     /**
@@ -214,50 +323,15 @@ export function createDocumentIntents(deps: DocumentDeps) {
      * the first sync has shown it really is empty (used to publish a local file).
      */
     async openRemote(docId: string, title: string, role: Role, seed?: string): Promise<void> {
-      const now = state()
-      if (isRemoteOpen(now) && now.ref.docId === docId) return
-      const ref = { kind: 'remote' as const, docId }
-      const identity = deps.identity()
-      const opened = await begin({ tag: 'loading', ref, title }, 'markdown', async () => {
-        if (!identity) throw new Error('Sign in to open shared documents.')
-        return repository.openRemote(docId, identity.token, user())
-      })
-      if (!opened) return
-      const { session, id } = opened
-      const doc: RemoteDocument = { session: id, ref, title, role, peers: [] }
-      go({ tag: 'connecting', ...doc })
-      let seedPending = seed !== undefined && role !== 'viewer'
-
-      unsubscribe.push(
-        session.onTextChange((text) => preview.textChanged(text)),
-        session.onSynced(() => {
-          if (seedPending) {
-            seedPending = false
-            if (session.text() === '') session.replaceText(seed!)
-          }
-          updateRemote((now) => (now.tag === 'synced' ? null : { ...now, tag: 'synced' }))
-        }),
-        session.onStatus((status) => {
-          if (status === 'disconnected') {
-            updateRemote((now) => (now.tag === 'offline' ? null : { ...now, tag: 'offline' }))
-          }
-        }),
-        session.onPeers((peers) => updateRemote((now) => ({ ...now, peers }))),
-        // A role change reconnects the socket; the new ticket brings the new role (e.g. read-only lifted).
-        session.onRole((next) =>
-          updateRemote((now) => (now.role === next ? null : { ...now, role: next })),
-        ),
-        session.onClosed((code, reason) => {
-          if (code === CollabCloseCode.unauthenticated) deps.sessionRejected()
-          updateRemote((now) => ({
-            tag: 'closed',
-            ref: now.ref,
-            title: now.title,
-            reason: CLOSE_REASONS[code] ?? (reason || 'The server closed this document.'),
-          }))
-        }),
-      )
+      if (!isShown({ kind: 'remote', docId })) leavePlace()
+      await showRemote(docId, title, role, { seed })
     },
+
+    /** Remembers the place in the open document, before something else is shown of it. */
+    leavePlace,
+
+    back: () => travel('back'),
+    forward: () => travel('forward'),
 
     async save(): Promise<void> {
       await saving(async (session) => {
@@ -283,7 +357,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       const latest = session!.text()
       const line = editor.line()
       moved(saved.project)
-      await this.openLocal(saved.path, line === null ? undefined : { line })
+      await showLocal(saved.path, line === null ? undefined : { line })
       // The dialog should not let anything be typed meanwhile. If it did, don't lose it.
       if (latest !== text && localPath(state()) === saved.path) current?.replaceText(latest)
     },
@@ -295,11 +369,11 @@ export function createDocumentIntents(deps: DocumentDeps) {
     async whileMoving(to: string, move: () => Promise<void>): Promise<void> {
       const from = localPath(state())
       const line = editor.line()
-      await this.close()
+      await closeDocument()
       const id = sessionCounter
       const goOn = async (path: string | null) => {
         if (path === null || id !== sessionCounter) return
-        await this.openLocal(path, line === null ? undefined : { line })
+        await showLocal(path, line === null ? undefined : { line })
       }
       try {
         await move()
@@ -358,10 +432,24 @@ export function createDocumentIntents(deps: DocumentDeps) {
     },
 
     async close(): Promise<void> {
-      sessionCounter++
-      await closeCurrent()
-      preview.clear()
-      if (state().tag !== 'empty') go({ tag: 'empty' })
+      leavePlace()
+      await closeDocument()
+    },
+
+    /** Closes the open document and forgets the files that were: their paths mean others now. */
+    async leaveProject(): Promise<void> {
+      leavePlace()
+      history.update((stop) => (stop.ref.kind === 'local' ? null : stop))
+      opened = opened.filter((ref) => ref.kind !== 'local')
+      await closeDocument()
+    },
+
+    /** The file `from` is at `to` now, so that is where to go back to. */
+    renamed(from: string, to: string): void {
+      const old = { kind: 'local', path: from } as const
+      const ref = { kind: 'local', path: to } as const
+      history.update((stop) => (same(stop.ref, old) ? { ref, line: stop.line } : stop))
+      opened = opened.map((other) => (same(other, old) ? ref : other))
     },
 
     /** What was opened last in this window, the latest first. */

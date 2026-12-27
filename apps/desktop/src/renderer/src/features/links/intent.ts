@@ -1,4 +1,5 @@
 import { fileKind, isImage, type FileNode } from '@co-write/shared'
+import { documentIntents } from '@/features/document/intent'
 import { localPath, useDocument } from '@/features/document/model'
 import { previewIntents } from '@/features/preview/intent'
 import { projectIntents } from '@/features/project/intent'
@@ -14,6 +15,8 @@ export interface LinksDeps {
   readonly openPath: () => string | null
   readonly files: () => readonly FileNode[]
   readonly openFile: (path: string) => Promise<void>
+  /** Remembers the place in the open document, to go back to. */
+  readonly leavePlace: () => void
   readonly revealAnchor: (id: string) => void
 }
 
@@ -42,6 +45,7 @@ export function createLinkIntents(deps: LinksDeps) {
       const target = resolveLink(href, deps.openPath())
       switch (target?.kind) {
         case 'anchor':
+          deps.leavePlace()
           return deps.revealAnchor(target.id)
         case 'file':
           if (!hasFile(deps.files(), target.path)) return
@@ -63,5 +67,6 @@ export const linkIntents = createLinkIntents({
     return state.tag === 'open' ? state.tree : []
   },
   openFile: (path) => projectIntents.openFile(path),
+  leavePlace: () => documentIntents.leavePlace(),
   revealAnchor: (id) => previewIntents.revealAnchor(id),
 })

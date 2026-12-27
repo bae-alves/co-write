@@ -25,6 +25,23 @@ afterEach(() => {
 })
 
 describe('editor handle', () => {
+  it('puts the cursor on a line without taking the focus or scrolling', () => {
+    const scrolls: boolean[] = []
+    const handle = open(
+      'one\ntwo\nthree',
+      EditorView.updateListener.of((update) =>
+        update.transactions.forEach((transaction) => scrolls.push(transaction.scrollIntoView)),
+      ),
+    )
+    view.dispatch({ selection: { anchor: 1, head: 3 } })
+    handle.placeCursor(3)
+    expect(handle.position()).toEqual({ line: 3, col: 1, cursors: 1, selected: 0 })
+    expect(view.hasFocus).toBe(false)
+    expect(scrolls).toEqual([false, false])
+    handle.placeCursor(99) // the text may be shorter by now
+    expect(handle.position().line).toBe(3)
+  })
+
   it('reports where the main cursor is, counting from 1', () => {
     const handle = open('one\ntwo')
     expect(handle.position()).toEqual({ line: 1, col: 1, cursors: 1, selected: 0 })

@@ -86,6 +86,11 @@ export function createEditorIntents({ model, countWords, showSource, schedule }:
       if (line !== undefined) current?.revealLine(line)
     },
 
+    /** Moves the cursor along with the preview. Does not show the source if it is hidden. */
+    placeCursor(line: number): void {
+      current?.placeCursor(line)
+    },
+
     /** Keeps the source next to the preview. Does not show it if it is hidden. */
     scrollToLine(line: number): void {
       current?.scrollToLine(line)

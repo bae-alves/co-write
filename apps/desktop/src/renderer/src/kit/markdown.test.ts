@@ -1,6 +1,6 @@
 import { toHtml } from 'hast-util-to-html'
 import { describe, expect, it } from 'vitest'
-import { blockLines, headingsOf, renderMarkdown } from './markdown'
+import { blockLines, headingsOf, lineOfId, renderMarkdown } from './markdown'
 
 const html = (markdown: string) => toHtml(renderMarkdown(markdown))
 
@@ -23,6 +23,15 @@ describe('math', () => {
 
   it('keeps the source line of a display formula', () => {
     expect(blockLines(renderMarkdown('a\n\n$$\nx\n$$\n\nb'))).toEqual([1, 3, 7])
+  })
+
+  it('knows on which line the block with an id is', () => {
+    const tree = renderMarkdown('# One\n\ntext[^1]\n\n> quoted\n>\n> ## Two\n\n[^1]: A note.')
+    expect(lineOfId(tree, 'one')).toBe(1)
+    expect(lineOfId(tree, 'two')).toBe(5)
+    expect(lineOfId(tree, 'fnref-1')).toBe(3)
+    expect(lineOfId(tree, 'fn-1')).toBeNull() // the list of footnotes is nowhere in the source
+    expect(lineOfId(tree, 'three')).toBeNull()
   })
 
   it.each([

@@ -42,6 +42,8 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     fileChangedOnDisk: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     whileMoving: vi.fn(async (_to: string, move: () => Promise<void>) => move()),
+    leaveProject: vi.fn(async () => {}),
+    renamed: vi.fn(),
     flush: vi.fn(async () => {}),
     saveAs: vi.fn<(moved: (project: ProjectInfo) => void) => Promise<void>>(async () => {}),
   }
@@ -81,7 +83,7 @@ describe('project intents', () => {
       collapsed: [],
       error: null,
     })
-    expect(documents.close).toHaveBeenCalled()
+    expect(documents.leaveProject).toHaveBeenCalledOnce()
   })
 
   it('passes on changed files, and forgets the images of the folder it leaves', async () => {
@@ -103,14 +105,14 @@ describe('project intents', () => {
     it('replaces the folder, and a document of the same name', async () => {
       const kit = setup({ pickFile: async () => ({ path: 'readme.md', project: alone }) })
       await kit.intents.openFolder()
-      kit.documents.close.mockClear()
+      kit.documents.leaveProject.mockClear()
       kit.assets.clear.mockClear()
       await kit.intents.pickFile()
       expect(state()).toMatchObject({ tag: 'open', name: 'other', file: 'readme.md' })
-      expect(kit.documents.close).toHaveBeenCalledOnce()
+      expect(kit.documents.leaveProject).toHaveBeenCalledOnce()
       expect(kit.assets.clear).toHaveBeenCalledOnce()
       expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('readme.md')
-      expect(kit.documents.close.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(kit.documents.leaveProject.mock.invocationCallOrder[0]).toBeLessThan(
         kit.documents.openLocal.mock.invocationCallOrder[0]!,
       )
       expect(kit.revealSource).toHaveBeenCalled()
@@ -181,7 +183,7 @@ describe('project intents', () => {
         }),
       })
       kit.documents.flush.mockImplementation(async () => void order.push('flush'))
-      kit.documents.close.mockImplementation(async () => void order.push('close'))
+      kit.documents.leaveProject.mockImplementation(async () => void order.push('close'))
       await kit.intents.openRecent('a1')
       expect(kit.repository.openRecent).toHaveBeenCalledExactlyOnceWith('a1')
       expect(order).toEqual(['flush', 'open', 'close'])
@@ -454,6 +456,7 @@ describe('renaming files', () => {
     openPath.mockReturnValue('readme.md')
     expect(await intents.renameFile('docs/a.md', 'docs/b')).toBeNull()
     expect(repository.renameFile).toHaveBeenCalledExactlyOnceWith('docs/a.md', 'docs/b.md')
+    expect(documents.renamed).toHaveBeenCalledExactlyOnceWith('docs/a.md', 'docs/b.md')
     expect(documents.whileMoving).not.toHaveBeenCalled()
   })
 
@@ -464,6 +467,7 @@ describe('renaming files', () => {
     expect(await intents.renameFile('readme.md', 'intro.md')).toBeNull()
     expect(documents.whileMoving).toHaveBeenCalledExactlyOnceWith('intro.md', expect.anything())
     expect(repository.renameFile).toHaveBeenCalledExactlyOnceWith('readme.md', 'intro.md')
+    expect(documents.renamed).toHaveBeenCalledExactlyOnceWith('readme.md', 'intro.md')
   })
 
   it('does nothing when the name stays the same', async () => {
@@ -476,7 +480,7 @@ describe('renaming files', () => {
   })
 
   it('explains why it could not', async () => {
-    const { intents, repository, openPath } = setup()
+    const { intents, repository, documents, openPath } = setup()
     expect(await intents.renameFile('a.md', 'b.md')).toBe('Open a folder first.')
     await intents.openFolder()
     expect(await intents.renameFile('readme.md', '../b.md')).toMatch('inside the project')
@@ -484,6 +488,7 @@ describe('renaming files', () => {
     expect(await intents.renameFile('readme.md', 'b.md')).toBe('b.md already exists')
     openPath.mockReturnValue('readme.md')
     expect(await intents.renameFile('readme.md', 'b.md')).toBe('b.md already exists')
+    expect(documents.renamed).not.toHaveBeenCalled()
   })
 })
 

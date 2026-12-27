@@ -24,6 +24,7 @@ function setup({ openPath = 'docs/a.md' as string | null, files = tree } = {}) {
     openPath: () => openPath,
     files: () => files,
     openFile: vi.fn(async (path: string) => void calls.push(`open ${path}`)),
+    leavePlace: vi.fn(() => void calls.push('leave')),
     revealAnchor: vi.fn((id: string) => void calls.push(`reveal ${id}`)),
   }
   return { intents: createLinkIntents(deps), ...deps, calls }
@@ -33,7 +34,7 @@ describe('link intents', () => {
   it('jumps to an anchor in the open document', async () => {
     const { intents, calls } = setup()
     await intents.follow('#setup')
-    expect(calls).toEqual(['reveal setup'])
+    expect(calls).toEqual(['leave', 'reveal setup'])
   })
 
   it('opens a listed file, then jumps to its anchor', async () => {

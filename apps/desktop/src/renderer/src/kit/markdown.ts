@@ -117,6 +117,19 @@ export function headingsOf(markdown: string): Heading[] {
   return headings
 }
 
+/** The source line of the rendered top-level block that has or contains the element `id`. */
+export function lineOfId(tree: Root, id: string): number | null {
+  for (const block of tree.children) {
+    if (block.type !== 'element') continue
+    let found = false
+    eachElement({ type: 'root', children: [block] }, ({ properties }) => {
+      found ||= properties['id'] === `${ID_PREFIX}${id}`
+    })
+    if (found) return Number(block.properties['dataLine']) || null
+  }
+  return null
+}
+
 /** The source lines of the rendered top-level blocks, in order. */
 export function blockLines(tree: Root): number[] {
   return tree.children
