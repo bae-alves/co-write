@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { COMMANDS, type MenuCommand } from './commands'
 
 export { IpcChannel } from './channels'
 
@@ -89,17 +90,8 @@ export const CredentialsSchema = z
   .strict()
 export type Credentials = z.infer<typeof CredentialsSchema>
 
-export const MenuCommandSchema = z.enum([
-  'open-folder',
-  'new-file',
-  'save',
-  'undo',
-  'redo',
-  'toggle-files',
-  'toggle-source',
-  'toggle-preview',
-])
-export type MenuCommand = z.infer<typeof MenuCommandSchema>
+/** The commands main may send to the renderer: exactly the catalog in `commands.ts`. */
+export const MenuCommandSchema = z.enum(COMMANDS.map((command) => command.id))
 
 export interface FileNode {
   readonly name: string

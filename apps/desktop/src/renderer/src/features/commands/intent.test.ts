@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+import { COMMANDS, type MenuCommand } from '@co-write/shared'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { closeFile, createCommandIntents } from './intent'
+
+function setup() {
+  const run = Object.fromEntries(COMMANDS.map((c) => [c.id, vi.fn()])) as unknown as Record<
+    MenuCommand,
+    ReturnType<typeof vi.fn<() => void>>
+  >
+  let listener: ((command: MenuCommand) => void) | null = null
+  const stop = vi.fn(() => void (listener = null))
+  const intents = createCommandIntents({
+    repository: {
+      onMenuCommand: (next) => {
+        listener = next
+        return stop
+      },
+    },
+    run,
+  })
+  return { intents, run, stop, choose: (command: MenuCommand) => listener?.(command) }
+}
+
+describe('command intents', () => {
+  it('runs the command it is given and no other', () => {
+    const { intents, run } = setup()
+    intents.dispatch('save')
+    expect(run.save).toHaveBeenCalledOnce()
+    expect(run['new-file']).not.toHaveBeenCalled()
+  })
+
+  it('runs commands chosen in the native menu until told to stop', () => {
+    const { intents, run, stop, choose } = setup()
+    const unlisten = intents.listen()
+    choose('open-folder')
+    expect(run['open-folder']).toHaveBeenCalledOnce()
+    unlisten()
+    expect(stop).toHaveBeenCalled()
+    choose('open-folder')
+    expect(run['open-folder']).toHaveBeenCalledOnce()
+  })
+})
+
+describe('closeFile', () => {
+  const close = vi.fn(async () => {})
+  const closeWindow = vi.fn()
+  beforeEach(() => {
+    close.mockClear()
+    closeWindow.mockClear()
+  })
+
+  it('closes the open file and keeps the window', async () => {
+    await closeFile({ somethingOpen: () => true, close, closeWindow })
+    expect(close).toHaveBeenCalledOnce()
+    expect(closeWindow).not.toHaveBeenCalled()
+  })
+
+  it('closes the window when no file is open', async () => {
+    await closeFile({ somethingOpen: () => false, close, closeWindow })
+    expect(close).not.toHaveBeenCalled()
+    expect(closeWindow).toHaveBeenCalledOnce()
+  })
+})

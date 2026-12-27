@@ -1,5 +1,6 @@
 import type { MenuCommand } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
+import { useDocument } from '@/features/document/model'
 import { projectIntents } from '@/features/project/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { commandsRepository, type CommandsRepository } from './repository'
@@ -12,8 +13,18 @@ function history(action: 'undo' | 'redo') {
   }
 }
 
+/** Ctrl+W: closes the open file (its unsaved edits stay as a draft), or else the window. */
+export async function closeFile(deps: {
+  somethingOpen(): boolean
+  close(): Promise<void>
+  closeWindow(): void
+}): Promise<void> {
+  if (deps.somethingOpen()) await deps.close()
+  else deps.closeWindow()
+}
+
 export interface CommandsDeps {
-  readonly repository: CommandsRepository
+  readonly repository: Pick<CommandsRepository, 'onMenuCommand'>
   readonly run: Record<MenuCommand, () => void>
 }
 
@@ -35,6 +46,12 @@ export const commandIntents = createCommandIntents({
     'open-folder': () => void projectIntents.openFolder(),
     'new-file': () => workbenchIntents.openDialog('new-file'),
     save: () => void documentIntents.save(),
+    'close-file': () =>
+      void closeFile({
+        somethingOpen: () => useDocument.getState().state.tag !== 'empty',
+        close: () => documentIntents.close(),
+        closeWindow: () => commandsRepository.closeWindow(),
+      }),
     undo: history('undo'),
     redo: history('redo'),
     'toggle-files': () => workbenchIntents.toggle('files'),

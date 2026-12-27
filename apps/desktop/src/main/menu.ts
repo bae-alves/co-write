@@ -1,64 +1,77 @@
-import { IpcChannel, type MenuCommand } from '@co-write/shared'
-import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import {
+  COMMANDS,
+  MENUS,
+  type CommandSpec,
+  type MenuCommand,
+  type MenuName,
+} from '@co-write/shared'
+import type { MenuItemConstructorOptions } from 'electron'
 
-const send = (command: MenuCommand) => () => {
-  BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command)
+type Item = MenuItemConstructorOptions
+type Send = (command: MenuCommand) => void
+
+const title = (menu: MenuName): string => `${menu[0]!.toUpperCase()}${menu.slice(1)}`
+
+/** What Electron does by itself, placed after the catalog group it is keyed by. */
+const NATIVE: Partial<Record<MenuName, Readonly<Record<string, readonly Item[][]>>>> = {
+  file: { close: [[{ role: 'quit' }]] },
+  edit: {
+    history: [
+      [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'delete' }],
+      [{ role: 'selectAll' }],
+    ],
+  },
+  view: {
+    columns: [
+      [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }],
+      [{ role: 'togglefullscreen' }],
+    ],
+  },
 }
 
-/** Native menus. Items that act on the document are forwarded to the focused renderer. */
-export function installMenu(isDev: boolean): void {
-  const template: MenuItemConstructorOptions[] = [
-    {
-      label: 'File',
-      submenu: [
-        { label: 'Open Folder…', accelerator: 'Ctrl+O', click: send('open-folder') },
-        { label: 'New File…', accelerator: 'Ctrl+N', click: send('new-file') },
-        { type: 'separator' },
-        { label: 'Save', accelerator: 'Ctrl+S', click: send('save') },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    },
-    {
-      label: 'Edit',
-      submenu: [
-        // Shortcuts only shown: the editor's keymap (and text fields natively) handle the keys.
-        { label: 'Undo', accelerator: 'Ctrl+Z', registerAccelerator: false, click: send('undo') },
-        {
-          label: 'Redo',
-          accelerator: 'Ctrl+Shift+Z',
-          registerAccelerator: false,
-          click: send('redo'),
-        },
-        { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'delete' },
-        { type: 'separator' },
-        { role: 'selectAll' },
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        { label: 'Toggle Files', accelerator: 'Ctrl+B', click: send('toggle-files') },
-        { label: 'Toggle Source', accelerator: 'Ctrl+Shift+E', click: send('toggle-source') },
-        {
-          label: 'Toggle Preview',
-          accelerator: 'Ctrl+Shift+V',
-          click: send('toggle-preview'),
-        },
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-        ...(isDev ? [{ role: 'toggleDevTools' as const }] : []),
-      ],
-    },
-    { role: 'windowMenu' },
-  ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+/** Ctrl+W closes the file, so the window menu is spelled out instead of `role: 'windowMenu'`. */
+const WINDOW: Item[] = [
+  { role: 'minimize' },
+  { role: 'close', label: 'Close Window', accelerator: 'Ctrl+Shift+W' },
+]
+
+/** `groups` flattened into one submenu, with a separator between groups. */
+const separated = (groups: readonly (readonly Item[])[]): Item[] =>
+  groups
+    .filter((group) => group.length > 0)
+    .flatMap((group, index) => (index > 0 ? [{ type: 'separator' }, ...group] : group))
+
+function commandGroups(menu: MenuName, send: Send): Map<string, Item[]> {
+  const groups = new Map<string, Item[]>()
+  for (const command of COMMANDS as readonly (CommandSpec & { id: MenuCommand })[]) {
+    if (command.menu !== menu) continue
+    const { id, label, group, accelerator, registerAccelerator } = command
+    const item: Item = {
+      id,
+      label,
+      ...(accelerator && { accelerator }),
+      ...(registerAccelerator === false && { registerAccelerator }),
+      click: () => send(id),
+    }
+    groups.set(group, [...(groups.get(group) ?? []), item])
+  }
+  return groups
+}
+
+/** The catalog's items for one menu, for use in another one (the context menu). */
+export const commandItems = (menu: MenuName, send: Send): Item[] =>
+  separated([...commandGroups(menu, send).values()])
+
+/** The native menus, built from the command catalog; `send` forwards a command to the renderer. */
+export function menuTemplate({ isDev, send }: { isDev: boolean; send: Send }): Item[] {
+  return MENUS.flatMap((menu) => {
+    const groups = [...commandGroups(menu, send)].flatMap(([name, items]) => [
+      items,
+      ...(NATIVE[menu]?.[name] ?? []),
+    ])
+    if (menu === 'window') groups.push(WINDOW)
+    if (menu === 'view' && isDev) groups.push([{ role: 'toggleDevTools' }])
+    const submenu = separated(groups)
+    return submenu.length > 0 ? [{ label: title(menu), submenu }] : []
+  })
 }

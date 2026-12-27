@@ -5,15 +5,17 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   net,
   protocol,
   safeStorage,
   session,
   shell,
 } from 'electron'
+import { IpcChannel, type MenuCommand } from '@co-write/shared'
 import { buildCsp } from './csp'
 import { registerIpc } from './ipc'
-import { installMenu } from './menu'
+import { menuTemplate } from './menu'
 import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
 import { loadServer, storeServer } from './storage'
@@ -29,6 +31,10 @@ if (!app.requestSingleInstanceLock()) app.exit()
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
+
+/** Menu items that act on the document are forwarded to the focused window's renderer. */
+const sendCommand = (command: MenuCommand): void =>
+  BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command)
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -130,7 +136,9 @@ void app.whenReady().then(async () => {
       },
     },
   })
-  installMenu(Boolean(DEV_URL))
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(menuTemplate({ isDev: Boolean(DEV_URL), send: sendCommand })),
+  )
 
   // Closing windows flushes their drafts; let those writes land before the process exits.
   app.on('will-quit', (event) => {

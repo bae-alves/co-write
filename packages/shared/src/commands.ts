@@ -1,0 +1,73 @@
+/**
+ * Every command the app offers: the one list behind the native menus, the shortcuts and the
+ * renderer's command routing. Order is menu order; a separator goes between groups.
+ */
+export const MENUS = ['file', 'edit', 'format', 'view', 'go', 'window'] as const
+export type MenuName = (typeof MENUS)[number]
+
+export interface CommandSpec {
+  readonly id: string
+  readonly label: string
+  readonly menu: MenuName
+  readonly group: string
+  /** Electron accelerator syntax. */
+  readonly accelerator?: string
+  /** `false`: the shortcut is only shown; the editor's keymap (or a text field) handles the key. */
+  readonly registerAccelerator?: false
+}
+
+export const COMMANDS = [
+  {
+    id: 'open-folder',
+    label: 'Open Folder…',
+    menu: 'file',
+    group: 'open',
+    accelerator: 'Ctrl+O',
+  },
+  { id: 'new-file', label: 'New File…', menu: 'file', group: 'open', accelerator: 'Ctrl+N' },
+  { id: 'save', label: 'Save', menu: 'file', group: 'save', accelerator: 'Ctrl+S' },
+  { id: 'close-file', label: 'Close File', menu: 'file', group: 'close', accelerator: 'Ctrl+W' },
+  {
+    id: 'undo',
+    label: 'Undo',
+    menu: 'edit',
+    group: 'history',
+    accelerator: 'Ctrl+Z',
+    registerAccelerator: false,
+  },
+  {
+    id: 'redo',
+    label: 'Redo',
+    menu: 'edit',
+    group: 'history',
+    accelerator: 'Ctrl+Shift+Z',
+    registerAccelerator: false,
+  },
+  {
+    id: 'toggle-files',
+    label: 'Toggle Files',
+    menu: 'view',
+    group: 'columns',
+    accelerator: 'Ctrl+B',
+  },
+  {
+    id: 'toggle-source',
+    label: 'Toggle Source',
+    menu: 'view',
+    group: 'columns',
+    accelerator: 'Ctrl+Shift+E',
+  },
+  {
+    id: 'toggle-preview',
+    label: 'Toggle Preview',
+    menu: 'view',
+    group: 'columns',
+    accelerator: 'Ctrl+Shift+V',
+  },
+] as const satisfies readonly CommandSpec[]
+
+export type MenuCommand = (typeof COMMANDS)[number]['id']
+
+export function commandById(id: MenuCommand): CommandSpec {
+  return COMMANDS.find((command) => command.id === id)!
+}
