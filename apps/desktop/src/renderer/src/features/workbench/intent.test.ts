@@ -24,6 +24,7 @@ describe('workbench intents', () => {
     expect(state()).toEqual({
       tag: 'ready',
       columns: { files: true, source: true, preview: true },
+      sidebar: 'files',
       dialog: null,
     })
   })
@@ -44,6 +45,20 @@ describe('workbench intents', () => {
       { files: true, source: true, preview: false },
       { files: true, source: true, preview: true },
     ])
+  })
+
+  it('shows another view of the sidebar, and the column it is in', () => {
+    const { intents, state, stored } = setup({ files: false })
+    intents.showSidebar('search')
+    expect(state()).toMatchObject({ sidebar: 'search', columns: { files: true } })
+    expect(stored).toEqual([{ files: true, source: true, preview: true }])
+    intents.showSidebar('outline')
+    intents.toggle('files')
+    expect(state()).toMatchObject({ sidebar: 'outline', columns: { files: false } })
+    intents.openDialog('settings')
+    intents.toggle('files')
+    expect(state()).toMatchObject({ sidebar: 'outline', columns: { files: true } })
+    expect(stored).toHaveLength(3)
   })
 
   it('can hide a column for this window only', () => {

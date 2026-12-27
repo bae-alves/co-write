@@ -4,19 +4,27 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const toggle = vi.hoisted(() => vi.fn())
+const showSidebar = vi.hoisted(() => vi.fn())
 vi.mock('./intent', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  workbenchIntents: { toggle },
+  workbenchIntents: { toggle, showSidebar },
 }))
 
 import { useDocument, type DocumentState } from '@/features/document/model'
 import type { Project } from '@/features/project/model'
-import { useWorkbench } from './model'
-import { ColumnToggles, windowTitle, WindowTitle } from './view'
+import { useWorkbench, type SidebarView } from './model'
+import { ColumnToggles, Sidebar, windowTitle, WindowTitle } from './view'
 
-const show = (files: boolean, source: boolean, preview: boolean) => {
+const show = (
+  files: boolean,
+  source: boolean,
+  preview: boolean,
+  sidebar: SidebarView = 'files',
+) => {
   useWorkbench.setState(useWorkbench.getInitialState(), true)
-  useWorkbench.getState().go({ tag: 'ready', columns: { files, source, preview }, dialog: null })
+  useWorkbench
+    .getState()
+    .go({ tag: 'ready', columns: { files, source, preview }, sidebar, dialog: null })
 }
 
 beforeEach(() => toggle.mockClear())
@@ -67,6 +75,46 @@ describe('ColumnToggles', () => {
     expect(screen.getByRole('button', { name: 'Toggle Files' }).getAttribute('aria-disabled')).toBe(
       'false',
     )
+  })
+})
+
+describe('Sidebar', () => {
+  const views = {
+    files: <button>a.md</button>,
+    search: <button>Find</button>,
+    outline: <button>Intro</button>,
+  }
+  const pressed = () =>
+    screen
+      .getAllByRole('button', { pressed: true })
+      .map((button) => button.getAttribute('aria-label'))
+
+  it('shows one view and keeps the others as they are', () => {
+    show(true, true, true)
+    render(<Sidebar {...views} />)
+    const files = screen.getByText('a.md')
+    expect(pressed()).toEqual(['Files'])
+    expect(screen.queryByRole('button', { name: 'Find' })).toBeNull() // hidden, also from Tab
+    act(() => show(true, true, true, 'search'))
+    expect(pressed()).toEqual(['Search'])
+    expect(screen.getByRole('button', { name: 'Find' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'a.md' })).toBeNull()
+    expect(screen.getByText('a.md')).toBe(files)
+  })
+
+  it('switches between them', () => {
+    show(true, true, true)
+    render(<Sidebar {...views} />)
+    for (const name of ['Outline', 'Search', 'Files'])
+      fireEvent.click(screen.getByRole('button', { name }))
+    expect(showSidebar.mock.calls).toEqual([['outline'], ['search'], ['files']])
+  })
+
+  it('needs no switch for one view', () => {
+    show(true, true, true)
+    render(<Sidebar files={views.files} />)
+    expect(screen.queryByRole('toolbar')).toBeNull()
+    expect(screen.getByRole('button', { name: 'a.md' })).toBeTruthy()
   })
 })
 

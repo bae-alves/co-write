@@ -1,4 +1,5 @@
 import { commandById } from '@co-write/shared'
+import { Files, ListTree, Search } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   Group,
@@ -11,9 +12,10 @@ import {
 } from 'react-resizable-panels'
 import { useDocument, type DocumentState } from '@/features/document/model'
 import { useProject, type Project } from '@/features/project/model'
+import { IconButton } from '@/components/ui/section'
 import { cn } from '@/lib/utils'
 import { canHide, workbenchIntents } from './intent'
-import { useWorkbench, type Column, type Columns } from './model'
+import { useWorkbench, type Column, type Columns, type SidebarView } from './model'
 
 const COLUMNS: readonly { column: Column; label: string }[] = [
   { column: 'files', label: 'Files' },
@@ -68,6 +70,46 @@ export function ColumnToggles() {
         )
       })}
     </div>
+  )
+}
+
+const SIDEBAR = [
+  { view: 'files', label: 'Files', Icon: Files },
+  { view: 'search', label: 'Search', Icon: Search },
+  { view: 'outline', label: 'Outline', Icon: ListTree },
+] as const
+
+/** The files column. The views that don't show stay as they are, hidden, as columns do. */
+export function Sidebar(views: Partial<Record<SidebarView, ReactNode>>) {
+  const shown = useWorkbench((s) => (s.state.tag === 'ready' ? s.state.sidebar : 'files'))
+  const offered = SIDEBAR.filter(({ view }) => views[view])
+  return (
+    <>
+      {offered.length > 1 && (
+        <div
+          role="toolbar"
+          aria-label="Sidebar"
+          className="flex shrink-0 items-center gap-0.5 px-1.5 pt-1"
+        >
+          {offered.map(({ view, label, Icon }) => (
+            <IconButton
+              key={view}
+              label={label}
+              aria-pressed={view === shown}
+              className={cn(view === shown && 'bg-raised text-primary')}
+              onClick={() => workbenchIntents.showSidebar(view)}
+            >
+              <Icon />
+            </IconButton>
+          ))}
+        </div>
+      )}
+      {offered.map(({ view }) => (
+        <div key={view} hidden={view !== shown} className="flex min-h-0 flex-1 flex-col">
+          {views[view]}
+        </div>
+      ))}
+    </>
   )
 }
 

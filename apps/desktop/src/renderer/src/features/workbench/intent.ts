@@ -4,6 +4,7 @@ import {
   type Column,
   type Columns,
   type DialogKind,
+  type SidebarView,
   type Workbench,
 } from './model'
 import { workbenchRepository, type WorkbenchRepository } from './repository'
@@ -31,6 +32,7 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
     const next = {
       tag: 'ready' as const,
       columns: sane({ ...DEFAULT_COLUMNS, ...repository.loadColumns() }),
+      sidebar: 'files' as const,
       dialog: null,
     }
     model.getState().go(next)
@@ -66,6 +68,12 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
     /** Makes a column visible (e.g. opening a file brings the source back). */
     reveal(column: Column): void {
       this.setVisible(column, true)
+    },
+
+    /** Shows `view` in the files column, and that column if it is hidden. */
+    showSidebar(sidebar: SidebarView): void {
+      model.getState().go({ ...ready(), sidebar })
+      this.reveal('files')
     },
 
     openDialog(kind: DialogKind, path: string | null = null): void {

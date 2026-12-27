@@ -9,7 +9,7 @@ import { settingsIntents } from '@/features/settings/intent'
 import { projectIntents } from '@/features/project/intent'
 import { FilesView } from '@/features/project/view'
 import { SharedDocsView } from '@/features/shared-docs/view'
-import { WindowTitle, Workbench } from '@/features/workbench/view'
+import { Sidebar, WindowTitle, Workbench } from '@/features/workbench/view'
 import { Dialogs } from './dialogs'
 import { StatusBar } from './StatusBar'
 import { Toolbar } from './Toolbar'
@@ -40,10 +40,14 @@ export function App() {
       <Toolbar />
       <Workbench
         files={
-          <>
-            <FilesView />
-            <SharedDocsView />
-          </>
+          <Sidebar
+            files={
+              <>
+                <FilesView />
+                <SharedDocsView />
+              </>
+            }
+          />
         }
         source={<SourceView />}
         preview={<PreviewView />}
