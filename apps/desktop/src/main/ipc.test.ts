@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { createHash, generateKeyPairSync, verify } from 'node:crypto'
 import {
   mkdir,
@@ -20,11 +21,13 @@ import {
   type KeyInfo,
   type OAuthCode,
   type ProjectInfo,
+  type SearchResults,
   type SignedLogin,
 } from '@co-write/shared'
 import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { isTrustedSender, registerIpc, UntrustedSenderError } from './ipc'
+import { searchFiles, type SearchJob } from './search'
 import { credentialsFile } from './storage'
 
 const APP = 'app://co-write'
@@ -66,6 +69,8 @@ let savePick: string | null
 let saveSuggestions: string[]
 let opened: string[]
 let recent: string[]
+let searches: { job: SearchJob; stopped: boolean }[]
+let searchTakes: number
 let menus: MenuItemConstructorOptions[][]
 let menuChoice: string | null
 let revealed: string[]
@@ -103,6 +108,8 @@ beforeEach(async () => {
   saveSuggestions = []
   opened = []
   recent = []
+  searches = []
+  searchTakes = 0
   menus = []
   menuChoice = null
   revealed = []
@@ -139,6 +146,18 @@ beforeEach(async () => {
       add: async (path: string) => void recent.push(path),
       list: async () => [{ id: '0123456789abcdef', name: 'project', path: '~/project' }],
       find: async (id: string) => (id === '0123456789abcdef' ? root : null),
+    },
+    // Plays the worker: the same code, but in this thread.
+    startSearch: (job: SearchJob) => {
+      const worker = new EventEmitter()
+      const search = { job, stopped: false }
+      searches.push(search)
+      setTimeout(() => {
+        if (search.stopped) return
+        for (const found of searchFiles(job)) worker.emit('message', found)
+        worker.emit('exit', 0)
+      }, searchTakes)
+      return Object.assign(worker, { terminate: async () => (search.stopped = true) })
     },
     trashItem: async (path: string) => {
       trashed.push(path)
@@ -431,6 +450,73 @@ describe('registerIpc', () => {
         await expect(call(IpcChannel.openRecent, id)).rejects.toThrow()
       }
       await expect(call(IpcChannel.readFile, 'readme.md')).rejects.toThrow('No project')
+    })
+  })
+
+  describe('searching', () => {
+    const query = { text: 'hi', regex: false, caseSensitive: false, wholeWord: false }
+    const search = (change = {}, open: unknown = null) =>
+      call(IpcChannel.searchProject, { ...query, ...change }, open) as Promise<SearchResults>
+
+    it('goes through the documents of the folder, not its images or hidden files', async () => {
+      await mkdir(join(root, 'docs'))
+      await writeFile(join(root, 'docs/flow.mmd'), '%% hi')
+      await writeFile(join(root, 'logo.svg'), '<svg><!-- hi --></svg>')
+      await writeFile(join(root, 'photo.png'), 'hi')
+      await writeFile(join(root, '.hidden.md'), 'hi')
+      await symlink(join(base, 'outside.md'), join(root, 'link.md'))
+      await call(IpcChannel.openProject)
+      const { files, truncated } = await search()
+      expect(files.map(({ path }) => path)).toEqual(['docs/flow.mmd', 'logo.svg', 'readme.md'])
+      expect(files[2]!.matches).toEqual([
+        { line: 1, col: 3, length: 2, before: '# ', match: 'hi', after: '' },
+      ])
+      expect(truncated).toBe(false)
+      expect(await search({ text: 'secret' })).toEqual({ files: [], truncated: false })
+    })
+
+    it('takes the text of the open document as it is on screen', async () => {
+      await call(IpcChannel.openProject)
+      const found = await search({ text: 'typed' }, { path: 'readme.md', content: 'just typed' })
+      expect(found.files).toMatchObject([{ path: 'readme.md', matches: [{ col: 6 }] }])
+    })
+
+    it('file mode: looks at that file only', async () => {
+      await writeFile(join(root, 'other.md'), 'hi')
+      ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
+      expect((await search()).files.map(({ path }) => path)).toEqual(['readme.md'])
+    })
+
+    it('needs a project and a sound query, before any work', async () => {
+      await expect(search()).rejects.toThrow('No project is open')
+      await call(IpcChannel.openProject)
+      await expect(search({ text: '' })).rejects.toThrow()
+      await expect(search({ text: '(', regex: true })).rejects.toThrow('Unterminated group')
+      await expect(search({}, { path: '', content: '' })).rejects.toThrow()
+      expect(searches).toEqual([])
+    })
+
+    it('stops the last search of a window when it starts another', async () => {
+      await call(IpcChannel.openProject)
+      searchTakes = 50
+      const first = search()
+      while (searches.length === 0) await new Promise((resolve) => setTimeout(resolve, 1))
+      const second = search({ text: 'read' })
+      expect(await first).toEqual({ files: [], truncated: true })
+      expect((await second).files).toEqual([])
+      expect(searches.map(({ stopped }) => stopped)).toEqual([true, false])
+      // However many there are.
+      const three = [search(), search(), search()]
+      for (const stopped of three.slice(0, 2)) expect(await stopped).toMatchObject({ files: [] })
+      const last = search({ text: 'read' })
+      expect(await three[2]).toEqual({ files: [], truncated: true })
+      await last
+      // Also one that is still listing the files.
+      const before = searches.length
+      const [third, fourth] = [search(), search()]
+      expect(await third).toEqual({ files: [], truncated: true })
+      expect((await fourth).files).toHaveLength(1)
+      expect(searches).toHaveLength(before + 1)
     })
   })
 

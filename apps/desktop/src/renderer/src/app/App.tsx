@@ -8,6 +8,7 @@ import { serverStatusIntents } from '@/features/server-status/intent'
 import { settingsIntents } from '@/features/settings/intent'
 import { projectIntents } from '@/features/project/intent'
 import { FilesView } from '@/features/project/view'
+import { SearchView } from '@/features/search/view'
 import { SharedDocsView } from '@/features/shared-docs/view'
 import { Sidebar, WindowTitle, Workbench } from '@/features/workbench/view'
 import { Dialogs } from './dialogs'
@@ -47,6 +48,7 @@ export function App() {
                 <SharedDocsView />
               </>
             }
+            search={<SearchView />}
           />
         }
         source={<SourceView />}

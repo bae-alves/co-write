@@ -64,6 +64,13 @@ export const COMMANDS = [
   { id: 'find', label: 'Find…', menu: 'edit', group: 'search', accelerator: 'Ctrl+F' },
   { id: 'replace', label: 'Replace…', menu: 'edit', group: 'search', accelerator: 'Ctrl+H' },
   {
+    id: 'find-in-files',
+    label: 'Find in Files…',
+    menu: 'edit',
+    group: 'search',
+    accelerator: 'Ctrl+Shift+F',
+  },
+  {
     id: 'bold',
     label: 'Bold',
     menu: 'format',

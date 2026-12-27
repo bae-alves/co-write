@@ -27,6 +27,7 @@ import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
 import { openRecent } from './recent'
 import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
 import { loadRemoteImages, loadServer, storeRemoteImages, storeServer } from './storage'
+import createSearchWorker from './search-worker?nodeWorker'
 import icon from '../../resources/icon.png?asset'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL']
@@ -214,6 +215,7 @@ void app.whenReady().then(async () => {
     revealFile: (path) => shell.showItemInFolder(path),
     copyText: (text) => clipboard.writeText(text),
     recent,
+    startSearch: (job) => createSearchWorker({ workerData: job }),
     trashItem: (path) => shell.trashItem(path),
     setSpellcheckLanguages: (languages) =>
       session.defaultSession.setSpellCheckerLanguages([...languages]),

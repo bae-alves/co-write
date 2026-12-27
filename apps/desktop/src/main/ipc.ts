@@ -21,6 +21,8 @@ import {
   type ProjectChange,
   type ProjectInfo,
   type SpellcheckLanguage,
+  OpenTextSchema,
+  SearchQuerySchema,
 } from '@co-write/shared'
 import type {
   BrowserWindow,
@@ -29,6 +31,7 @@ import type {
   MenuItemConstructorOptions,
   WebContents,
 } from 'electron'
+import type { Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import { fileMenuTemplate } from './file-menu'
 import {
@@ -57,8 +60,10 @@ import {
   trashProjectFile,
   watchProject,
   writeProjectAsset,
+  documentPaths,
 } from './project'
 import type { RecentFolders } from './recent'
+import { checkQuery, runSearch, type SearchJob } from './search'
 import {
   credentialsFile,
   docStateFile,
@@ -128,6 +133,8 @@ export interface IpcDeps {
   /** Shows a file in the system's file manager. */
   readonly revealFile: (absolute: string) => void
   readonly copyText: (text: string) => void
+  /** Has a worker go through the files. */
+  readonly startSearch: (job: SearchJob) => Pick<Worker, 'on' | 'terminate'>
   /** Moves a file to the system trash. */
   readonly trashItem: (absolute: string) => Promise<void>
   readonly setSpellcheckLanguages: (languages: readonly SpellcheckLanguage[]) => void
@@ -168,6 +175,8 @@ export function registerIpc(deps: IpcDeps): {
     return server ? credentialsFile(deps.userDataDir, server) : null
   }
   const writes = new Set<Promise<void>>()
+  /** By window. */
+  const searches = new Map<number, AbortController>()
 
   /** Registers a handler that checks the sender and parses its arguments before running. */
   const handle = <Schema extends z.ZodType<readonly unknown[]>, Result>(
@@ -321,6 +330,27 @@ export function registerIpc(deps: IpcDeps): {
       await renameProjectFile(root, from, to)
       const draft = (path: string) => docStateFile(docStateDir, { kind: 'local', path }, root)
       await moveBytes(draft(from), draft(to))
+    },
+  )
+
+  handle(
+    IpcChannel.searchProject,
+    z.tuple([SearchQuerySchema, OpenTextSchema.nullable()]),
+    async (event, [query, open]) => {
+      const project = projectOf(event)
+      const { sender } = event
+      checkQuery(query)
+      searches.get(sender.id)?.abort()
+      const abort = new AbortController()
+      searches.set(sender.id, abort)
+      try {
+        const paths = documentPaths((await info(project)).tree)
+        if (abort.signal.aborted) return { files: [], truncated: true }
+        const worker = deps.startSearch({ root: project.root, paths, query, open })
+        return await runSearch(worker, abort.signal)
+      } finally {
+        if (searches.get(sender.id) === abort) searches.delete(sender.id)
+      }
     },
   )
 

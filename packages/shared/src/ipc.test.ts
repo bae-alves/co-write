@@ -10,6 +10,7 @@ import {
   MAX_FILE_BYTES,
   MenuCommandSchema,
   RelativePathSchema,
+  SearchQuerySchema,
   ServerUrlSchema,
   SpellcheckLanguagesSchema,
 } from './ipc'
@@ -25,6 +26,16 @@ describe('IPC payload schemas', () => {
   it('limits file content in UTF-8 bytes, as reading does', () => {
     expect(FileContentSchema.safeParse('a'.repeat(MAX_FILE_BYTES)).success).toBe(true)
     expect(FileContentSchema.safeParse('語'.repeat(MAX_FILE_BYTES / 3 + 1)).success).toBe(false)
+  })
+
+  it('takes a text of one line to search for, and every option', () => {
+    const query = { text: 'a', regex: false, caseSensitive: false, wholeWord: true }
+    const ok = (value: unknown) => SearchQuerySchema.safeParse(value).success
+    expect(ok(query)).toBe(true)
+    expect(ok({ ...query, text: '' })).toBe(false)
+    expect(ok({ ...query, text: 'a'.repeat(1001) })).toBe(false)
+    expect(ok({ ...query, regex: undefined })).toBe(false)
+    expect(ok({ ...query, root: '/' })).toBe(false)
   })
 
   it('accepts exactly the two doc ref shapes', () => {

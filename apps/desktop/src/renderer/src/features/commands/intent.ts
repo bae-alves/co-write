@@ -4,6 +4,7 @@ import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { projectIntents } from '@/features/project/intent'
 import { quickOpenIntents } from '@/features/quick-open/intent'
+import { searchIntents } from '@/features/search/intent'
 import { settingsIntents } from '@/features/settings/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { commandsRepository, type CommandsRepository } from './repository'
@@ -69,6 +70,7 @@ export const commandIntents = createCommandIntents({
     redo: history('redo'),
     find: () => editorIntents.run('find'),
     replace: () => editorIntents.run('replace'),
+    'find-in-files': () => searchIntents.show(),
     'go-back': () => void documentIntents.back(),
     'go-forward': () => void documentIntents.forward(),
     'quick-open': () => quickOpenIntents.show(),

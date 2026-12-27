@@ -45,6 +45,7 @@ describe('command catalog', () => {
     ['replace', 'edit', 'Ctrl+H'],
     ['go-to-line', 'go', 'Ctrl+G'],
     ['quick-open', 'go', 'Ctrl+P'],
+    ['find-in-files', 'edit', 'Ctrl+Shift+F'],
     ['go-back', 'go', 'Ctrl+Alt+-'],
     ['go-forward', 'go', 'Ctrl+Shift+-'],
     ['settings', 'file', 'Ctrl+,'],

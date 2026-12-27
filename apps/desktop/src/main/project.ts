@@ -85,6 +85,12 @@ export async function launchTarget(
   return null
 }
 
+/** The paths of the text documents in `tree`, in its order. */
+export const documentPaths = (tree: readonly FileNode[]): string[] =>
+  tree.flatMap(({ kind, path, children = [] }) =>
+    kind === 'dir' ? documentPaths(children) : isTextFile(path) ? [path] : [],
+  )
+
 async function checkFile(absolute: string, path: string, maxBytes: number): Promise<void> {
   const info = await stat(absolute).catch((error: NodeJS.ErrnoException) => {
     throw error.code === 'ENOENT' ? new Error(`There is no file ${path}`) : error

@@ -9,6 +9,7 @@ import { assetIntents } from '@/features/assets/intent'
 import { documentIntents } from '@/features/document/intent'
 import { localPath, useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
+import type { Place } from '@/kit/editor-handle'
 import { message, remoteMessage } from '@/kit/errors'
 import { hasFile } from '@/kit/file-tree'
 import { useProject, type Project } from './model'
@@ -18,7 +19,7 @@ export interface ProjectDeps {
   readonly model: typeof useProject
   readonly repository: ProjectRepository
   readonly documents: {
-    openLocal(path: string): Promise<void>
+    openLocal(path: string, at?: Place): Promise<void>
     fileChangedOnDisk(path: string): Promise<void>
     close(): Promise<void>
     /** Closes the open document and forgets the files of the project. */
@@ -190,9 +191,10 @@ export function createProjectIntents({
       go({ ...now, collapsed })
     },
 
-    async openFile(path: string): Promise<void> {
+    /** Opens a listed file, with the cursor at `at`. */
+    async openFile(path: string, at?: Place): Promise<void> {
       revealSource()
-      await documents.openLocal(path)
+      await documents.openLocal(path, at)
     },
 
     /** Creates `name` in the project and opens it. Returns an error message, or null. */

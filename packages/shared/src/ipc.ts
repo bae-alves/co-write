@@ -154,6 +154,46 @@ export interface OpenedFile {
   readonly path: string
 }
 
+/** What to look for in the documents of a project. */
+export const SearchQuerySchema = z
+  .object({
+    text: z.string().min(1).max(1000),
+    /** `text` is a regular expression, matched line by line. */
+    regex: z.boolean(),
+    caseSensitive: z.boolean(),
+    wholeWord: z.boolean(),
+  })
+  .strict()
+export type SearchQuery = z.infer<typeof SearchQuerySchema>
+
+/** The open document as it is on screen, which may not be saved. */
+export const OpenTextSchema = z
+  .object({ path: RelativePathSchema, content: FileContentSchema })
+  .strict()
+export type OpenText = z.infer<typeof OpenTextSchema>
+
+export interface SearchMatch {
+  /** Counting from 1, as `col`. */
+  readonly line: number
+  readonly col: number
+  readonly length: number
+  /** The line it is on, for showing: `before`, `match` and `after` are cut if they are long. */
+  readonly before: string
+  readonly match: string
+  readonly after: string
+}
+
+export interface FileMatches {
+  readonly path: string
+  readonly matches: readonly SearchMatch[]
+}
+
+export interface SearchResults {
+  readonly files: readonly FileMatches[]
+  /** There may be more: too much was found, or it took too long. */
+  readonly truncated: boolean
+}
+
 export type ProjectChange =
   | { readonly kind: 'tree'; readonly tree: readonly FileNode[] }
   | { readonly kind: 'file'; readonly path: string }
@@ -197,6 +237,11 @@ export interface CoWriteApi {
   showFileMenu(path: string): Promise<FileMenuChoice | null>
   /** Whether pages may load https images. Every window reloads if that is news, as with `setServer`. */
   setRemoteImages(allowed: boolean): Promise<void>
+  /**
+   * Searches the documents of the project, or the one file that is open, with the text in `open`
+   * instead of what is on disk. Stops the last search of this window if that is still going.
+   */
+  searchProject(query: SearchQuery, open: OpenText | null): Promise<SearchResults>
   /** The bytes of an image in the project, also when only one file of the folder is open. */
   readAsset(path: string): Promise<Uint8Array>
   /** Stores a new image in the open folder. Fails if the file exists. */

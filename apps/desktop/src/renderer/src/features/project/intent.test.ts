@@ -1,5 +1,6 @@
 import type { FileMenuChoice, ProjectInfo } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Place } from '@/kit/editor-handle'
 import { createProjectIntents, normalizeFileName } from './intent'
 import { useProject } from './model'
 import type { ProjectRepository } from './repository'
@@ -38,7 +39,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     ...overrides,
   }
   const documents = {
-    openLocal: vi.fn(async () => {}),
+    openLocal: vi.fn<(path: string, at?: Place) => Promise<void>>(async () => {}),
     fileChangedOnDisk: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     whileMoving: vi.fn(async (_to: string, move: () => Promise<void>) => move()),
@@ -111,7 +112,7 @@ describe('project intents', () => {
       expect(state()).toMatchObject({ tag: 'open', name: 'other', file: 'readme.md' })
       expect(kit.documents.leaveProject).toHaveBeenCalledOnce()
       expect(kit.assets.clear).toHaveBeenCalledOnce()
-      expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('readme.md')
+      expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('readme.md', undefined)
       expect(kit.documents.leaveProject.mock.invocationCallOrder[0]).toBeLessThan(
         kit.documents.openLocal.mock.invocationCallOrder[0]!,
       )
@@ -127,7 +128,7 @@ describe('project intents', () => {
       await kit.intents.pickFile()
       expect(state()).toEqual(before)
       expect(kit.assets.clear).not.toHaveBeenCalled()
-      expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('docs/a.md')
+      expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('docs/a.md', undefined)
     })
 
     it('changes nothing if cancelled, and says why it could not be opened', async () => {
@@ -321,7 +322,7 @@ describe('project intents', () => {
     await intents.restore()
     expect(state()).toMatchObject({ tag: 'open', file: 'readme.md', tree: fileMode.tree })
     expect(hideFiles).toHaveBeenCalled()
-    expect(documents.openLocal).toHaveBeenCalledWith('readme.md')
+    expect(documents.openLocal).toHaveBeenCalledWith('readme.md', undefined)
     expect(await intents.createFile('other')).toBe('Open a folder first.')
     await intents.trashFile('readme.md')
     expect(vi.mocked(repository.trashFile)).not.toHaveBeenCalled()
@@ -359,7 +360,12 @@ describe('project intents', () => {
     const { intents, documents, revealSource } = setup()
     await intents.openFile('docs/a.md')
     expect(revealSource).toHaveBeenCalled()
-    expect(documents.openLocal).toHaveBeenCalledWith('docs/a.md')
+    expect(documents.openLocal).toHaveBeenLastCalledWith('docs/a.md', undefined)
+    await intents.openFile('docs/a.md', { line: 3, match: { col: 2, length: 4 } })
+    expect(documents.openLocal).toHaveBeenLastCalledWith('docs/a.md', {
+      line: 3,
+      match: { col: 2, length: 4 },
+    })
   })
 
   it('creates and opens a new file', async () => {
@@ -367,7 +373,7 @@ describe('project intents', () => {
     await intents.openFolder()
     expect(await intents.createFile('ideas/today')).toBeNull()
     expect(repository.createFile).toHaveBeenCalledWith('ideas/today.md')
-    expect(documents.openLocal).toHaveBeenCalledWith('ideas/today.md')
+    expect(documents.openLocal).toHaveBeenCalledWith('ideas/today.md', undefined)
   })
 
   it('explains why a file could not be created', async () => {
@@ -418,7 +424,7 @@ describe('trashing files', () => {
     openPath.mockReturnValue('readme.md')
     await intents.trashFile('readme.md')
     expect(state()).toMatchObject({ tree: info.tree, error: 'Failed to move item' })
-    expect(documents.openLocal).toHaveBeenCalledWith('readme.md')
+    expect(documents.openLocal).toHaveBeenCalledWith('readme.md', undefined)
     intents.applyChange({ kind: 'tree', tree: info.tree })
     expect(state()).toMatchObject({ error: null })
   })
@@ -434,7 +440,10 @@ describe('the menu of a file', () => {
   }
 
   it('opens the file, asks for a new name or trashes it', async () => {
-    expect((await choosing('open')).documents.openLocal).toHaveBeenCalledWith('docs/a.md')
+    expect((await choosing('open')).documents.openLocal).toHaveBeenCalledWith(
+      'docs/a.md',
+      undefined,
+    )
     expect((await choosing('rename')).askForName).toHaveBeenCalledExactlyOnceWith('docs/a.md')
     expect((await choosing('trash')).repository.trashFile).toHaveBeenCalledWith('docs/a.md')
   })
