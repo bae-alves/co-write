@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CredentialsSchema, ServerUrlSchema, type Credentials, type DocRef } from '@co-write/shared'
+import { z } from 'zod'
 
 /**
  * Where a document's Yjs state lives on disk. Local files are keyed by project root + path, so
@@ -40,21 +41,38 @@ export async function removeFile(file: string): Promise<void> {
 }
 
 /** The chosen server, kept as `{ "url": origin }`; null when none was chosen or the file is unreadable. */
-export async function loadServer(file: string): Promise<string | null> {
+/** A small JSON file; null if it is missing or doesn't hold what `schema` says. */
+async function loadJson<T>(file: string, schema: z.ZodType<T>): Promise<T | null> {
   const bytes = await loadBytes(file)
   if (!bytes) return null
   try {
-    const parsed = ServerUrlSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)).url)
-    return parsed.success ? parsed.data : null
+    return schema.safeParse(JSON.parse(new TextDecoder().decode(bytes))).data ?? null
   } catch {
     return null
   }
 }
 
+const storeJson = (file: string, value: unknown): Promise<void> =>
+  storeBytes(file, new TextEncoder().encode(JSON.stringify(value)))
+
+const ServerFileSchema = z.object({ url: ServerUrlSchema })
+
+export const loadServer = async (file: string): Promise<string | null> =>
+  (await loadJson(file, ServerFileSchema))?.url ?? null
+
 export async function storeServer(file: string, url: string | null): Promise<void> {
   if (url === null) return removeFile(file)
-  await storeBytes(file, new TextEncoder().encode(JSON.stringify({ url })))
+  await storeJson(file, { url })
 }
+
+const RemoteImagesFileSchema = z.object({ allowed: z.boolean() })
+
+/** Main's copy of the setting, which the first page's CSP already needs. */
+export const loadRemoteImages = async (file: string): Promise<boolean> =>
+  (await loadJson(file, RemoteImagesFileSchema))?.allowed ?? false
+
+export const storeRemoteImages = (file: string, allowed: boolean): Promise<void> =>
+  storeJson(file, { allowed })
 
 /** Each server's session lives in its own file, so switching servers never mixes them up. */
 export function credentialsFile(dir: string, server: string): string {

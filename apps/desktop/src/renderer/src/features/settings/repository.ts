@@ -10,6 +10,8 @@ export interface SettingsRepository {
   onChange(listener: (raw: unknown) => void): () => void
   /** Spelling is checked by Chromium, which takes its languages from main. */
   checkSpelling(languages: readonly SpellcheckLanguage[]): void
+  /** Main decides what pages may load. It reloads every window if this changes. */
+  allowRemoteImages(allowed: boolean): void
 }
 
 const KEY = 'co-write.settings'
@@ -43,6 +45,10 @@ export function createSettingsRepository(storage: Storage | undefined): Settings
     checkSpelling: (languages) =>
       void desktopApi()
         ?.setSpellcheckLanguages(languages)
+        .catch(() => {}),
+    allowRemoteImages: (allowed) =>
+      void desktopApi()
+        ?.setRemoteImages(allowed)
         .catch(() => {}),
   }
 }

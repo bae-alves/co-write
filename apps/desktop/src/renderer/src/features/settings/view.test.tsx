@@ -40,6 +40,7 @@ describe('SettingsFields', () => {
     ['Wrap long lines', 'wrap'],
     ['Line numbers', 'lineNumbers'],
     ['Check spelling', 'spellcheck'],
+    ['Load remote images', 'remoteImages'],
     ['Indent with spaces', 'insertSpaces'],
   ] as const)('switches “%s”', (label, key) => {
     show({ [key]: true })

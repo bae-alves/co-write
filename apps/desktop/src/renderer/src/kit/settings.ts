@@ -15,6 +15,8 @@ const fields = {
   spellcheck: z.boolean(),
   /** To check spelling in, while `spellcheck` is on. */
   languages: SpellcheckLanguagesSchema,
+  /** Load https images in the preview, which tells their hosts who is reading. */
+  remoteImages: z.boolean(),
 }
 const SettingsSchema = z.object(fields)
 
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lineNumbers: true,
   spellcheck: true,
   languages: ['en-US'],
+  remoteImages: false,
 }
 
 /** Stored settings, with the default for every value that is missing or makes no sense. */

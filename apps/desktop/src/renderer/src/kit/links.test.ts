@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { resolveLink } from './links'
+import { remoteHost, resolveLink } from './links'
+
+describe('remoteHost', () => {
+  it.each([
+    ['https://img.example/a.png?x=1', 'img.example'],
+    ['HTTP://img.example:8080/a.png', 'img.example:8080'],
+    ['https://user:secret@img.example/a.png', 'img.example'],
+  ])('names the host of %s', (src, host) => {
+    expect(remoteHost(src)).toBe(host)
+  })
+
+  it.each([
+    'a.png',
+    '../img/a.png',
+    '/a.png',
+    'data:image/png;base64,AA',
+    'app://co-write/a.png',
+    '',
+    'https://',
+  ])('is null for %j', (src) => {
+    expect(remoteHost(src)).toBeNull()
+  })
+})
 
 describe('resolveLink', () => {
   it.each([

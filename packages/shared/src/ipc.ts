@@ -146,6 +146,8 @@ export interface CoWriteApi {
   createFile(path: string): Promise<void>
   /** Moves a Markdown file to the system trash, where the user can restore it from. */
   trashFile(path: string): Promise<void>
+  /** Whether pages may load https images. Every window reloads if that is news, as with `setServer`. */
+  setRemoteImages(allowed: boolean): Promise<void>
   /** Opens a web or mail address in the system's default program. */
   openExternal(url: string): Promise<void>
   loadDocState(ref: DocRef): Promise<Uint8Array | null>

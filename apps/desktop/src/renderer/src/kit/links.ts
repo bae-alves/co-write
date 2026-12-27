@@ -6,6 +6,11 @@ export type LinkTarget =
   | { readonly kind: 'file'; readonly path: string; readonly id: string | null }
   | { readonly kind: 'external'; readonly url: string }
 
+/** The host an image would be loaded from; null if it isn't a web address. */
+export function remoteHost(src: string): string | null {
+  return /^https?:/i.test(src) && URL.canParse(src) ? new URL(src).host : null
+}
+
 /** `path`, relative to the folder of `from`, as a path from the project root; null if it leaves it. */
 export function resolvePath(path: string, from: string): string | null {
   const parts = path.startsWith('/') ? [] : from.split('/').slice(0, -1)

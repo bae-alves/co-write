@@ -21,7 +21,7 @@ import { menuTemplate } from './menu'
 import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
 import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
-import { loadServer, storeServer } from './storage'
+import { loadRemoteImages, loadServer, storeRemoteImages, storeServer } from './storage'
 import icon from '../../resources/icon.png?asset'
 
 const DEV_URL = process.env['ELECTRON_RENDERER_URL']
@@ -84,7 +84,13 @@ void app.whenReady().then(async () => {
   // The server the user chose; the CSP lets the renderer reach it and nothing else.
   const serverFile = join(app.getPath('userData'), 'server.json')
   let server = await loadServer(serverFile)
-  const csp = () => buildCsp({ dev: Boolean(DEV_URL), serverOrigin: server })
+  const remoteImagesFile = join(app.getPath('userData'), 'remote-images.json')
+  let remoteImages = await loadRemoteImages(remoteImagesFile)
+  const csp = () => buildCsp({ dev: Boolean(DEV_URL), serverOrigin: server, remoteImages })
+  /** A page keeps the CSP it loaded with, so a change of it only counts after this. */
+  const reloadWindows = () => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.reload()
+  }
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp()] },
@@ -154,8 +160,15 @@ void app.whenReady().then(async () => {
       async change(url) {
         await storeServer(serverFile, url)
         server = url
-        // A page keeps the CSP it loaded with: reload so every window may reach the new server.
-        for (const win of BrowserWindow.getAllWindows()) win.webContents.reload()
+        reloadWindows()
+      },
+    },
+    remoteImages: {
+      current: () => remoteImages,
+      async change(allowed) {
+        remoteImages = allowed // first: other windows are about to ask for the same
+        await storeRemoteImages(remoteImagesFile, allowed)
+        reloadWindows()
       },
     },
   })

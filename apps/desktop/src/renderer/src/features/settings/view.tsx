@@ -72,6 +72,7 @@ const SWITCHES: readonly { key: Switch; label: string }[] = [
   { key: 'insertSpaces', label: 'Indent with spaces' },
   { key: 'wrap', label: 'Wrap long lines' },
   { key: 'lineNumbers', label: 'Line numbers' },
+  { key: 'remoteImages', label: 'Load remote images' },
   { key: 'spellcheck', label: 'Check spelling' },
 ]
 

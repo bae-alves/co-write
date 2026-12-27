@@ -9,6 +9,7 @@ function setup(saved: unknown = null) {
     load: vi.fn(() => saved),
     store: vi.fn(),
     checkSpelling: vi.fn(),
+    allowRemoteImages: vi.fn(),
     onChange: vi.fn((listener: (raw: unknown) => void) => {
       otherWindow = listener
       return () => void (otherWindow = null)
@@ -87,6 +88,27 @@ describe('settings intents', () => {
     expect(repository.checkSpelling).toHaveBeenLastCalledWith([])
     intents.toggle('spellcheck')
     expect(repository.checkSpelling).toHaveBeenLastCalledWith(['fr-FR'])
+  })
+
+  it('tells main whether remote images may load, at the start and when it changes', () => {
+    const { intents, repository, changeElsewhere } = setup()
+    intents.start()
+    expect(repository.allowRemoteImages).toHaveBeenCalledExactlyOnceWith(false)
+    intents.update({ fontSize: 20 })
+    expect(repository.allowRemoteImages).toHaveBeenCalledOnce()
+    intents.toggle('remoteImages')
+    expect(repository.allowRemoteImages).toHaveBeenLastCalledWith(true)
+    changeElsewhere(DEFAULT_SETTINGS)
+    expect(repository.allowRemoteImages).toHaveBeenLastCalledWith(false)
+    expect(repository.allowRemoteImages).toHaveBeenCalledTimes(3)
+  })
+
+  it('stores the choice before main reloads the window for it', () => {
+    const { intents, repository } = setup()
+    intents.start()
+    intents.toggle('remoteImages')
+    const stored = repository.store.mock.invocationCallOrder[0] ?? Infinity
+    expect(stored).toBeLessThan(repository.allowRemoteImages.mock.invocationCallOrder[1] ?? 0)
   })
 
   it('switches a language on and off', () => {

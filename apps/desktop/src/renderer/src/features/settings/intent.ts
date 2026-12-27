@@ -15,13 +15,19 @@ export type Switch = {
 
 export function createSettingsIntents({ model, repository }: SettingsDeps) {
   const current = () => model.getState().state.settings
+  /** What main was told last. It hears about spelling and images at the start and on a change. */
   let checked: string | null = null
+  let allowed: boolean | null = null
+  const tellMain = ({ spellcheck, languages, remoteImages }: Settings) => {
+    const check = spellcheck ? languages : []
+    if (check.join() !== checked) repository.checkSpelling(check)
+    checked = check.join()
+    if (remoteImages !== allowed) repository.allowRemoteImages(remoteImages)
+    allowed = remoteImages
+  }
   const adopt = (settings: Settings) => {
     model.getState().go({ tag: 'ready', settings })
-    const languages = settings.spellcheck ? settings.languages : []
-    if (languages.join() === checked) return
-    checked = languages.join()
-    repository.checkSpelling(languages)
+    tellMain(settings)
   }
 
   return {
@@ -37,8 +43,8 @@ export function createSettingsIntents({ model, repository }: SettingsDeps) {
       const next = withChange(before, change)
       const changes = Object.keys(change) as (keyof Settings)[]
       if (!next || changes.every((key) => next[key] === before[key])) return
+      repository.store(next) // first: main may reload this window
       adopt(next)
-      repository.store(next)
     },
 
     toggle(key: Switch): void {

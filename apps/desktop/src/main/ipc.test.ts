@@ -45,6 +45,7 @@ let keyFilePick: string | null
 let opened: string[]
 let trashed: string[]
 let spelling: (readonly string[])[]
+let remoteImages: boolean[]
 
 function fakeEvent(url = FILE_URL, mainFrame = true): IpcMainInvokeEvent {
   const frame = { url }
@@ -72,6 +73,7 @@ beforeEach(async () => {
   opened = []
   trashed = []
   spelling = []
+  remoteImages = []
   ipc = registerIpc({
     ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
     windowFor: () => null,
@@ -99,6 +101,10 @@ beforeEach(async () => {
     server: {
       current: () => server,
       change: async (url: string | null) => void (server = url),
+    },
+    remoteImages: {
+      current: () => remoteImages.at(-1) ?? false,
+      change: async (allowed: boolean) => void remoteImages.push(allowed),
     },
   } as never)
 })
@@ -140,6 +146,19 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.setSpellcheckLanguages, ['xx-XX'])).rejects.toThrow()
     await expect(call(IpcChannel.setSpellcheckLanguages, 'en-US')).rejects.toThrow()
     expect(spelling).toEqual([['pt-BR', 'en-US']])
+  })
+
+  it('changes whether remote images load only when that is news, as it reloads the windows', async () => {
+    await call(IpcChannel.setRemoteImages, false)
+    expect(remoteImages).toEqual([])
+    await call(IpcChannel.setRemoteImages, true)
+    await call(IpcChannel.setRemoteImages, true)
+    expect(remoteImages).toEqual([true])
+    await call(IpcChannel.setRemoteImages, false)
+    expect(remoteImages).toEqual([true, false])
+    await expect(call(IpcChannel.setRemoteImages, 'true')).rejects.toThrow()
+    await expect(call(IpcChannel.setRemoteImages)).rejects.toThrow()
+    expect(remoteImages).toHaveLength(2)
   })
 
   it('opens web and mail addresses in the system, and nothing else', async () => {

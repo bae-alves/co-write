@@ -95,6 +95,11 @@ export interface IpcDeps {
   /** Moves a file to the system trash. */
   readonly trashItem: (absolute: string) => Promise<void>
   readonly setSpellcheckLanguages: (languages: readonly SpellcheckLanguage[]) => void
+  /** Whether pages may load https images; changing it stores it and reloads every window. */
+  readonly remoteImages: {
+    current(): boolean
+    change(allowed: boolean): Promise<void>
+  }
   /** The server the app talks to; changing it stores it and reloads every window. */
   readonly server: {
     current(): string | null
@@ -319,6 +324,11 @@ export function registerIpc(deps: IpcDeps): {
     z.tuple([SpellcheckLanguagesSchema]),
     async (_event, [languages]) => deps.setSpellcheckLanguages(languages),
   )
+
+  // Every window says so when it starts, so only a real change may reload them.
+  handle(IpcChannel.setRemoteImages, z.tuple([z.boolean()]), async (_event, [allowed]) => {
+    if (allowed !== deps.remoteImages.current()) await deps.remoteImages.change(allowed)
+  })
 
   handle(IpcChannel.loadCredentials, NoArgs, async () => {
     const file = credentials()

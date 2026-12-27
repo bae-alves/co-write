@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
+import { useSettings } from '@/features/settings/model'
+import { DEFAULT_SETTINGS } from '@/kit/settings'
 import { previewIntents } from './intent'
 import { PreviewView } from './view'
 
@@ -203,6 +205,40 @@ describe('PreviewView', () => {
       act(() => previewIntents.textChanged('- [ ] one'))
       fireEvent.doubleClick(screen.getByRole('checkbox'))
       expect(revealLine).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('remote images', () => {
+    const markdown =
+      '![A cat](https://img.example/cat.png) ![](http://old.example/x/dog.png) ![](local.png)'
+    const allow = (remoteImages: boolean) =>
+      act(() =>
+        useSettings.getState().go({
+          tag: 'ready',
+          settings: { ...DEFAULT_SETTINGS, remoteImages },
+        }),
+      )
+    const sources = () =>
+      [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'))
+    afterEach(() => useSettings.setState(useSettings.getInitialState(), true))
+
+    it('are not requested until the user allows it; a card stands in for them', () => {
+      act(() => previewIntents.textChanged(markdown))
+      expect(sources()).toEqual(['local.png'])
+      const card = screen.getByRole('img', { name: 'A cat, a remote image from img.example' })
+      expect(card.textContent).toContain('A cat')
+      expect(card.title).toContain('Settings')
+      expect(screen.getByText('dog.png')).toBeTruthy()
+    })
+
+    it('load once allowed, over https only and without saying where from', () => {
+      act(() => previewIntents.textChanged(markdown))
+      allow(true)
+      expect(sources()).toEqual(['https://img.example/cat.png', 'local.png'])
+      expect(document.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer')
+      expect(screen.getByText('dog.png').closest<HTMLElement>('[role=img]')?.title).toContain(
+        'https',
+      )
     })
   })
 
