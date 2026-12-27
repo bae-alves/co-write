@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,9 +11,12 @@ import {
   type ProjectChange,
 } from '@co-write/shared'
 import { resolveInsideRoot, toProjectPath } from './paths'
+import { watchFolders } from './watch'
 
 const SKIPPED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build'])
 const MAX_ENTRIES = 5_000
+
+const isSkipped = (name: string): boolean => name.startsWith('.') || SKIPPED_DIRS.has(name)
 
 const isMarkdownFile = (name: string): boolean => fileKind(name) === 'markdown'
 
@@ -30,9 +32,9 @@ export async function listTree(root: string): Promise<FileNode[]> {
     const files: FileNode[] = []
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (budget-- <= 0) break
-      if (entry.name.startsWith('.')) continue
+      if (isSkipped(entry.name)) continue
       const absolute = join(dir, entry.name)
-      if (entry.isDirectory() && !SKIPPED_DIRS.has(entry.name)) {
+      if (entry.isDirectory()) {
         const children = await walk(absolute)
         if (children.length > 0) {
           dirs.push({
@@ -157,34 +159,29 @@ export async function trashProjectFile(
 export function watchProject(
   root: string,
   onChange: (change: ProjectChange) => void,
-  /** File mode: watch only this file (one non-recursive watch on its folder). */
+  /** File mode: watch only this file. */
   only: string | null = null,
 ): () => void {
   let timer: NodeJS.Timeout | undefined
   const changedFiles = new Set<string>()
-  let watcher: FSWatcher | undefined
-  try {
-    watcher = watch(root, { recursive: only === null }, (_event, filename) => {
-      if (filename) {
-        const path = filename.toString().split('\\').join('/')
-        if (only !== null && path !== only) return
-        if (fileKind(path) && !path.split('/').some((part) => part.startsWith('.'))) {
-          changedFiles.add(path)
-        }
-      }
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        for (const path of changedFiles) onChange({ kind: 'file', path })
-        changedFiles.clear()
-        if (only === null) void listTree(root).then((tree) => onChange({ kind: 'tree', tree }))
-      }, 150)
-    })
-    watcher.on('error', () => watcher?.close())
-  } catch {
-    // Watching is best effort (e.g. too many files for the OS); the tree can still be refreshed.
+  const report = () => {
+    for (const path of changedFiles) onChange({ kind: 'file', path })
+    changedFiles.clear()
+    if (only === null) void listTree(root).then((tree) => onChange({ kind: 'tree', tree }))
   }
+  const stop = watchFolders(
+    root,
+    isSkipped,
+    (path) => {
+      if (only !== null && path !== only) return
+      if (fileKind(path)) changedFiles.add(path)
+      clearTimeout(timer)
+      timer = setTimeout(report, 150)
+    },
+    { deep: only === null },
+  )
   return () => {
     clearTimeout(timer)
-    watcher?.close()
+    stop()
   }
 }
