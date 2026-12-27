@@ -260,7 +260,7 @@
     @apply mt-0 mb-8 w-auto text-xs;
     color: var(--subtle-foreground);
   }
-  .prose-wolfrose table.front-matter :where(th, td) {
+  .prose-wolfrose table.front-matter tr :is(th, td) {
     @apply bg-transparent py-0.5 pl-0 font-normal;
     color: inherit;
   }
