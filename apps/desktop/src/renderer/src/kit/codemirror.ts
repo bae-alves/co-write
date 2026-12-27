@@ -10,7 +10,6 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
 import {
   gotoLine,
   highlightSelectionMatches,
@@ -32,6 +31,7 @@ import {
   rectangularSelection,
 } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
+import { grammarFor } from './highlight'
 import type { Settings } from './settings'
 
 /** WolfRose Dark, from the VS Code theme's `colors`. */
@@ -261,7 +261,7 @@ export function markdownEditorExtensions(settings: Settings): Extension[] {
     highlightSelectionMatches(),
     search({ top: true }),
     // Raw HTML never reaches the preview, so completing its tags would only mislead.
-    markdown({ base: markdownLanguage, codeLanguages: languages, completeHTMLTags: false }),
+    markdown({ base: markdownLanguage, codeLanguages: grammarFor, completeHTMLTags: false }),
     syntaxHighlighting(wolfRoseHighlight),
     wolfRoseTheme,
     keymap.of([

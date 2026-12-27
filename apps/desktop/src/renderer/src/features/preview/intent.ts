@@ -1,16 +1,18 @@
+import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
 import { usePreview } from './model'
 
 export interface PreviewDeps {
   readonly model: typeof usePreview
   readonly render: typeof renderMarkdown
+  readonly loadGrammars: typeof loadGrammars
   /** Runs `task` after `ms`; returns a cancel function. */
   readonly schedule: (task: () => void, ms: number) => () => void
 }
 
 const RENDER_DELAY_MS = 120
 
-export function createPreviewIntents({ model, render, schedule }: PreviewDeps) {
+export function createPreviewIntents({ model, render, loadGrammars, schedule }: PreviewDeps) {
   let cancelPending: (() => void) | null = null
   let latest = ''
 
@@ -19,7 +21,12 @@ export function createPreviewIntents({ model, render, schedule }: PreviewDeps) {
     const state = model.getState().state
     const { anchorLine, target } =
       state.tag === 'rendered' ? state : { anchorLine: 1, target: null }
-    model.getState().go({ tag: 'rendered', tree: render(latest), anchorLine, target })
+    const tree = render(latest)
+    model.getState().go({ tag: 'rendered', tree, anchorLine, target })
+    // Code shows plain until its grammar is there. A render that is already waiting will do.
+    void loadGrammars(tree).then((loaded) => {
+      if (loaded && !cancelPending && model.getState().state.tag === 'rendered') renderNow()
+    })
   }
 
   return {
@@ -56,6 +63,7 @@ export function createPreviewIntents({ model, render, schedule }: PreviewDeps) {
 export const previewIntents = createPreviewIntents({
   model: usePreview,
   render: renderMarkdown,
+  loadGrammars,
   schedule: (task, ms) => {
     const timer = setTimeout(task, ms)
     return () => clearTimeout(timer)

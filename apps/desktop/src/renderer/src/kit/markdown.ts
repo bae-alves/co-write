@@ -9,6 +9,7 @@ import remarkRehype, { type Options as RehypeOptions } from 'remark-rehype'
 import { unified } from 'unified'
 import { isDisplayFormula, rehypeFormulas } from './formulas'
 import { frontMatterElement } from './front-matter'
+import { rehypeHighlight } from './highlight'
 import { remarkPrices } from './prices'
 
 /** Every top-level block carries the source line it starts on, for source → preview scrolling. */
@@ -67,9 +68,14 @@ const processor = unified()
   .use(rehypeSlug)
   .use(rehypeSanitize, schema)
   .use(rehypeSourceLines)
-  .use(rehypeFormulas) // after sanitizing: this markup is KaTeX's, not the document's
+  // After sanitizing: this markup is ours, not the document's.
+  .use(rehypeFormulas)
+  .use(rehypeHighlight)
 
-/** Markdown source → sanitized HTML syntax tree. Pure; safe to run on untrusted input. */
+/**
+ * Markdown source → sanitized HTML syntax tree. Safe to run on untrusted input. Code is highlighted
+ * as far as its grammars are loaded (`loadGrammars`).
+ */
 export function renderMarkdown(markdown: string): Root {
   return processor.runSync(processor.parse(markdown), markdown) as Root
 }

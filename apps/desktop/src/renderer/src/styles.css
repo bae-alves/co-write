@@ -200,6 +200,37 @@
     background: transparent;
     color: var(--foreground);
   }
+  .prose-wolfrose .tok-comment {
+    @apply italic;
+    color: var(--syntax-comment);
+  }
+  .prose-wolfrose :is(.tok-punctuation, .tok-meta) {
+    color: var(--syntax-punctuation);
+  }
+  .prose-wolfrose :is(.tok-string, .tok-string2) {
+    color: var(--syntax-string);
+  }
+  .prose-wolfrose :is(.tok-keyword, .tok-macroName, .tok-deleted) {
+    color: var(--syntax-keyword);
+  }
+  .prose-wolfrose :is(.tok-typeName, .tok-className, .tok-namespace, .tok-heading) {
+    color: var(--syntax-type);
+  }
+  .prose-wolfrose :is(.tok-variableName, .tok-propertyName) {
+    color: var(--syntax-variable);
+  }
+  .prose-wolfrose .tok-function {
+    color: var(--syntax-function);
+  }
+  .prose-wolfrose :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) {
+    color: var(--syntax-constant);
+  }
+  .prose-wolfrose .tok-inserted {
+    color: var(--syntax-inserted);
+  }
+  .prose-wolfrose .tok-invalid {
+    @apply underline;
+  }
   .prose-wolfrose hr {
     @apply my-8 h-px border-0;
     background: var(--raised);

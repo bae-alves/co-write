@@ -1,20 +1,22 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { blockLines, renderMarkdown } from '@/kit/markdown'
 import { createPreviewIntents } from './intent'
 import { usePreview } from './model'
 
-function setup() {
+function setup({ loadGrammars = async () => false } = {}) {
   const pending: (() => void)[] = []
+  const render = vi.fn(renderMarkdown)
   const intents = createPreviewIntents({
     model: usePreview,
-    render: renderMarkdown,
+    render,
+    loadGrammars,
     schedule: (task) => {
       pending.push(task)
       return () => pending.splice(pending.indexOf(task), 1)
     },
   })
   const flush = () => pending.splice(0).forEach((task) => task())
-  return { intents, flush, pending, state: () => usePreview.getState().state }
+  return { intents, flush, pending, render, state: () => usePreview.getState().state }
 }
 
 beforeEach(() => {
@@ -70,6 +72,65 @@ describe('preview intents', () => {
     const { intents, state } = setup()
     intents.revealAnchor('a')
     expect(state()).toEqual({ tag: 'empty' })
+  })
+
+  describe('when grammars arrive', () => {
+    /** Each render asks for grammars; `arrive` answers the oldest question. */
+    function setupLoading() {
+      const asked: ((loaded: boolean) => void)[] = []
+      const base = setup({ loadGrammars: () => new Promise((resolve) => asked.push(resolve)) })
+      const arrive = async (loaded: boolean) => {
+        asked.shift()?.(loaded)
+        await Promise.resolve()
+      }
+      return { ...base, asked, arrive }
+    }
+
+    it('renders again, where the reader was', async () => {
+      const { intents, arrive, render, state } = setupLoading()
+      intents.textChanged('a')
+      intents.followSource(12)
+      await arrive(true)
+      expect(render).toHaveBeenCalledTimes(2)
+      expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 12 })
+    })
+
+    it('leaves the page alone when none did', async () => {
+      const { intents, arrive, asked, render } = setupLoading()
+      intents.textChanged('a')
+      await arrive(false)
+      expect(render).toHaveBeenCalledOnce()
+      expect(asked).toHaveLength(0)
+    })
+
+    it('leaves it to a render that is already waiting', async () => {
+      const { intents, arrive, flush, render } = setupLoading()
+      intents.textChanged('a')
+      intents.textChanged('ab')
+      await arrive(true)
+      expect(render).toHaveBeenCalledOnce()
+      flush()
+      expect(render).toHaveBeenCalledTimes(2)
+      expect(render).toHaveBeenLastCalledWith('ab')
+    })
+
+    it('does nothing once the document is closed', async () => {
+      const { intents, arrive, render, state } = setupLoading()
+      intents.textChanged('a')
+      intents.clear()
+      await arrive(true)
+      expect(render).toHaveBeenCalledOnce()
+      expect(state()).toEqual({ tag: 'empty' })
+    })
+
+    it('renders the document that is open by then', async () => {
+      const { intents, arrive, render } = setupLoading()
+      intents.textChanged('old')
+      intents.clear()
+      intents.textChanged('new')
+      await arrive(true)
+      expect(render).toHaveBeenLastCalledWith('new')
+    })
   })
 
   it('clears and drops a pending render', () => {
