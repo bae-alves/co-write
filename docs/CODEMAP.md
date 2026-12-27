@@ -64,7 +64,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 
 **Native menu → renderer:** the catalog `packages/shared/src/commands.ts` feeds `main/menu.ts` `menuTemplate`; a click runs
 `webContents.send(IpcChannel.menuCommand)`, then `features/commands/repository.ts` `onMenuCommand`, then `commandIntents`, which
-calls other features' intents. A new command needs a catalog entry and a line in `commandIntents`' `run` (the compiler insists). Formats: `format` entries → `kit/format-commands.ts` → `kit/markdown-*.ts`, pure `(state) => edit`.
+calls other features' intents. A new command needs a catalog entry, a line in `commandIntents`' `run` (the compiler insists), and one in `applies` if it doesn't always do something. Formats: `format` entries → `kit/format-commands.ts` → `kit/markdown-*.ts`, pure `(state) => edit`.
 
 **Anything → open editor:** `editorIntents` (`run`, `revealLine`, `focus`), then the `EditorHandle` that `document/view.tsx`
 registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
@@ -79,6 +79,9 @@ column last touched is the `leader`; `kit/scroll-map.ts` and `kit/source-scroll.
 **Images and diagrams:** `fileKind` in `packages/shared/src/files.ts` says what a file is. `features/assets` loads them (`readAsset` → `blob:`)
 and stores added ones (`kit/image-input.ts` → `assetIntents.add` → `writeAsset`); `features/viewer` zooms the one that is open.
 Code blocks → `kit/diagrams.ts` `<cw-diagram>` → `DiagramView` → `diagramIntents.request` (queue, cache) → `diagrams/repository.ts` (engines).
+
+**Export:** `exportIntents.start(format)` → `previewIntents.page` + `diagramIntents.draw` + `assetIntents.embed` → `kit/export-page.ts` (HTML, `styles/export.css`) →
+`exportDocument` → `main/export.ts` (a file, or a hidden window for PDF and print).
 
 **Renderer → server HTTP:** feature `repository.ts`, then `apiRequest(path, {token})` in
 `renderer/src/server/repository.ts`, then a Ktor route `features/<f>/<F>Route.kt`, then `<F>Intents`, then `Jdbc<F>Repository`.
@@ -143,4 +146,4 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 - **Generated, don't hand-edit:** `apps/server/src/test/resources/*-fixtures.json` come from the sibling
   `generate-*-fixtures.mjs` scripts. `renderer/src/components/ui/*` are shadcn components (`components.json`).
 - **ESLint ignores `apps/server/**`**; `./gradlew test` is the only server check.
-- **Plans:** `PLAN.md` (tracked) is architecture + done phases; `.claude/plan.md` is the in-progress Phase 10–16 plan.
+- **Plans:** `PLAN.md` is architecture + done phases; `.claude/plan.md` has the details of Phases 10–16.

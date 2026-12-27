@@ -11,6 +11,7 @@ for the architecture and roadmap.
 - **A complete preview.** Math (KaTeX), highlighted code, front matter, footnotes and links that lead somewhere. It scrolls together with the source, tasks can be ticked in it, and images from the web only load if you allow it in the settings.
 - **Images.** PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, from the folder or in an ` ```svg ` block. They follow changes on disk, open on their own with zoom and pan, and are added by pasting or dropping them.
 - **Diagrams.** Mermaid and PlantUML, in a ` ```mermaid ` or ` ```plantuml ` block or a file (`.mmd`, `.puml`, …). They are drawn as you type and never leave the machine; click one to enlarge it. PlantUML can't include other files or its standard library.
+- **Export and print.** One HTML file that holds everything, a PDF, or paper, with images, diagrams and formulas. Nothing in an exported file runs or loads from elsewhere.
 - **Shared documents.** Connect to a co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
 - **Your own server.** There is no central server: anyone can run one with `docker compose up`.
 
@@ -75,6 +76,7 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+N`                      | New file in the folder                       |
 | `Ctrl+S` / `Ctrl+Shift+S`     | Save the local file / under a new name       |
 | `F2`                          | Rename or move the file selected in the tree |
+| `Ctrl+Shift+P`                | Run any command by some of its name          |
 | `Ctrl+P`                      | Go to a file by some of its name             |
 | `Ctrl+Shift+F`                | Find in all files of the folder              |
 | `Ctrl+Shift+O`                | Outline of the document                      |

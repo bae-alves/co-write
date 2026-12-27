@@ -232,7 +232,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
   LRU), markdown (fences → `cw-block` kinds). Real engines are checked in the running app (jsdom has no SVG
   layout). A Node smoke test for `renderToString` if it runs outside a browser.
 
-### Phase 16 — Export, print, command palette
+### Phase 16 — Export, print, command palette (done)
 
 - `features/export` (new): standalone HTML from the current preview tree. Waits for pending diagrams,
   inlines images as data: URLs, renders math as MathML only, inlines CSS (prose + `tok-*`), adds the CSP meta
