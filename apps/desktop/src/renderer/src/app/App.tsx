@@ -8,11 +8,10 @@ import { serverStatusIntents } from '@/features/server-status/intent'
 import { settingsIntents } from '@/features/settings/intent'
 import { FilesView } from '@/features/project/view'
 import { SharedDocsView } from '@/features/shared-docs/view'
-import { Workbench } from '@/features/workbench/view'
+import { WindowTitle, Workbench } from '@/features/workbench/view'
 import { Dialogs } from './dialogs'
 import { StatusBar } from './StatusBar'
 import { Toolbar } from './Toolbar'
-import { WindowTitle } from './WindowTitle'
 
 /** Composition root of the renderer: toolbar, the three columns, status bar. */
 export function App() {

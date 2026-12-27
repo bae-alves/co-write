@@ -16,7 +16,7 @@ features' intents and read their models; that is how features cooperate.
 
 | Feature         | What it owns                                                                                                                                                                                 |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workbench`     | Which of the three columns (files, source, preview) are visible; the open dialog.                                                                                                            |
+| `workbench`     | Which of the three columns (files, source, preview) are visible; the open dialog; the window title.                                                                                          |
 | `project`       | The local folder opened through main: its Markdown tree, new files, on-disk changes.                                                                                                         |
 | `document`      | The open document's session. Its repository owns the `Y.Doc`, the y-websocket provider and the local persistence; the model is a DFA over `local` / `connecting` / `synced` / `offline` / …. |
 | `editor`        | The open editor as the rest of the app sees it: cursor position, word count, and the commands, reveals and focus that menus and other features send to it through an `EditorHandle`.         |
