@@ -1,6 +1,15 @@
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type MouseEvent,
+} from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import { isReadOnly, useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
@@ -19,7 +28,7 @@ function followLink(event: MouseEvent) {
 function goToSource(event: MouseEvent) {
   const clicked = event.target as HTMLElement
   const line = clicked.closest<HTMLElement>('[data-line]')?.dataset['line']
-  if (line && !clicked.closest('a')) editorIntents.revealLine(Number(line))
+  if (line && !clicked.closest('a, input')) editorIntents.revealLine(Number(line))
 }
 
 /** Space left above a block that is scrolled to the top. */
@@ -36,13 +45,22 @@ function anchorsOf(page: HTMLElement, lines: number): Anchor[] {
 
 const lead = () => previewIntents.lead('preview')
 
+/** The only inputs in the page are task boxes. The source decides what a click changes. */
+function TaskBox(props: ComponentProps<'input'> & { 'data-task'?: string }) {
+  const readOnly = useDocument((s) => isReadOnly(s.state))
+  const toggle = () => previewIntents.toggleTask(Number(props['data-task']))
+  return <input {...props} disabled={readOnly} onChange={toggle} />
+}
+
+const toReact = { Fragment, jsx, jsxs, components: { input: TaskBox } }
+
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
   const scroller = useRef<HTMLDivElement>(null)
 
   const tree = state.tag === 'rendered' ? state.tree : null
-  const content = useMemo(() => tree && toJsxRuntime(tree, { Fragment, jsx, jsxs }), [tree])
+  const content = useMemo(() => tree && toJsxRuntime(tree, toReact), [tree])
 
   const lines = tree?.position?.end.line ?? 1
   const { anchorLine, leader } =

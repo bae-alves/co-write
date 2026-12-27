@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from './intent'
@@ -161,6 +162,46 @@ describe('PreviewView', () => {
       const revealLine = setup()
       fireEvent.doubleClick(screen.getByText('a link'))
       fireEvent.doubleClick(screen.getByRole('article'))
+      expect(revealLine).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('task boxes', () => {
+    const open = (role: 'editor' | 'viewer') =>
+      useDocument.setState({
+        state: {
+          tag: 'synced',
+          session: 1,
+          ref: { kind: 'remote', docId: 'd1' },
+          title: 'Shared',
+          role,
+          peers: [],
+        },
+      })
+    afterEach(() => useDocument.setState(useDocument.getInitialState(), true))
+
+    it('toggle the task in the source', () => {
+      open('editor')
+      const toggle = vi.spyOn(previewIntents, 'toggleTask').mockReturnValue()
+      act(() => previewIntents.textChanged('- [ ] one\n- [x] two'))
+      const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'two' })
+      expect(box.checked).toBe(true)
+      fireEvent.click(box)
+      expect(toggle).toHaveBeenCalledExactlyOnceWith(2)
+    })
+
+    it('are disabled for viewers', () => {
+      act(() => open('viewer'))
+      act(() => previewIntents.textChanged('- [ ] one'))
+      expect(screen.getByRole<HTMLInputElement>('checkbox').disabled).toBe(true)
+      act(() => open('editor'))
+      expect(screen.getByRole<HTMLInputElement>('checkbox').disabled).toBe(false)
+    })
+
+    it('do not open the source on a double-click', () => {
+      const revealLine = vi.spyOn(editorIntents, 'revealLine').mockReturnValue()
+      act(() => previewIntents.textChanged('- [ ] one'))
+      fireEvent.doubleClick(screen.getByRole('checkbox'))
       expect(revealLine).not.toHaveBeenCalled()
     })
   })

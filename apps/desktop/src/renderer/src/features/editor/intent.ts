@@ -84,6 +84,11 @@ export function createEditorIntents({ model, countWords, showSource, schedule }:
       current?.scrollToLine(line)
     },
 
+    /** Ticks or unticks a task if its line still reads `text`. False if nothing changed. */
+    toggleTask(line: number, text: string): boolean {
+      return current?.toggleTask(line, text) ?? false
+    },
+
     focus(): void {
       withEditor((editor) => editor.focus())
     },

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { EditorSelection, EditorState } from '@codemirror/state'
+import { EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
 import { markdownEditorExtensions } from './codemirror'
@@ -8,12 +8,12 @@ import { DEFAULT_SETTINGS } from './settings'
 
 let view: EditorView
 
-function open(doc: string) {
+function open(doc: string, extra: Extension = []) {
   view = new EditorView({
     parent: document.body,
     state: EditorState.create({
       doc,
-      extensions: markdownEditorExtensions(DEFAULT_SETTINGS),
+      extensions: [markdownEditorExtensions(DEFAULT_SETTINGS), extra],
     }),
   })
   return createEditorHandle(view)
@@ -30,6 +30,34 @@ describe('editor handle', () => {
     expect(handle.position()).toEqual({ line: 1, col: 1, cursors: 1, selected: 0 })
     view.dispatch({ selection: { anchor: 6 } })
     expect(handle.position()).toEqual({ line: 2, col: 3, cursors: 1, selected: 0 })
+  })
+
+  describe('toggling a task', () => {
+    const markdown = 'intro\n- [ ] one\n- [x] two'
+
+    it('ticks and unticks, leaving the cursor and the rest alone', () => {
+      const handle = open(markdown)
+      view.dispatch({ selection: { anchor: 3 } })
+      expect(handle.toggleTask(2, '- [ ] one')).toBe(true)
+      expect(handle.toggleTask(3, '- [x] two')).toBe(true)
+      expect(handle.text()).toBe('intro\n- [x] one\n- [ ] two')
+      expect(handle.position()).toMatchObject({ line: 1, col: 4 })
+    })
+
+    it('changes nothing when the line is not the one that was clicked any more', () => {
+      const handle = open(markdown)
+      view.dispatch({ changes: { from: 0, insert: '- [ ] zero\n' } })
+      expect(handle.toggleTask(3, '- [x] two')).toBe(false)
+      expect(handle.toggleTask(99, '- [ ] one')).toBe(false)
+      expect(handle.toggleTask(2, 'intro')).toBe(false)
+      expect(handle.text()).toBe('- [ ] zero\n' + markdown)
+    })
+
+    it('changes nothing in a read-only document', () => {
+      const handle = open(markdown, EditorState.readOnly.of(true))
+      expect(handle.toggleTask(2, '- [ ] one')).toBe(false)
+      expect(handle.text()).toBe(markdown)
+    })
   })
 
   it('adds up what every cursor selects', () => {

@@ -57,6 +57,10 @@ export const isRemoteOpen = (state: DocumentState): state is RemoteOpen =>
 export const isOpen = (state: DocumentState): state is OpenDocument =>
   state.tag === 'local' || isRemoteOpen(state)
 
+/** Whether the open document may only be read: it is shared with this user as a viewer. */
+export const isReadOnly = (state: DocumentState): boolean =>
+  isRemoteOpen(state) && state.role === 'viewer'
+
 const leave = ['loading', 'empty'] as const
 
 /**

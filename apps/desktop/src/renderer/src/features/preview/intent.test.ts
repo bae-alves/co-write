@@ -7,18 +7,28 @@ function setup({ loadGrammars = async () => false } = {}) {
   const pending: (() => void)[] = []
   const render = vi.fn(renderMarkdown)
   const scrollSource = vi.fn()
+  const toggleInSource = vi.fn<(line: number, text: string) => boolean>(() => true)
   const intents = createPreviewIntents({
     model: usePreview,
     render,
     loadGrammars,
     scrollSource,
+    toggleInSource,
     schedule: (task) => {
       pending.push(task)
       return () => pending.splice(pending.indexOf(task), 1)
     },
   })
   const flush = () => pending.splice(0).forEach((task) => task())
-  return { intents, flush, pending, render, scrollSource, state: () => usePreview.getState().state }
+  return {
+    intents,
+    flush,
+    pending,
+    render,
+    scrollSource,
+    toggleInSource,
+    state: () => usePreview.getState().state,
+  }
 }
 
 beforeEach(() => {
@@ -149,6 +159,49 @@ describe('preview intents', () => {
       intents.followSource(3)
       expect(scrollSource).not.toHaveBeenCalled()
       expect(state()).toEqual({ tag: 'empty' })
+    })
+  })
+
+  describe('ticking a task', () => {
+    const markdown = '# a\n\n- [ ] one\n- [ ] two'
+
+    it('names the line as it was rendered, not as it is by now', () => {
+      const { intents, toggleInSource } = setup()
+      intents.textChanged(markdown)
+      intents.textChanged('new line\n' + markdown)
+      toggleInSource.mockReturnValue(false)
+      intents.toggleTask(4)
+      expect(toggleInSource).toHaveBeenCalledExactlyOnceWith(4, '- [ ] two')
+    })
+
+    it('shows the change at once', () => {
+      const { intents, toggleInSource, pending, render } = setup()
+      intents.textChanged(markdown)
+      const ticked = markdown.replace('[ ] one', '[x] one')
+      toggleInSource.mockImplementation(() => {
+        intents.textChanged(ticked) // the editor reports its new text
+        return true
+      })
+      intents.toggleTask(3)
+      expect(render).toHaveBeenLastCalledWith(ticked)
+      expect(pending).toHaveLength(0)
+    })
+
+    it('does not render when nothing changed', () => {
+      const { intents, toggleInSource, render } = setup()
+      intents.textChanged(markdown)
+      toggleInSource.mockReturnValue(false)
+      intents.toggleTask(3)
+      expect(render).toHaveBeenCalledOnce()
+    })
+
+    it('ignores lines that are not there', () => {
+      const { intents, toggleInSource } = setup()
+      intents.toggleTask(1)
+      intents.textChanged(markdown)
+      intents.toggleTask(99)
+      intents.toggleTask(Number.NaN)
+      expect(toggleInSource).not.toHaveBeenCalled()
     })
   })
 

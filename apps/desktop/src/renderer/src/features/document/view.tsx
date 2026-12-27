@@ -11,7 +11,7 @@ import { createEditorHandle } from '@/kit/editor-handle'
 import { linkAt } from '@/kit/source-links'
 import { topLine } from '@/kit/source-scroll'
 import { documentIntents } from './intent'
-import { isOpen, isRemoteOpen, useDocument } from './model'
+import { isOpen, isReadOnly, isRemoteOpen, useDocument } from './model'
 
 /** Reports the first visible source line so the preview can follow, at most once per frame. */
 function followScroll() {
@@ -49,7 +49,7 @@ export function SourceView() {
   const editable = useRef(new Compartment())
 
   const session = isOpen(state) ? state.session : null
-  const readOnly = isRemoteOpen(state) && state.role === 'viewer'
+  const readOnly = isReadOnly(state)
   const settings = useSettings((s) => s.state.settings)
 
   useEffect(() => {

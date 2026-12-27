@@ -3,6 +3,7 @@ import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, type Command } from '@codemirror/view'
 import { openReplacePanel } from './codemirror'
 import { scrollToLine } from './source-scroll'
+import { toggledBox } from './tasks'
 
 /** Commands from the catalog that act on the editor itself. */
 export type EditorCommand = Extract<MenuCommand, 'find' | 'replace' | 'go-to-line'>
@@ -29,6 +30,11 @@ export interface EditorHandle {
   revealLine(line: number, match?: { readonly col: number; readonly length: number }): void
   /** Scrolls `line` (12.5: halfway down line 12) to the top, leaving cursor and focus alone. */
   scrollToLine(line: number): void
+  /**
+   * Ticks or unticks the task on `line`, if that line still reads `text` and may be edited.
+   * False if nothing changed.
+   */
+  toggleTask(line: number, text: string): boolean
   focus(): void
   position(): EditorPosition
   text(): string
@@ -52,6 +58,19 @@ export function createEditorHandle(view: EditorView): EditorHandle {
       view.focus()
     },
     scrollToLine: (line) => scrollToLine(view, line),
+    toggleTask(number, text) {
+      const { doc, readOnly } = view.state
+      if (readOnly || number > doc.lines) return false
+      const line = doc.line(number)
+      const box = line.text === text ? toggledBox(text) : null
+      if (!box) return false
+      const from = line.from + box.at
+      view.dispatch({
+        changes: { from, to: from + 1, insert: box.insert },
+        userEvent: 'input.task',
+      })
+      return true
+    },
     focus: () => view.focus(),
     position() {
       const { doc, selection } = view.state

@@ -9,6 +9,8 @@ export interface PreviewDeps {
   readonly loadGrammars: typeof loadGrammars
   /** Scrolls the source so that `line` is at its top. */
   readonly scrollSource: (line: number) => void
+  /** Ticks or unticks the task on `line` if it still reads `text`. False if nothing changed. */
+  readonly toggleInSource: (line: number, text: string) => boolean
   /** Runs `task` after `ms`; returns a cancel function. */
   readonly schedule: (task: () => void, ms: number) => () => void
 }
@@ -20,13 +22,18 @@ export function createPreviewIntents({
   render,
   loadGrammars,
   scrollSource,
+  toggleInSource,
   schedule,
 }: PreviewDeps) {
   let cancelPending: (() => void) | null = null
   let latest = ''
+  /** The text on screen; behind `latest` while a render is waiting. */
+  let rendered = ''
 
   const renderNow = () => {
+    cancelPending?.()
     cancelPending = null
+    rendered = latest
     const state = model.getState().state
     const kept =
       state.tag === 'rendered' ? state : { anchorLine: 1, leader: 'source' as const, target: null }
@@ -74,6 +81,14 @@ export function createPreviewIntents({
       if (follow('preview', line)) scrollSource(line)
     },
 
+    /** The box of the task on `line` was clicked. Shows the change without the usual delay. */
+    toggleTask(line: number): void {
+      if (model.getState().state.tag !== 'rendered') return
+      // The text may have moved on since it was rendered, so name the line by what it said.
+      const text = rendered.split('\n')[line - 1]
+      if (text !== undefined && toggleInSource(line, text) && cancelPending) renderNow()
+    },
+
     /** The source editor is there now. The preview may have moved on without it, to an anchor. */
     sourceOpened(): void {
       const state = model.getState().state
@@ -101,6 +116,7 @@ export const previewIntents = createPreviewIntents({
   render: renderMarkdown,
   loadGrammars,
   scrollSource: (line) => editorIntents.scrollToLine(line),
+  toggleInSource: (line, text) => editorIntents.toggleTask(line, text),
   schedule: (task, ms) => {
     const timer = setTimeout(task, ms)
     return () => clearTimeout(timer)

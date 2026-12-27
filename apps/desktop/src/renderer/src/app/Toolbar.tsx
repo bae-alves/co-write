@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/section'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
-import { isOpen, isRemoteOpen, useDocument } from '@/features/document/model'
+import { isReadOnly, isRemoteOpen, useDocument } from '@/features/document/model'
 import { useProject } from '@/features/project/model'
 import { instanceOf, useServerStatus } from '@/features/server-status/model'
 import { ColumnToggles } from '@/features/workbench/view'
@@ -40,7 +40,7 @@ export function Toolbar() {
             className="size-1.5 shrink-0 rounded-full bg-primary"
           />
         )}
-        {isOpen(document) && isRemoteOpen(document) && document.role === 'viewer' && (
+        {isReadOnly(document) && (
           <span className="rounded-sm bg-raised px-1.5 py-px text-[10px] tracking-wide uppercase">
             read-only
           </span>

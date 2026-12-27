@@ -13,6 +13,7 @@ function fakeHandle(initial = 'hello world') {
     run: vi.fn(),
     revealLine: vi.fn(),
     scrollToLine: vi.fn(),
+    toggleTask: vi.fn(() => true),
     focus: vi.fn(),
   } satisfies EditorHandle
   return {
