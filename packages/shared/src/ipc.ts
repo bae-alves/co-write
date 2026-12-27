@@ -54,6 +54,17 @@ export const ServerUrlSchema = z
     return z.NEVER
   })
 
+const EXTERNAL_SCHEMES = new Set(['http:', 'https:', 'mailto:'])
+
+/** Whether `url` is something to hand to the user's browser or mail program, and nothing else. */
+export const isExternalUrl = (url: string): boolean =>
+  URL.canParse(url) && EXTERNAL_SCHEMES.has(new URL(url).protocol)
+
+export const ExternalUrlSchema = z
+  .string()
+  .max(8192)
+  .refine((url) => url === url.trim() && isExternalUrl(url), 'Not a web or mail address')
+
 /** A sign-in nonce from `POST /api/auth/challenge`; main signs nothing else. */
 export const NonceSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 
@@ -135,6 +146,8 @@ export interface CoWriteApi {
   createFile(path: string): Promise<void>
   /** Moves a Markdown file to the system trash, where the user can restore it from. */
   trashFile(path: string): Promise<void>
+  /** Opens a web or mail address in the system's default program. */
+  openExternal(url: string): Promise<void>
   loadDocState(ref: DocRef): Promise<Uint8Array | null>
   storeDocState(ref: DocRef, state: Uint8Array): Promise<void>
   /**

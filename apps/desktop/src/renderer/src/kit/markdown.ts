@@ -33,8 +33,11 @@ const schema: Schema = {
   },
 }
 
+/** What sanitizing puts before every id, so none can clash with the app's own. */
+export const ID_PREFIX = 'user-content-'
+
 const toHtml: RehypeOptions = {
-  // Sanitizing prefixes every id with `user-content-`; doing it here too would double it.
+  // Sanitizing adds ID_PREFIX; doing it here too would double it.
   clobberPrefix: '',
   handlers: {
     yaml(state, node: { value: string }) {

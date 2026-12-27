@@ -1,11 +1,15 @@
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import { linkIntents } from '@/features/links/intent'
 import { usePreview } from './model'
 
-/** Links in the preview never navigate the app window. */
-function swallowLinkClicks(event: MouseEvent) {
-  if ((event.target as HTMLElement).closest('a')) event.preventDefault()
+/** Links never navigate the app window; the ones that lead somewhere are followed. */
+function followLink(event: MouseEvent) {
+  const link = (event.target as HTMLElement).closest('a')
+  if (!link) return
+  event.preventDefault()
+  void linkIntents.follow(link.getAttribute('href') ?? '')
 }
 
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
@@ -31,6 +35,12 @@ export function PreviewView() {
     if (target) container.scrollTo({ top: target.offsetTop - 16 })
   }, [anchorLine, content])
 
+  const target = state.tag === 'rendered' ? state.target : null
+  useEffect(() => {
+    if (!target) return
+    scroller.current?.querySelector(`#${CSS.escape(target.id)}`)?.scrollIntoView()
+  }, [target])
+
   if (state.tag === 'empty') {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -43,7 +53,7 @@ export function PreviewView() {
     <div
       ref={scroller}
       className="relative min-h-0 flex-1 overflow-y-auto"
-      onClick={swallowLinkClicks}
+      onClick={followLink}
       aria-label="Preview"
       role="document"
     >

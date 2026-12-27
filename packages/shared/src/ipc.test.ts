@@ -3,6 +3,7 @@ import {
   CredentialsSchema,
   DocRefSchema,
   DocStateSchema,
+  ExternalUrlSchema,
   FileContentSchema,
   MAX_FILE_BYTES,
   MenuCommandSchema,
@@ -63,6 +64,28 @@ describe('IPC payload schemas', () => {
     expect(SpellcheckLanguagesSchema.safeParse([]).success).toBe(true)
     expect(SpellcheckLanguagesSchema.safeParse(['tlh']).success).toBe(false)
     expect(SpellcheckLanguagesSchema.safeParse('en-US').success).toBe(false)
+  })
+
+  it.each(['https://example.org', 'HTTP://EXAMPLE.ORG', 'mailto:a@b.c'])(
+    'lets %s out of the app',
+    (url) => {
+      expect(ExternalUrlSchema.safeParse(url).success).toBe(true)
+    },
+  )
+
+  it.each([
+    '',
+    'example.org',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    ' javascript:alert(1)',
+    'data:text/html,x',
+    'vscode://file/etc/passwd',
+    'app://co-write/index.html',
+    `https://example.org/${'x'.repeat(9000)}`,
+    42,
+  ])('keeps %j in', (url) => {
+    expect(ExternalUrlSchema.safeParse(url).success).toBe(false)
   })
 
   it('knows the menu commands', () => {

@@ -1,4 +1,4 @@
-import { renderMarkdown } from '@/kit/markdown'
+import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
 import { usePreview } from './model'
 
 export interface PreviewDeps {
@@ -17,8 +17,9 @@ export function createPreviewIntents({ model, render, schedule }: PreviewDeps) {
   const renderNow = () => {
     cancelPending = null
     const state = model.getState().state
-    const anchorLine = state.tag === 'rendered' ? state.anchorLine : 1
-    model.getState().go({ tag: 'rendered', tree: render(latest), anchorLine })
+    const { anchorLine, target } =
+      state.tag === 'rendered' ? state : { anchorLine: 1, target: null }
+    model.getState().go({ tag: 'rendered', tree: render(latest), anchorLine, target })
   }
 
   return {
@@ -34,6 +35,13 @@ export function createPreviewIntents({ model, render, schedule }: PreviewDeps) {
       const state = model.getState().state
       if (state.tag !== 'rendered' || state.anchorLine === line) return
       model.getState().go({ ...state, anchorLine: line })
+    },
+
+    /** Scrolls to the heading or footnote with this id (as links write it, unprefixed). */
+    revealAnchor(id: string): void {
+      const state = model.getState().state
+      if (state.tag !== 'rendered') return
+      model.getState().go({ ...state, target: { id: `${ID_PREFIX}${id}` } })
     },
 
     clear(): void {

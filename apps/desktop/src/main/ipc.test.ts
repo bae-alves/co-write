@@ -81,6 +81,7 @@ beforeEach(async () => {
     openExternal: async (url: string) => {
       opened.push(url)
       const port = new URL(url).searchParams.get('port')
+      if (!port) return
       void fetch(`http://127.0.0.1:${port}/?code=one-time`)
     },
     trashItem: async (path: string) => {
@@ -139,6 +140,14 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.setSpellcheckLanguages, ['xx-XX'])).rejects.toThrow()
     await expect(call(IpcChannel.setSpellcheckLanguages, 'en-US')).rejects.toThrow()
     expect(spelling).toEqual([['pt-BR', 'en-US']])
+  })
+
+  it('opens web and mail addresses in the system, and nothing else', async () => {
+    await call(IpcChannel.openExternal, 'mailto:ana@example.org')
+    expect(opened).toEqual(['mailto:ana@example.org'])
+    await expect(call(IpcChannel.openExternal, 'file:///etc/passwd')).rejects.toThrow()
+    await expect(call(IpcChannel.openExternal, 'javascript:alert(1)')).rejects.toThrow()
+    expect(opened).toHaveLength(1)
   })
 
   it('rejects malformed payloads', async () => {

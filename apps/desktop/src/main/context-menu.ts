@@ -1,5 +1,5 @@
+import { isExternalUrl } from '@co-write/shared'
 import type { ContextMenuParams as ElectronParams, MenuItemConstructorOptions } from 'electron'
-import { isExternalUrl } from './external'
 import { separated } from './menu'
 
 type Item = MenuItemConstructorOptions

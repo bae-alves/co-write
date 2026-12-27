@@ -11,7 +11,7 @@ Every feature has the same files. Imports flow one way: `view → intent → (mo
 
 ESLint enforces this (`eslint.config.js`). Repositories are injected into intents via a `create…Intents(deps)`
 factory so intents are tested with fakes and no network. A feature without outside-world access has no
-repository (`preview`, `editor`); one without state of its own has no model (`commands`). Intents may call other
+repository (`preview`, `editor`); one without state of its own has no model (`commands`, `links`). Intents may call other
 features' intents and read their models; that is how features cooperate.
 
 | Feature         | What it owns                                                                                                                                                                                 |
@@ -22,6 +22,7 @@ features' intents and read their models; that is how features cooperate.
 | `editor`        | The open editor as the rest of the app sees it: cursor position, word count, and the commands, reveals and focus that menus and other features send to it through an `EditorHandle`.         |
 | `preview`       | The sanitized HTML tree of the open document, and which source line to keep in view.                                                                                                         |
 | `settings`      | What the user changed about the app on this machine (font size, tabs, wrapping, spelling, …), kept in `localStorage` and followed across windows. The schema is `kit/settings.ts`.           |
+| `links`         | Follows links from the preview (click) and the source (Ctrl+click): anchors, files of the project, web and mail addresses through main.                                                      |
 | `account`       | Sign-in state, the session token (stored encrypted by main) and the keys that sign in (this machine's, held by main; the account's).                                                         |
 | `shared-docs`   | The server's document list for the signed-in user: create, publish a local file, invite.                                                                                                     |
 | `commands`      | Routes native menu commands to the intents above.                                                                                                                                            |

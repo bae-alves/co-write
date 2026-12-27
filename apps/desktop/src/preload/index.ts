@@ -34,6 +34,7 @@ const api: CoWriteApi = {
   saveFile: (path, content) => invoke(IpcChannel.saveFile, path, content),
   createFile: (path) => invoke(IpcChannel.createFile, path),
   trashFile: (path) => invoke(IpcChannel.trashFile, path),
+  openExternal: (url) => invoke(IpcChannel.openExternal, url),
   loadDocState: (ref) => invoke(IpcChannel.loadDocState, ref),
   storeDocState: (ref, state) => invoke(IpcChannel.storeDocState, ref, state),
   oauthSignIn: (provider) => invoke(IpcChannel.oauthSignIn, provider),

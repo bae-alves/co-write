@@ -5,6 +5,7 @@ import {
   CredentialsSchema,
   DocRefSchema,
   DocStateSchema,
+  ExternalUrlSchema,
   FileContentSchema,
   IpcChannel,
   NonceSchema,
@@ -220,6 +221,10 @@ export function registerIpc(deps: IpcDeps): {
 
   handle(IpcChannel.trashFile, z.tuple([RelativePathSchema]), async (event, [path]) =>
     trashProjectFile(rootFor(event, path), path, deps.trashItem),
+  )
+
+  handle(IpcChannel.openExternal, z.tuple([ExternalUrlSchema]), async (_event, [url]) =>
+    deps.openExternal(url),
   )
 
   const stateFile = (event: IpcMainInvokeEvent, ref: DocRef): string =>

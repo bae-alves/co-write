@@ -15,6 +15,7 @@ export const IpcChannel = {
   saveFile: 'file:save',
   createFile: 'file:create',
   trashFile: 'file:trash',
+  openExternal: 'link:open-external',
   loadDocState: 'doc-state:load',
   storeDocState: 'doc-state:store',
   oauthSignIn: 'oauth:sign-in',

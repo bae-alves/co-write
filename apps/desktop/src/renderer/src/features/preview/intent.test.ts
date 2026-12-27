@@ -51,6 +51,27 @@ describe('preview intents', () => {
     expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 12 })
   })
 
+  it('jumps to an anchor, again each time it is asked to', () => {
+    const { intents, flush, state } = setup()
+    intents.textChanged('# a')
+    intents.revealAnchor('a')
+    const first = state()
+    expect(first).toMatchObject({ tag: 'rendered', target: { id: 'user-content-a' } })
+    intents.revealAnchor('a')
+    const second = state()
+    if (first.tag !== 'rendered' || second.tag !== 'rendered') throw new Error('expected rendered')
+    expect(second.target).not.toBe(first.target)
+    intents.textChanged('# a\n\nb')
+    flush()
+    expect(state()).toMatchObject({ target: second.target }) // typing does not jump again
+  })
+
+  it('has no anchors while nothing is rendered', () => {
+    const { intents, state } = setup()
+    intents.revealAnchor('a')
+    expect(state()).toEqual({ tag: 'empty' })
+  })
+
   it('clears and drops a pending render', () => {
     const { intents, pending, state } = setup()
     intents.textChanged('a')

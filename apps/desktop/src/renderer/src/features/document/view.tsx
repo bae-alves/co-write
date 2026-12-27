@@ -3,10 +3,12 @@ import { EditorView as CodeMirror, keymap } from '@codemirror/view'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { editorIntents } from '@/features/editor/intent'
+import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from '@/features/preview/intent'
 import { useSettings } from '@/features/settings/model'
 import { applyEditorSettings, markdownEditorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
+import { linkAt } from '@/kit/source-links'
 import { documentIntents } from './intent'
 import { isOpen, isRemoteOpen, useDocument } from './model'
 
@@ -23,6 +25,19 @@ function followScroll() {
     },
   })
 }
+
+/** Ctrl+click follows the link under the pointer; elsewhere it adds a cursor, as always. */
+const followLinks = CodeMirror.domEventHandlers({
+  mousedown(event, view) {
+    if (!event.ctrlKey || event.button !== 0) return false
+    const pos = view.posAtCoords(event)
+    const href = pos === null ? null : linkAt(view.state, pos)
+    if (href === null) return false
+    event.preventDefault()
+    void linkIntents.follow(href)
+    return true
+  },
+})
 
 /** The source column: CodeMirror bound to the open document's Y.Text. */
 export function SourceView() {
@@ -49,6 +64,7 @@ export function SourceView() {
           keymap.of(yUndoManagerKeymap),
           editable.current.of(EditorState.readOnly.of(false)),
           followScroll(),
+          followLinks,
           CodeMirror.updateListener.of((update) => {
             if (update.docChanged || update.selectionSet) {
               editorIntents.changed({ text: update.docChanged })
