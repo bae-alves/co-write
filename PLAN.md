@@ -38,6 +38,10 @@ Self-hosting works the way Stirling-PDF does: `docker compose up`, nothing else 
 | Links           | Followed only to anchors, files the project lists, and `http(s):`/`mailto:` addresses, which main opens in the system.                                                                                                                                                       |
 | Scrolling       | Source and preview scroll together. The column last touched leads and the other's scroll events are ignored: no timers, no loops.                                                                                                                                            |
 | Remote images   | Off by default, as loading one tells its host who is reading. The CSP enforces it; https only.                                                                                                                                                                               |
+| Files           | What the app lists, edits and shows is decided by extension in one place (`packages/shared/src/files.ts`). Only Markdown can be shared.                                                                                                                                      |
+| Local images    | Read through main (20 MB at most) and shown from `blob:` addresses; never `file:`. SVG is only ever an `<img>`, where scripts don't run and nothing loads.                                                                                                                   |
+| Added images    | Go to `assets/` next to the document, named after the file and the time. Nothing is ever overwritten. Shared documents can't hold images yet.                                                                                                                                |
+| Watching        | One watch per folder, not `fs.watch`'s `recursive`: in Electron's Node that one loses files that are replaced by a rename, as every save does.                                                                                                                               |
 | Preview         | Client-side only: `remark` + `rehype`, sanitized, rendered to React elements. Never send rendered HTML through the collab layer. Math (KaTeX) and code colours are added after sanitizing, so that markup is ours.                                                           |
 | Ktor's role     | Auth, authorization, document rooms, WebSocket relay, persistence. It does **not** understand Markdown or merge CRDT state.                                                                                                                                                  |
 | Persistence     | Raw Yjs update log per document plus snapshots supplied by clients. A snapshot replaces log entries only once the server has verified it contains every edit in them (`kit/YUpdate.kt`), so the current state is never lost. History beyond the latest snapshot is not kept. |
@@ -146,7 +150,7 @@ CodeMirror ⇄ y-codemirror.next ⇄ Y.Text ⇄ Y.Doc ⇄ WS provider ⇄ Ktor �
 
 - [x] **Phase 10, editor core:** command catalog, several cursors, folding, auto-closing markup, settings, offline spelling, context menu, status bar and window title.
 - [x] **Phase 13, preview:** links, front matter, math, highlighted code, task boxes, two-way scrolling, remote images on request.
-- [ ] **Phase 14, images:** SVG and raster files, embedded or opened, with a zoom and pan viewer; paste and drop.
+- [x] **Phase 14, images:** SVG and raster files, embedded or opened, with a zoom and pan viewer; paste and drop.
 - [ ] **Phase 15, diagrams:** Mermaid and PlantUML, embedded or opened.
 - [ ] **Phase 11, authoring:** formatting commands and completion.
 - [ ] **Phase 12, files and navigation:** open, save as, rename, recent, quick open, find in files, outline.
