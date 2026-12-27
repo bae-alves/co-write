@@ -174,6 +174,36 @@ export function ImageViewer({
   )
 }
 
+export const Nothing = () => (
+  <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+    Nothing to preview.
+  </div>
+)
+
+/** An image that is drawn from text being edited, and below it what is wrong with the text. */
+export function LiveImage({
+  src,
+  error,
+  ...image
+}: {
+  /** Null if there never was a right one. */
+  src: string | null
+  name: string
+  error: string | null
+  autoFocus?: boolean
+}) {
+  return (
+    <>
+      {src ? <ImageViewer src={src} {...image} /> : <Nothing />}
+      {error && (
+        <p role="status" className="bg-surface px-3 py-1.5 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  )
+}
+
 /** The zoom in the status bar. A click switches between fitting and the actual size. */
 export function ZoomView() {
   const state = useViewer((s) => s.state)

@@ -1,6 +1,8 @@
 import { fileKind, isImage } from '@co-write/shared'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import {
+  createContext,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -12,13 +14,15 @@ import {
 } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { AssetImage, ImageCard, OpenImage } from '@/features/assets/view'
+import { DiagramView } from '@/features/diagrams/view'
 import { isReadOnly, localPath, useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { useSettings } from '@/features/settings/model'
+import type { DiagramKind } from '@/kit/diagrams'
 import { remoteHost, resolveLink } from '@/kit/links'
 import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
-import { ImageViewer } from '@/features/viewer/view'
+import { LiveImage, Nothing } from '@/features/viewer/view'
 import { previewIntents } from './intent'
 import { usePreview } from './model'
 
@@ -123,18 +127,30 @@ function Picture({ src = '', alt = '', title }: Partial<ImageProps>) {
   )
 }
 
-const toReact = { Fragment, jsx, jsxs, components: { img: Picture, input: TaskBox } }
+/** The preview column, for what covers the page. */
+const Column = createContext<Element | null>(null)
 
-const Nothing = () => (
-  <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-    Nothing to preview.
-  </div>
-)
+/** A `<cw-diagram>`, which `rehypeDiagrams` makes of code blocks. */
+function Diagram({
+  'data-line': line,
+  ...diagram
+}: {
+  kind: DiagramKind
+  source: string
+  'data-line'?: number
+}) {
+  return <DiagramView {...diagram} line={line} column={use(Column)} />
+}
+
+const components = { img: Picture, input: TaskBox, 'cw-diagram': Diagram }
+const toReact = { Fragment, jsx, jsxs, components }
 
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
   const openFile = useDocument((s) => localPath(s.state))
+  const session = useDocument((s) => ('session' in s.state ? s.state.session : null))
+  const [column, setColumn] = useState<HTMLElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
 
   const tree = state.tag === 'rendered' ? state.tree : null
@@ -184,34 +200,32 @@ export function PreviewView() {
   if (state.tag === 'drawing') {
     return (
       <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
-        {state.url ? (
-          <ImageViewer key={openFile} src={state.url} name="The open SVG file" />
-        ) : (
-          <Nothing />
-        )}
-        {state.error && (
-          <p role="status" className="bg-surface px-3 py-1.5 text-xs text-destructive">
-            {state.error}
-          </p>
-        )}
+        <LiveImage key={openFile} src={state.url} name="The open SVG file" error={state.error} />
       </div>
     )
   }
 
   return (
-    <div
-      ref={scroller}
-      className="relative min-h-0 flex-1 overflow-y-auto"
-      onClick={followLink}
-      onDoubleClick={goToSource}
-      onScroll={report}
-      onWheelCapture={lead}
-      onPointerDownCapture={lead}
-      onKeyDownCapture={lead}
-      aria-label="Preview"
-      role="document"
-    >
-      <article className="prose-wolfrose pb-[40vh]">{content}</article>
+    <div ref={setColumn} className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scroller}
+        className="relative min-h-0 flex-1 overflow-y-auto"
+        onClick={followLink}
+        onDoubleClick={goToSource}
+        onScroll={report}
+        onWheelCapture={lead}
+        onPointerDownCapture={lead}
+        onKeyDownCapture={lead}
+        aria-label="Preview"
+        role="document"
+      >
+        <Column value={column}>
+          {/* Diagrams remember what they showed last, which means nothing in another document. */}
+          <article key={session} className="prose-wolfrose pb-[40vh]">
+            {content}
+          </article>
+        </Column>
+      </div>
     </div>
   )
 }

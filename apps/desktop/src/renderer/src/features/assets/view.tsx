@@ -1,8 +1,9 @@
 import { ImageOff } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ImageViewer } from '@/features/viewer/view'
 import { formatBytes } from '@/kit/bytes'
 import { fileName } from '@/kit/links'
+import { useNear } from '@/kit/near'
 import { assetIntents } from './intent'
 import { useAssets } from './model'
 
@@ -43,26 +44,12 @@ export function AssetImage({
   title?: string
 }) {
   const asset = useAssets((s) => s.state.images.get(path))
-  const place = useRef<HTMLSpanElement>(null)
+  const [place, near] = useNear<HTMLSpanElement>()
   useEffect(() => {
     // Known already, so this view shows it at once: hold on to it before it is freed.
-    if (useAssets.getState().state.images.has(path)) return assetIntents.retain(path)
-    if (!place.current) return
-    let release: (() => void) | null = null
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return
-        observer.disconnect()
-        release ??= assetIntents.retain(path)
-      },
-      { scrollMargin: '1000px' },
-    )
-    observer.observe(place.current)
-    return () => {
-      observer.disconnect()
-      release?.()
-    }
-  }, [path])
+    const known = useAssets.getState().state.images.has(path)
+    return near || known ? assetIntents.retain(path) : undefined
+  }, [path, near])
 
   const name = alt || fileName(path)
   return (

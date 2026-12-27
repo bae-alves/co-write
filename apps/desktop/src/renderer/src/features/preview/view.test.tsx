@@ -4,6 +4,8 @@ import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assetIntents } from '@/features/assets/intent'
 import { useAssets } from '@/features/assets/model'
+import { diagramIntents } from '@/features/diagrams/intent'
+import { diagramKey, useDiagrams, type DiagramResult } from '@/features/diagrams/model'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
@@ -19,6 +21,12 @@ vi.mock('hast-util-to-jsx-runtime', async (original) => {
 })
 
 const scrolledInto: string[] = []
+
+/** jsdom has no layout, so there is nothing to observe. */
+class NoObserver {
+  observe() {}
+  disconnect() {}
+}
 
 beforeEach(() => {
   scrolledInto.length = 0
@@ -213,13 +221,7 @@ describe('PreviewView', () => {
 
   describe('an SVG file', () => {
     beforeEach(() => {
-      vi.stubGlobal(
-        'ResizeObserver',
-        class {
-          observe() {}
-          disconnect() {}
-        },
-      )
+      vi.stubGlobal('ResizeObserver', NoObserver)
     })
     afterEach(() => vi.unstubAllGlobals())
     it('is shown as an image, with what is wrong with the text below it', () => {
@@ -235,6 +237,70 @@ describe('PreviewView', () => {
       go(null, null)
       expect(image()).toBeNull()
       expect(screen.getByText('Nothing to preview.')).toBeTruthy()
+    })
+  })
+
+  describe('diagrams', () => {
+    const open = (session: number) =>
+      useDocument.setState({
+        state: {
+          tag: 'synced',
+          session,
+          ref: { kind: 'remote', docId: `d${session}` },
+          title: 'Shared',
+          role: 'editor',
+          peers: [],
+        },
+      })
+    const put = (source: string, result: DiagramResult) =>
+      useDiagrams.setState({
+        state: { tag: 'ready', results: new Map([[diagramKey('mermaid', source), result]]) },
+      })
+    const drawing = { url: 'data:a', width: 30, height: 20 }
+    const markdown = '# Hi\n\n```mermaid\na\n```\n'
+
+    beforeEach(() => {
+      vi.stubGlobal('IntersectionObserver', NoObserver)
+      vi.stubGlobal('ResizeObserver', NoObserver)
+      vi.spyOn(diagramIntents, 'request').mockReturnValue(() => {})
+      act(() => open(1))
+    })
+    afterEach(() => {
+      cleanup()
+      vi.unstubAllGlobals()
+      useDocument.setState(useDocument.getInitialState(), true)
+      useDiagrams.setState(useDiagrams.getInitialState(), true)
+    })
+
+    it('are drawn in place of their code block, and enlarged on top of the page', () => {
+      put('a', { status: 'ready', drawing })
+      act(() => previewIntents.textChanged(markdown))
+      const button = screen.getByRole('button', { name: 'Enlarge the diagram' })
+      expect(button.closest<HTMLElement>('[data-line]')?.dataset['line']).toBe('3')
+      fireEvent.click(button)
+      const page = screen.getByRole('document', { name: 'Preview' })
+      // Next to the page, or it would scroll away with it.
+      expect(page.contains(screen.getByRole('dialog'))).toBe(false)
+    })
+
+    it('go to their source on a double-click on what is wrong with them', () => {
+      const revealLine = vi.spyOn(editorIntents, 'revealLine').mockReturnValue()
+      put('a', { status: 'failed', reason: 'oops' })
+      act(() => previewIntents.textChanged(markdown))
+      fireEvent.doubleClick(screen.getByText('oops'))
+      expect(revealLine).toHaveBeenCalledExactlyOnceWith(3)
+    })
+
+    it('do not leave their drawing to another document', () => {
+      put('a', { status: 'ready', drawing })
+      act(() => previewIntents.textChanged(markdown))
+      expect(screen.getByRole('img')).toBeTruthy()
+      act(() => {
+        open(2)
+        previewIntents.opened('markdown', '```mermaid\nb\n```')
+      })
+      expect(screen.queryByRole('img')).toBeNull()
+      expect(screen.getByText('Drawing…')).toBeTruthy()
     })
   })
 
@@ -274,6 +340,7 @@ describe('PreviewView', () => {
       )
     })
     afterEach(() => {
+      cleanup()
       vi.useRealTimers()
       vi.unstubAllGlobals()
       useDocument.setState(useDocument.getInitialState(), true)

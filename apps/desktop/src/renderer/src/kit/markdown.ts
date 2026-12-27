@@ -7,6 +7,7 @@ import remarkMath from 'remark-math'
 import remarkParse from 'remark-parse'
 import remarkRehype, { type Options as RehypeOptions } from 'remark-rehype'
 import { unified } from 'unified'
+import { rehypeDiagrams } from './diagrams'
 import { isDisplayFormula, rehypeFormulas } from './formulas'
 import { frontMatterElement } from './front-matter'
 import { rehypeHighlight } from './highlight'
@@ -74,6 +75,7 @@ const processor = unified()
   .use(rehypeTasks)
   .use(rehypeFormulas)
   .use(rehypeSvg)
+  .use(rehypeDiagrams)
   .use(rehypeHighlight)
 
 /**
