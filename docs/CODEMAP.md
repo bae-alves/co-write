@@ -1,0 +1,133 @@
+# Code map
+
+How to find code in co-write without broad searches. It covers only what file names don't tell you.
+Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules are in
+`apps/desktop/src/renderer/src/features/README.md`.
+
+## Stack and commands
+
+- **Desktop:** Electron 44, electron-vite, React 19, CodeMirror 6, Yjs + y-websocket, Zustand,
+  Tailwind 4, shadcn/ui, zod. Tests use Vitest + jsdom.
+- **Shared:** `@co-write/shared` is a TS-only workspace package (zod schemas and types, no build
+  step: `exports` point at `src/*.ts`).
+- **Server:** Kotlin on JDK 21, Ktor (Netty), plain JDBC + HikariCP, PostgreSQL 16, kotlinx.serialization,
+  logback. Tests use `kotlin.test` + `ktor-server-test-host`. Versions are in `apps/server/gradle/libs.versions.toml`.
+- **Tooling:** pnpm 10 workspaces (`apps/desktop`, `packages/shared`) and Node 22+. The server is _not_ a
+  pnpm package; it builds with its own Gradle wrapper.
+
+| Task                           | Command (from repo root unless noted)                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Everything CI checks (TS)      | `pnpm lint && pnpm typecheck && pnpm test && pnpm build`                                                  |
+| Run the app                    | `docker compose up -d postgres`, then `pnpm server:run` and `pnpm dev`                                    |
+| Server tests                   | `pnpm server:test` (JDBC tests skip unless `TEST_DATABASE_URL` is set)                                    |
+| One desktop test file          | in `apps/desktop`: `pnpm exec vitest run src/main/paths.test.ts`                                          |
+| One shared test file           | in `packages/shared`: `pnpm exec vitest run src/ipc.test.ts`                                              |
+| One server test class          | in `apps/server`: `./gradlew test --tests 'dev.cowrite.server.kit.YUpdateTest'`                           |
+| Server JDBC tests              | in `apps/server`: `TZ=UTC TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/cowrite_test ./gradlew test` |
+| End-to-end (real Yjs ⇄ server) | `CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e` (`apps/desktop/vitest.e2e.config.ts`)           |
+| Package                        | `pnpm package` (AppImage + .deb into `apps/desktop/dist`); `docker build -t co-write-server apps/server`  |
+
+## Directory → responsibility
+
+| Path                                              | Owns                                                                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, keys, IPC, menu                   |
+| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                             |
+| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                              |
+| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                             |
+| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`                                |
+| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                     |
+| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (excluded from `pnpm test`)                                      |
+| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `api.ts` (HTTP/WS DTOs) |
+| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                               |
+| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance     |
+| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                 |
+| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                    |
+| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                               |
+| `deploy/`                                         | Production compose file + committed `.env` template for self-hosters                                       |
+| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build + server tests on PG), `release.yml` (`v*` tags)                       |
+
+## Entry points and main flows
+
+**Desktop boot**
+
+1. `apps/desktop/src/main/index.ts`: `app.whenReady()` registers `protocol.handle(APP_SCHEME)` and
+   `registerIpc(...)`, then `createWindow()`.
+2. `apps/desktop/src/preload/index.ts`: the `api: CoWriteApi` object, `exposeInMainWorld('api', api)`.
+3. `apps/desktop/src/renderer/src/main.tsx` renders `App` (`app/App.tsx`).
+
+**Renderer action → disk (local file)**
+
+1. `features/<f>/view.tsx` calls `<f>Intents.someAction()` (module singletons, e.g. `projectIntents`).
+2. `features/<f>/intent.ts` (built by `create<F>Intents(deps)`) calls its repository.
+3. `features/<f>/repository.ts` calls `desktopApi()` (= `window.api`) from `server/repository.ts`.
+4. `preload/index.ts` runs `invoke(IpcChannel.x, …)`, with channel names in `packages/shared/src/channels.ts`.
+5. `main/ipc.ts`: `registerIpc` runs `handle(channel, zodSchema, fn)`, which checks `isTrustedSender` and parses args.
+6. `main/project.ts` (`readProjectFile`, `saveProjectFile`, …), confined by `main/paths.ts` `resolveInsideRoot`.
+
+**Native menu → renderer:** `main/menu.ts` `installMenu`, then `webContents.send(IpcChannel.menuCommand)`,
+then `features/commands/repository.ts` `onMenuCommand`, then `commandIntents`, which calls other features' intents.
+
+**Renderer → server HTTP:** feature `repository.ts`, then `apiRequest(path, {token})` in
+`renderer/src/server/repository.ts`, then a Ktor route `features/<f>/<F>Route.kt`, then `<F>Intents`, then `Jdbc<F>Repository`.
+
+**Collaboration (WebSocket)**
+
+1. `features/document/repository.ts` creates the `Y.Doc` + `WebsocketProvider`; `ticketSocket` POSTs `/api/ws-ticket`.
+2. `…/server/features/collab/CollabRoute.kt` `collabRoutes`: `webSocket("/ws/docs/{id}")` → `AuthIntents.redeemTicket`
+   → `DocumentsIntents.access` → `CollabIntents.join` / `receive` / `leave`.
+3. `CollabIntents` relays frames (decoded by `kit/YProtocol`), stores them via `JdbcCollabRepository`, and
+   after `compactAfter` updates asks a client for a snapshot, accepted only if `YUpdate.covers` holds.
+
+**Server boot:** `Main.kt` `main()` builds `AppConfig.fromEnv()`, Hikari, a background migration thread
+(`SchemaRepository.migrate`), all `*Intents` into `Dependencies`, then `Application.module(config, dependencies)`
+installs plugins and the `routing { … }` block that registers every `*Routes` function.
+
+## Where to look
+
+| Concern            | Desktop                                                                                           | Server                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Routing            | No router; `workbench` model holds visible columns + open dialog                                  | `Application.module` `routing {}`; paths in each `*Routes` fn (`/api/docs`, `/api/auth`, `/ws/docs/{id}`)            |
+| Auth               | `features/account/*`; keys in `main/keys.ts` (`signLogin`); OAuth loopback `main/oauth.ts`        | `call.requireUser(auth)` (→ `AuthIntents.authenticate`) in `AuthRoute.kt`; `startSession`; OAuth in `features/oauth` |
+| DB / persistence   | Local Y.Doc state: `main/storage.ts` `docStateFile`; credentials `storeCredentials` (safeStorage) | `Jdbc*Repository` classes; helpers `DataSource.db`, `Connection.transaction` in `db/JdbcRepository.kt`               |
+| Migrations         | —                                                                                                 | `resources/db/V*.sql` + list `SchemaRepository.MIGRATIONS`                                                           |
+| Config             | Server URL chosen at runtime: `IpcChannel.setServer`, `server/repository.ts` `loadServer`         | `AppConfig.fromEnv`; documented in `apps/server/.env.example`                                                        |
+| Errors             | `ApiError` thrown by `apiRequest` (server `{error}` body → message)                               | No StatusPages: routes respond `ErrorResponse(...)` explicitly; sealed `*Result` types in `*Model.kt`                |
+| Logging            | none (no logger module)                                                                           | `logback.xml`; the only logger is in `Main.kt`                                                                       |
+| Jobs / background  | `main/project.ts` `watchProject` (fs watcher)                                                     | Migration thread in `main()`; compaction in `CollabIntents` (`compactAfter`); expired rows via `deleteExpired`       |
+| Security boundary  | `main/csp.ts` `buildCsp`, `main/protocol.ts` `resolveAppAsset`, `ipc.ts` `isTrustedSender`        | CORS + `RateLimits` + `clientIp` in `Application.kt`                                                                 |
+| Rate limits        | —                                                                                                 | `RateLimits.SIGN_IN` / `TICKETS`, limit from `RATE_LIMIT`                                                            |
+| Architecture rules | `eslint.config.js` (per-role `files:` blocks)                                                     | `src/test/.../ArchitectureTest.kt`                                                                                   |
+
+## Conventions that make grep precise
+
+- **Same four roles on both ends.** Desktop: `features/<f>/{model.ts,view.tsx,intent.ts,repository.ts}`.
+  Server: `features/<f>/<F>{Model,Route,Intent,Repository}.kt`. Some files are missing on purpose:
+  `preview` has no repository, `commands` no model, `instance` only a Route.
+- Intents: factory `create<F>Intents(deps)` plus an exported singleton `<f>Intents`
+  (`grep -rn "export const \w*Intents ="`). On the server, intents are classes `<F>Intents`.
+- Repositories: a `<F>Repository` interface plus its implementation (`Jdbc<F>Repository` / `Http…` on the server).
+  Only `*Repository.kt` / `repository.ts` may touch network, DB, storage or `window.api`; lint and tests enforce it.
+- Ktor route registration functions are `Route.<f>Routes(...)`; DTOs are `@Serializable data class *Request` / `*Response`
+  inside the same `*Route.kt`.
+- Tests sit next to their source on the desktop (`foo.ts` + `foo.test.ts`). On the server they mirror the package under
+  `src/test/kotlin/...`, but route tests are named `*RoutesTest` (plural), not `*RouteTest`.
+- IPC channel names are `'<area>:<verb>'` strings in `IpcChannel`; grep the key (`IpcChannel.saveFile`), not the string.
+- `@/` in renderer imports = `apps/desktop/src/renderer/src`. `@co-write/shared` = `packages/shared/src/index.ts`.
+
+## Traps
+
+- **Build output, ignored:** `apps/desktop/out/` (electron-vite, and what `package.json` `main` points at),
+  `apps/desktop/dist/` (packages), `apps/server/build/`, `.gradle/`, `.kotlin/`. Never edit or grep them.
+- **Hand-mirrored contracts, no codegen.** `packages/shared/src/api.ts` DTOs mirror the Kotlin `*Request`/`*Response`
+  classes; `CollabCloseCode` exists in both `api.ts` and `CollabModel.kt`; `TRASH_DAYS` in both `api.ts` and
+  `DocumentsIntents`. Change one, change the other.
+- **Migrations are listed by hand:** a new `V<n>__*.sql` does nothing until added to `SchemaRepository.MIGRATIONS`.
+- **Two compose files:** root `docker-compose.yml` is the dev PostgreSQL only; `deploy/docker-compose.yml` is production.
+  `deploy/.env` is committed on purpose (`!deploy/.env` in `.gitignore`); `apps/server/.env.example` is the dev reference.
+- **Same names, different things:** `loadServer` exists in `main/storage.ts` (file I/O) and `renderer/src/server/repository.ts`
+  (IPC). `kit/` exists on both ends (renderer helpers vs. server codecs). `features/` on both ends.
+- **Generated, don't hand-edit:** `apps/server/src/test/resources/*-fixtures.json` come from the sibling
+  `generate-*-fixtures.mjs` scripts. `renderer/src/components/ui/*` are shadcn components (`components.json`).
+- **ESLint ignores `apps/server/**`** and the server has no Kotlin linter task; `./gradlew test` is the only server check.
+- **Plans:** `PLAN.md` (tracked) is architecture + done phases; `.claude/plan.md` is the in-progress Phase 10–16 plan.

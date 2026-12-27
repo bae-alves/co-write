@@ -10,3 +10,5 @@ build/
 .vscode/
 *.tsbuildinfo
 !deploy/.env
+.claude/settings.local.json
+.claude/worktrees/

@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./**/out/**/*)",
+      "Read(./**/dist/**/*)",
+      "Read(./**/build/**/*)",
+      "Read(./**/.gradle/**/*)",
+      "Read(./**/.kotlin/**/*)"
+    ]
+  }
+}

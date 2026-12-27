@@ -1,0 +1,15 @@
+# apps/server
+
+Ktor relay: auth, document roles, WebSocket rooms, PostgreSQL. It never parses Markdown or merges CRDT state.
+
+- Per feature in `src/main/kotlin/dev/cowrite/server/features/<f>/`: `<F>Model.kt` (pure, sealed results),
+  `<F>Route.kt` (parse → intent → respond, holds the `@Serializable` DTOs), `<F>Intent.kt` (no Ktor imports),
+  `<F>Repository.kt` (interface + `Jdbc…`/`Http…` impl, the only place for JDBC/HTTP clients).
+  `ArchitectureTest` fails the build otherwise.
+- Wiring: build concrete repositories only in `Main.kt` `main()`, add to `Dependencies`, register routes in
+  `Application.module`. Tests build their own `Dependencies` with fakes from `src/test/.../Fakes.kt`.
+- Use the `server-feature` skill for new endpoints and migrations. A migration must be listed in `SchemaRepository.MIGRATIONS`.
+- `AUTH=none` must make no outbound connections; OAuth is the only outbound traffic, and only in `accounts` mode.
+- Tests: `./gradlew test`, or `./gradlew test --tests '<fqcn>'` for one class. `JdbcRepositoriesTest` skips unless
+  `TEST_DATABASE_URL` is set. Run it with `TZ=UTC` if the host timezone is an alias PostgreSQL rejects.
+- No Kotlin linter is configured, so match the surrounding style.
