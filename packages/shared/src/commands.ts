@@ -253,6 +253,14 @@ export const COMMANDS = [
   },
   { id: 'go-back', label: 'Back', menu: 'go', group: 'history', accelerator: 'Ctrl+Alt+-' },
   { id: 'go-forward', label: 'Forward', menu: 'go', group: 'history', accelerator: 'Ctrl+Shift+-' },
+  { id: 'next-tab', label: 'Next Tab', menu: 'go', group: 'tabs', accelerator: 'Ctrl+PageDown' },
+  {
+    id: 'previous-tab',
+    label: 'Previous Tab',
+    menu: 'go',
+    group: 'tabs',
+    accelerator: 'Ctrl+PageUp',
+  },
   { id: 'quick-open', label: 'Go to File…', menu: 'go', group: 'file', accelerator: 'Ctrl+P' },
   { id: 'go-to-line', label: 'Go to Line…', menu: 'go', group: 'line', accelerator: 'Ctrl+G' },
 ] as const satisfies readonly CommandSpec[]

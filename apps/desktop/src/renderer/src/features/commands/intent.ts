@@ -5,6 +5,7 @@ import {
   isOpen,
   isReadOnly,
   useDocument,
+  useTabs,
   type DocumentState,
 } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
@@ -27,7 +28,7 @@ function history(action: 'undo' | 'redo') {
   }
 }
 
-/** Ctrl+W: closes the open file (its unsaved edits stay as a draft), or else the window. */
+/** Ctrl+W: closes the shown tab (its unsaved edits stay as a draft), or else the window. */
 export async function closeFile(deps: {
   somethingOpen(): boolean
   close(): Promise<void>
@@ -45,6 +46,8 @@ export interface Situation {
   readonly page: boolean
   /** Whether there is anywhere to go back or forward to. */
   readonly places: { readonly back: boolean; readonly forward: boolean }
+  /** How many documents are open. */
+  readonly tabs: number
   /** Whether a column has to stay as it is. */
   readonly locked: (column: Column) => boolean
 }
@@ -53,7 +56,7 @@ const FORMATS: ReadonlySet<MenuCommand> = new Set(FORMAT_COMMANDS.map(({ id }) =
 
 /** Whether `command` would do anything now. */
 export function applies(command: MenuCommand, situation: Situation): boolean {
-  const { document, project, page, places, locked } = situation
+  const { document, project, page, places, tabs, locked } = situation
   if (FORMATS.has(command)) return canFormat(document)
   switch (command) {
     case 'new-file':
@@ -80,6 +83,9 @@ export function applies(command: MenuCommand, situation: Situation): boolean {
       return places.back
     case 'go-forward':
       return places.forward
+    case 'next-tab':
+    case 'previous-tab':
+      return tabs > 1
     case 'toggle-source':
       return !locked('source')
     case 'toggle-preview':
@@ -115,6 +121,11 @@ export function createCommandIntents({ repository, run, situation }: CommandsDep
   }
 }
 
+const openTabs = (): number => {
+  const { state } = useTabs.getState()
+  return state.tag === 'open' ? state.tabs.length : 0
+}
+
 export const commandIntents = createCommandIntents({
   repository: commandsRepository,
   situation: () => ({
@@ -122,6 +133,7 @@ export const commandIntents = createCommandIntents({
     project: useProject.getState().state,
     page: usePreview.getState().state.tag === 'rendered',
     places: documentIntents.places(),
+    tabs: openTabs(),
     locked: (column) => workbenchIntents.locked(column),
   }),
   run: {
@@ -148,6 +160,8 @@ export const commandIntents = createCommandIntents({
     'find-in-files': () => searchIntents.show(),
     'go-back': () => void documentIntents.back(),
     'go-forward': () => void documentIntents.forward(),
+    'next-tab': () => documentIntents.cycle(1),
+    'previous-tab': () => documentIntents.cycle(-1),
     'quick-open': () => quickOpenIntents.show(),
     'go-to-line': () => editorIntents.run('go-to-line'),
     ...(Object.fromEntries(

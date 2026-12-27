@@ -31,6 +31,7 @@ function setup() {
       project: { tag: 'none', error: null, recent: [] },
       page: false,
       places: { back: false, forward: false },
+      tabs: 0,
       locked: () => false,
     }),
   })
@@ -114,6 +115,7 @@ describe('which commands apply', () => {
     project: { tag: 'none', error: null, recent: [] },
     page: false,
     places: { back: false, forward: false },
+    tabs: 0,
     locked: () => false,
   }
   /** Those of `commands` that apply. */
@@ -172,6 +174,12 @@ describe('which commands apply', () => {
     expect(of(commands, {})).toEqual([])
     expect(of(commands, { places: { back: true, forward: false } })).toEqual(['go-back'])
     expect(of(commands, { places: { back: false, forward: true } })).toEqual(['go-forward'])
+  })
+
+  it('there has to be another tab to go to', () => {
+    const commands: MenuCommand[] = ['next-tab', 'previous-tab']
+    expect(of(commands, { tabs: 1 })).toEqual([])
+    expect(of(commands, { tabs: 2 })).toEqual(commands)
   })
 })
 

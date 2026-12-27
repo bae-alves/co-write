@@ -49,6 +49,8 @@ describe('command catalog', () => {
     ['find-in-files', 'edit', 'Ctrl+Shift+F'],
     ['go-back', 'go', 'Ctrl+Alt+-'],
     ['go-forward', 'go', 'Ctrl+Shift+-'],
+    ['next-tab', 'go', 'Ctrl+PageDown'],
+    ['previous-tab', 'go', 'Ctrl+PageUp'],
     ['settings', 'file', 'Ctrl+,'],
     ['toggle-wrap', 'view', 'Alt+Z'],
     ['bold', 'format', 'Ctrl+B'],
