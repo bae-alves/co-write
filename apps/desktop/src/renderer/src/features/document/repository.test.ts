@@ -7,6 +7,7 @@ const user = { name: 'ana', color: '#FFB0CB' }
 
 let files: Map<string, string>
 let states: Map<string, Uint8Array>
+const saveFileAs = vi.fn<CoWriteApi['saveFileAs']>()
 const key = (ref: DocRef) => (ref.kind === 'local' ? `l:${ref.path}` : `r:${ref.docId}`)
 
 beforeEach(() => {
@@ -16,6 +17,7 @@ beforeEach(() => {
   const api: Partial<CoWriteApi> = {
     readFile: async (path) => files.get(path) ?? Promise.reject(new Error('ENOENT')),
     saveFile: async (path, content) => void files.set(path, content),
+    saveFileAs,
     loadDocState: async (ref) => states.get(key(ref)) ?? null,
     storeDocState: async (ref, state) => void states.set(key(ref), state),
   }
@@ -65,6 +67,43 @@ describe('local sessions', () => {
     await session.save()
     expect(files.get('a.md')).toBe('> # disk')
     expect(session.baseText()).toBe('> # disk')
+    await session.close()
+  })
+
+  it('hands its text over to be saved elsewhere, with the draft written before', async () => {
+    const session = await repository.openLocal('a.md', user)
+    session.binding.ytext.insert(6, ' draft')
+    const copy = { path: 'b.md', project: { name: 'x', tree: [] } }
+    let written = 0
+    saveFileAs.mockImplementationOnce(async () => {
+      written = states.size
+      return copy
+    })
+    expect(await session.saveAs()).toBe(copy)
+    expect(saveFileAs).toHaveBeenCalledExactlyOnceWith('a.md', '# disk draft')
+    expect(written).toBe(1)
+    expect(files.get('a.md')).toBe('# disk')
+    states.clear()
+    await session.close() // nothing is left to write: the draft is dropped with the original
+    expect(states.size).toBe(0)
+  })
+
+  it('reverts to the text on disk, which can be undone', async () => {
+    const session = await repository.openLocal('a.md', user)
+    const { ytext, undoManager } = session.binding
+    undoManager.addTrackedOrigin('typing')
+    const type = (text: string) =>
+      ytext.doc!.transact(() => ytext.insert(ytext.length, text), 'typing')
+    type(' draft')
+    session.revert('# newer')
+    expect([session.text(), session.baseText()]).toEqual(['# newer', '# newer'])
+    type('!')
+    undoManager.undo()
+    expect(session.text()).toBe('# newer')
+    undoManager.undo()
+    expect([session.text(), session.baseText()]).toEqual(['# disk draft', '# newer'])
+    undoManager.undo()
+    expect(session.text()).toBe('# disk')
     await session.close()
   })
 

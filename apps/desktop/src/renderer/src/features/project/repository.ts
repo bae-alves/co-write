@@ -1,9 +1,11 @@
-import type { ProjectChange, ProjectInfo } from '@co-write/shared'
+import type { OpenedFile, ProjectChange, ProjectInfo } from '@co-write/shared'
 import { desktopApi } from '@/server/repository'
 
 export interface ProjectRepository {
   /** Asks the user for a folder; null when they cancel. */
   pickAndOpen(): Promise<ProjectInfo | null>
+  /** Asks the user for a file; null when they cancel. */
+  pickFile(): Promise<OpenedFile | null>
   /** The folder this window already has open (e.g. after a renderer reload). */
   current(): Promise<ProjectInfo | null>
   /** File mode → folder mode. */
@@ -30,6 +32,7 @@ export function createProjectRepository(): ProjectRepository {
   }
   return {
     pickAndOpen: () => api().openProject(),
+    pickFile: () => api().openFile(),
     current: async () => (await desktopApi()?.listProject()) ?? null,
     openFileFolder: () => api().openFileFolder(),
     createFile: (path) => api().createFile(path),

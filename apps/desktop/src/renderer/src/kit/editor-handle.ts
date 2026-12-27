@@ -16,6 +16,14 @@ const PANELS: Readonly<Record<PanelCommand, Command>> = {
   'go-to-line': gotoLine,
 }
 
+/** Where to put the cursor in a document. */
+export interface Place {
+  /** Counting from 1, as `col`. */
+  readonly line: number
+  /** What to select on it. */
+  readonly match?: { readonly col: number; readonly length: number }
+}
+
 export interface EditorPosition {
   /** Of the main cursor, counting from 1. */
   readonly line: number
@@ -29,7 +37,7 @@ export interface EditorPosition {
 export interface EditorHandle {
   run(command: EditorCommand): void
   /** Moves the cursor to `line` and scrolls it into view; with `match`, selects it. */
-  revealLine(line: number, match?: { readonly col: number; readonly length: number }): void
+  revealLine(line: number, match?: Place['match']): void
   /** Scrolls `line` (12.5: halfway down line 12) to the top, leaving cursor and focus alone. */
   scrollToLine(line: number): void
   /**

@@ -136,6 +136,13 @@ export interface ProjectInfo {
   readonly file?: string
 }
 
+/** What a window shows after a file dialog. */
+export interface OpenedFile {
+  readonly project: ProjectInfo
+  /** The file that was picked, in that project. */
+  readonly path: string
+}
+
 export type ProjectChange =
   | { readonly kind: 'tree'; readonly tree: readonly FileNode[] }
   | { readonly kind: 'file'; readonly path: string }
@@ -144,11 +151,21 @@ export type ProjectChange =
 export interface CoWriteApi {
   /** Shows a folder picker; the chosen folder becomes the only place file calls may touch. */
   openProject(): Promise<ProjectInfo | null>
+  /**
+   * Shows a file picker. A file in the open folder leaves that open; any other is opened on its own
+   * (file mode). Null if cancelled.
+   */
+  openFile(): Promise<OpenedFile | null>
   listProject(): Promise<ProjectInfo | null>
   /** File mode → folder mode: opens the folder that holds the file. */
   openFileFolder(): Promise<ProjectInfo | null>
   readFile(path: string): Promise<string>
   saveFile(path: string, content: string): Promise<void>
+  /**
+   * Asks where in the project to save `content`, the text of `path`, and writes it there. The draft
+   * of `path` is dropped, and file mode moves on to the new file. Null if cancelled.
+   */
+  saveFileAs(path: string, content: string): Promise<OpenedFile | null>
   /** Creates an empty file; fails if it already exists. */
   createFile(path: string): Promise<void>
   /** Moves a Markdown file to the system trash, where the user can restore it from. */

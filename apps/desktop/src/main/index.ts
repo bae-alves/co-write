@@ -12,9 +12,11 @@ import {
   safeStorage,
   session,
   shell,
+  type OpenDialogOptions,
+  type SaveDialogOptions,
   type WebContents,
 } from 'electron'
-import { IpcChannel, type MenuCommand } from '@co-write/shared'
+import { extensionsOf, IpcChannel, isTextKind, type MenuCommand } from '@co-write/shared'
 import { contextMenuTemplate, type ContextMenuActions } from './context-menu'
 import { buildCsp } from './csp'
 import { registerIpc } from './ipc'
@@ -39,6 +41,27 @@ protocol.registerSchemesAsPrivileged([
 /** Menu items that act on the document are forwarded to the focused window's renderer. */
 const sendCommand = (command: MenuCommand): void =>
   BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command)
+
+/** The file or folder the user picks; null if they cancel. */
+async function askForFile(
+  window: BrowserWindow | null,
+  options: OpenDialogOptions,
+): Promise<string | null> {
+  const { canceled, filePaths } = window
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options)
+  return canceled ? null : (filePaths[0] ?? null)
+}
+
+async function askWhereToSave(
+  window: BrowserWindow | null,
+  options: SaveDialogOptions,
+): Promise<string | null> {
+  const { canceled, filePath } = window
+    ? await dialog.showSaveDialog(window, options)
+    : await dialog.showSaveDialog(options)
+  return canceled ? null : filePath || null
+}
 
 /** The pages with a document that can be formatted. */
 const formatting = new WeakSet<WebContents>()
@@ -127,27 +150,31 @@ void app.whenReady().then(async () => {
   const ipc = registerIpc({
     ipcMain,
     windowFor: (sender) => BrowserWindow.fromWebContents(sender),
-    pickFolder: async (window) => {
-      const options = { title: 'Open Folder', properties: ['openDirectory' as const] }
-      const result = window
-        ? await dialog.showOpenDialog(window, options)
-        : await dialog.showOpenDialog(options)
-      return result.canceled ? null : (result.filePaths[0] ?? null)
-    },
+    pickFolder: (window) =>
+      askForFile(window, { title: 'Open Folder', properties: ['openDirectory'] }),
+    pickFile: (window) =>
+      askForFile(window, {
+        title: 'Open File',
+        filters: [{ name: 'Documents and images', extensions: extensionsOf(() => true) }],
+        properties: ['openFile'],
+      }),
+    pickSaveTarget: (window, suggestion) =>
+      askWhereToSave(window, {
+        title: 'Save As',
+        filters: [{ name: 'Documents', extensions: extensionsOf(isTextKind) }],
+        defaultPath: suggestion,
+        properties: ['showOverwriteConfirmation'],
+      }),
     pickKeyFile: async (window, purpose) => {
       const filters = [{ name: 'PEM key', extensions: ['pem'] }]
       if (purpose === 'import') {
-        const options = { title: 'Import Key', filters, properties: ['openFile' as const] }
-        const result = window
-          ? await dialog.showOpenDialog(window, options)
-          : await dialog.showOpenDialog(options)
-        return result.canceled ? null : (result.filePaths[0] ?? null)
+        return askForFile(window, { title: 'Import Key', filters, properties: ['openFile'] })
       }
-      const options = { title: 'Export Private Key', filters, defaultPath: 'co-write-key.pem' }
-      const result = window
-        ? await dialog.showSaveDialog(window, options)
-        : await dialog.showSaveDialog(options)
-      return result.canceled ? null : (result.filePath ?? null)
+      return askWhereToSave(window, {
+        title: 'Export Private Key',
+        filters,
+        defaultPath: 'co-write-key.pem',
+      })
     },
     openExternal: (url) => shell.openExternal(url),
     trashItem: (path) => shell.trashItem(path),

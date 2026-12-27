@@ -1,6 +1,6 @@
 import { workbenchIntents } from '@/features/workbench/intent'
 import { useWorkbench } from '@/features/workbench/model'
-import type { EditorCommand, EditorHandle } from '@/kit/editor-handle'
+import type { EditorCommand, EditorHandle, Place } from '@/kit/editor-handle'
 import { countWords } from '@/kit/words'
 import { schedule, type Schedule } from '@/kit/schedule'
 import { useEditor } from './model'
@@ -75,8 +75,15 @@ export function createEditorIntents({ model, countWords, showSource, schedule }:
       withEditor((editor) => editor.run(command))
     },
 
-    revealLine(line: number, match?: { readonly col: number; readonly length: number }): void {
+    revealLine(line: number, match?: Place['match']): void {
       withEditor((editor) => editor.revealLine(line, match))
+    },
+
+    /** Runs `change`, which replaces the text, and leaves the cursor on the line it is on. */
+    keepLine(change: () => void): void {
+      const line = current?.position().line
+      change()
+      if (line !== undefined) current?.revealLine(line)
     },
 
     /** Keeps the source next to the preview. Does not show it if it is hidden. */

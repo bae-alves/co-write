@@ -24,6 +24,10 @@ export function fileKind(path: string): FileKind | null {
   return KINDS.get(extension?.toLowerCase() ?? '') ?? null
 }
 
+/** The extensions of the kinds that `fits` accepts, for file dialogs. */
+export const extensionsOf = (fits: (kind: FileKind) => boolean): string[] =>
+  (Object.keys(EXTENSIONS) as FileKind[]).filter(fits).flatMap((kind) => EXTENSIONS[kind])
+
 export const isTextKind = (kind: FileKind | null): kind is TextKind =>
   kind !== null && kind !== 'raster'
 

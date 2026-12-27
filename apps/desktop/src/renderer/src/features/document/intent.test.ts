@@ -1,4 +1,4 @@
-import type { Role } from '@co-write/shared'
+import type { OpenedFile, Role } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
@@ -40,6 +40,7 @@ function fakeBase(initial: string) {
       ytext.delete(0, ytext.length)
       ytext.insert(0, text)
     },
+    flush: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     type: (text: string) => ytext.insert(ytext.length, text),
   }
@@ -54,6 +55,11 @@ function fakeLocal(path: string, disk: string) {
     kind: 'local' as const,
     path,
     baseText: () => baseText,
+    saveAs: vi.fn(async (): Promise<OpenedFile | null> => null),
+    revert: vi.fn((text: string) => {
+      base.replaceText(text)
+      baseText = text
+    }),
     save: vi.fn(async () => {
       onDisk = base.text()
       baseText = onDisk
@@ -98,6 +104,11 @@ const state = () => useDocument.getState().state
 function setup(options: { repository?: Partial<DocumentRepository>; token?: string | null } = {}) {
   const preview = { opened: vi.fn(), imageOpened: vi.fn(), textChanged: vi.fn(), clear: vi.fn() }
   const sessionRejected = vi.fn()
+  const editor = {
+    line: vi.fn((): number | null => 7),
+    reveal: vi.fn(),
+    keepLine: vi.fn((change: () => void) => change()),
+  }
   const repository: DocumentRepository = {
     openLocal: async (path) => fakeLocal(path, '# disk'),
     openRemote: async (docId) => fakeRemote(docId),
@@ -109,9 +120,10 @@ function setup(options: { repository?: Partial<DocumentRepository>; token?: stri
     repository,
     identity: () => (token ? { username: 'ana', token } : null),
     preview,
+    editor,
     sessionRejected,
   })
-  return { intents, preview, sessionRejected }
+  return { intents, preview, editor, sessionRejected }
 }
 
 beforeEach(() => {
@@ -213,6 +225,19 @@ describe('local documents', () => {
     expect(state()).toMatchObject({ dirty: false, saving: false })
   })
 
+  it('saves once at a time, and over a file that changed on disk', async () => {
+    const session = fakeLocal('a.md', 'one')
+    const { intents } = setup({ repository: { openLocal: async () => session } })
+    await intents.openLocal('a.md')
+    session.type(' two')
+    session.setDisk('other')
+    await intents.fileChangedOnDisk('a.md')
+    expect(state()).toMatchObject({ diskChanged: true })
+    await Promise.all([intents.save(), intents.save()])
+    expect(session.save).toHaveBeenCalledOnce()
+    expect(state()).toMatchObject({ diskChanged: false, dirty: false })
+  })
+
   it('reports a failed save and stays dirty', async () => {
     const session = fakeLocal('a.md', 'x')
     session.save.mockRejectedValueOnce(new Error('disk full'))
@@ -220,7 +245,9 @@ describe('local documents', () => {
     await intents.openLocal('a.md')
     session.type('y')
     await intents.save()
-    expect(state()).toMatchObject({ dirty: true, saving: false, saveError: 'disk full' })
+    expect(state()).toMatchObject({ dirty: true, saving: false, error: 'Not saved: disk full' })
+    await intents.save()
+    expect(state()).toMatchObject({ dirty: false, error: null })
   })
 
   it('reloads a clean file that changed on disk', async () => {
@@ -242,6 +269,221 @@ describe('local documents', () => {
     await intents.fileChangedOnDisk('a.md')
     expect(session.text()).toBe('old!')
     expect(state()).toMatchObject({ dirty: true, diskChanged: true })
+  })
+
+  describe('opening at a place', () => {
+    const place = { line: 3, match: { col: 2, length: 4 } }
+
+    it('hands it to the editor that opens, once', async () => {
+      const { intents, editor } = setup()
+      await intents.openLocal('a.md', place)
+      expect(intents.takePlace()).toEqual(place)
+      expect(intents.takePlace()).toBeNull()
+      expect(editor.reveal).not.toHaveBeenCalled()
+    })
+
+    it('shows it in the document that is open already', async () => {
+      const { intents, editor } = setup()
+      await intents.openLocal('a.md')
+      await intents.openLocal('a.md', place)
+      expect(editor.reveal).toHaveBeenCalledExactlyOnceWith(place)
+      expect(intents.takePlace()).toBeNull()
+    })
+
+    it('is forgotten with the document it was for', async () => {
+      const { intents } = setup()
+      await intents.openLocal('a.md', place)
+      await intents.openLocal('b.md')
+      expect(intents.takePlace()).toBeNull()
+      await intents.openLocal('a.md', place)
+      await intents.close()
+      expect(intents.takePlace()).toBeNull()
+    })
+  })
+
+  describe('reverting', () => {
+    it('goes back to the file on disk, on the line the cursor is on', async () => {
+      const session = fakeLocal('a.md', 'one')
+      const { intents, editor } = setup({ repository: { openLocal: async () => session } })
+      await intents.openLocal('a.md')
+      session.type(' two')
+      session.setDisk('three')
+      await intents.fileChangedOnDisk('a.md')
+      expect(state()).toMatchObject({ dirty: true, diskChanged: true })
+      await intents.revert()
+      expect(session.revert).toHaveBeenCalledExactlyOnceWith('three')
+      expect(session.text()).toBe('three')
+      expect(editor.keepLine).toHaveBeenCalledOnce()
+      expect(state()).toMatchObject({ dirty: false, diskChanged: false, error: null })
+    })
+
+    it('leaves the text alone when the file can’t be read, or another one opened', async () => {
+      const session = fakeLocal('a.md', 'one')
+      const readDisk = vi.spyOn(session, 'readDisk').mockRejectedValueOnce(new Error('gone'))
+      const { intents } = setup({
+        repository: {
+          openLocal: async (path) => (path === 'a.md' ? session : fakeLocal(path, '')),
+        },
+      })
+      await intents.revert()
+      await intents.openLocal('a.md')
+      session.type(' two')
+      await intents.revert()
+      expect(session.text()).toBe('one two')
+      expect(state()).toMatchObject({ dirty: true, error: 'Not reverted: gone' })
+
+      for (const settle of ['resolve', 'reject'] as const) {
+        const disk = Promise.withResolvers<string>()
+        readDisk.mockReturnValueOnce(disk.promise)
+        await intents.openLocal('a.md')
+        const reverting = intents.revert()
+        await intents.openLocal('b.md')
+        disk[settle]('one')
+        await reverting
+        expect(session.revert).not.toHaveBeenCalled()
+        expect(state()).toMatchObject({ title: 'b.md', error: null })
+      }
+    })
+
+    it('does nothing to shared documents', async () => {
+      const { intents } = setup()
+      await intents.openRemote('doc1', 'Notes', 'editor')
+      await intents.revert()
+      expect(state()).toMatchObject({ tag: 'connecting' })
+    })
+  })
+
+  describe('saving elsewhere', () => {
+    const project = { name: 'notes', tree: [] }
+    const opening = (saved: OpenedFile | null) => {
+      const session = fakeLocal('a.md', 'one')
+      session.saveAs.mockResolvedValue(saved)
+      const copies: ReturnType<typeof fakeLocal>[] = []
+      const kit = setup({
+        repository: {
+          openLocal: async (path) => {
+            if (path === 'a.md') return session
+            copies.push(fakeLocal(path, 'one two'))
+            return copies.at(-1)!
+          },
+        },
+      })
+      return { ...kit, session, copies }
+    }
+
+    it('goes on with the new file at the same line, after the project has moved to it', async () => {
+      const { intents, session, copies } = opening({ path: 'b.md', project })
+      await intents.openLocal('a.md')
+      session.type(' two')
+      const moved = vi.fn(() => expect(state()).toMatchObject({ title: 'a.md' }))
+      await intents.saveAs(moved)
+      expect(moved).toHaveBeenCalledExactlyOnceWith(project)
+      expect(state()).toMatchObject({ title: 'b.md', dirty: false, saving: false })
+      expect(session.close).toHaveBeenCalledOnce()
+      expect(intents.takePlace()).toEqual({ line: 7 })
+      expect(copies[0]!.text()).toBe('one two')
+    })
+
+    it('takes along what was typed while the dialog was open', async () => {
+      const { intents, session, copies } = opening(null)
+      session.saveAs.mockImplementationOnce(async () => {
+        session.type(' more')
+        return { path: 'b.md', project }
+      })
+      await intents.openLocal('a.md')
+      await intents.saveAs(() => {})
+      expect(copies[0]!.text()).toBe('one more')
+      expect(state()).toMatchObject({ title: 'b.md', dirty: true })
+    })
+
+    it('is a normal save if the same file is picked', async () => {
+      const { intents, session } = opening({ path: 'a.md', project })
+      await intents.openLocal('a.md')
+      session.type(' two')
+      const moved = vi.fn()
+      await intents.saveAs(moved)
+      expect(session.save).toHaveBeenCalledOnce()
+      expect(state()).toMatchObject({ title: 'a.md', dirty: false })
+      expect(moved).not.toHaveBeenCalled()
+    })
+
+    it('leaves everything as it was if cancelled, and says why it failed', async () => {
+      const { intents, session } = opening(null)
+      await intents.openLocal('a.md')
+      session.type(' two')
+      session.setDisk('other')
+      await intents.fileChangedOnDisk('a.md')
+      const before = state()
+      await intents.saveAs(() => {})
+      expect(state()).toEqual(before)
+      session.saveAs.mockRejectedValueOnce(new Error('outside'))
+      await intents.saveAs(() => {})
+      expect(state()).toEqual({ ...before, error: 'Not saved: outside' })
+    })
+
+    it('leaves a document alone that was opened meanwhile', async () => {
+      const { intents, session, copies } = opening(null)
+      const saved = Promise.withResolvers<OpenedFile>()
+      session.saveAs.mockReturnValueOnce(saved.promise)
+      await intents.openLocal('a.md')
+      const saving = intents.saveAs(() => {})
+      await intents.openLocal('c.md')
+      copies[0]!.type(' three')
+      const before = state()
+      saved.resolve({ path: 'b.md', project })
+      await saving
+      expect(state()).toBe(before)
+      expect(copies).toHaveLength(1)
+    })
+
+    it('does not put the text into another file that is opened over the new one', async () => {
+      const { intents, session, copies } = opening(null)
+      session.saveAs.mockImplementationOnce(async () => {
+        session.type(' more')
+        return { path: 'b.md', project }
+      })
+      await intents.openLocal('a.md')
+      let other = Promise.resolve()
+      await intents.saveAs(() => queueMicrotask(() => (other = intents.openLocal('c.md'))))
+      await other
+      expect(state()).toMatchObject({ title: 'c.md', dirty: false })
+      expect(copies.map((copy) => copy.text())).toEqual(copies.map(() => 'one two'))
+    })
+
+    it('does not put the text into another file, should the new one not open', async () => {
+      const session = fakeLocal('a.md', 'one')
+      const { intents } = setup({
+        repository: {
+          openLocal: async (path) =>
+            path === 'a.md' ? session : Promise.reject(new Error('unplugged')),
+        },
+      })
+      session.saveAs.mockImplementationOnce(async () => {
+        session.type(' more')
+        return { path: 'b.md', project }
+      })
+      await intents.openLocal('a.md')
+      await intents.saveAs(() => {})
+      expect(state()).toMatchObject({ tag: 'failed', title: 'b.md', reason: 'unplugged' })
+    })
+
+    it('needs a local document', async () => {
+      const { intents } = opening(null)
+      const moved = vi.fn()
+      await intents.saveAs(moved)
+      await intents.openRemote('doc1', 'Notes', 'editor')
+      await intents.saveAs(moved)
+      expect(moved).not.toHaveBeenCalled()
+    })
+  })
+
+  it('writes the draft on request', async () => {
+    const session = fakeLocal('a.md', 'one')
+    const { intents } = setup({ repository: { openLocal: async () => session } })
+    await intents.flush()
+    await intents.openLocal('a.md')
+    await intents.flush()
+    expect(session.flush).toHaveBeenCalledOnce()
   })
 
   it('ignores change events caused by its own save', async () => {

@@ -20,7 +20,8 @@ export interface LocalDocument extends Opened {
   readonly saving: boolean
   /** The file changed on disk while there were unsaved edits. */
   readonly diskChanged: boolean
-  readonly saveError: string | null
+  /** Why saving or reverting failed. */
+  readonly error: string | null
 }
 
 /** A raster image, which has no text: the preview shows it, and there is nothing to edit. */

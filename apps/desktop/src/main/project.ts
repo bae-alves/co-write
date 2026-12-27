@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   fileKind,
@@ -11,7 +11,7 @@ import {
   type FileNode,
   type ProjectChange,
 } from '@co-write/shared'
-import { resolveInsideRoot, toProjectPath } from './paths'
+import { isWithin, resolveInsideRoot, toProjectPath } from './paths'
 import { watchFolders } from './watch'
 
 const SKIPPED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build'])
@@ -123,6 +123,38 @@ export async function saveProjectFile(root: string, path: string, content: strin
   const temp = join(dirname(absolute), `.${basename(absolute)}.co-write-${randomUUID()}.tmp`)
   await writeFile(temp, content, { encoding: 'utf8', flag: 'wx' })
   await rename(temp, absolute)
+}
+
+/** A file picked in a dialog, as its path in the project; null if it is somewhere else. */
+export async function pickedPath(root: string, absolute: string): Promise<string | null> {
+  const realRoot = await realpath(root)
+  const real = join(await realpath(dirname(absolute)), basename(absolute))
+  return real !== realRoot && isWithin(realRoot, real) ? toProjectPath(realRoot, real) : null
+}
+
+/**
+ * Writes the text of the document `from` to the file picked for it, and returns its path in the
+ * project. A name that is no document's gets the extension of `from`. The dialog has asked about
+ * replacing the file with the name it was given, so only that one is ever replaced.
+ */
+export async function saveProjectFileAs(
+  root: string,
+  from: string,
+  picked: string,
+  content: string,
+): Promise<string> {
+  const named = isTextFile(picked)
+  const path = await pickedPath(root, named ? picked : picked + extname(from))
+  if (path === null) throw new Error('Choose a place inside the open folder')
+  if (named) await saveProjectFile(root, path, content)
+  else {
+    await writeFile(await resolveInsideRoot(root, path), content, { flag: 'wx' }).catch(
+      (error: NodeJS.ErrnoException) => {
+        throw error.code === 'EEXIST' ? new Error(`${path} already exists`) : error
+      },
+    )
+  }
+  return path
 }
 
 /** Where to create `path`, once its folder exists. */

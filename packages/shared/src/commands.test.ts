@@ -39,6 +39,8 @@ describe('command catalog', () => {
   })
 
   it.each([
+    ['open-file', 'file', 'Ctrl+Shift+O'],
+    ['save-as', 'file', 'Ctrl+Shift+S'],
     ['find', 'edit', 'Ctrl+F'],
     ['replace', 'edit', 'Ctrl+H'],
     ['go-to-line', 'go', 'Ctrl+G'],

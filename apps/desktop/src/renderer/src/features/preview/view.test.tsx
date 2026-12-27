@@ -348,7 +348,7 @@ describe('PreviewView', () => {
           dirty: false,
           saving: false,
           diskChanged: false,
-          saveError: null,
+          error: null,
         },
       })
     let near: (() => void) | null = null

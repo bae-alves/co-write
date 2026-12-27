@@ -162,7 +162,7 @@ describe('shared docs', () => {
       dirty: false,
       saving: false,
       diskChanged: false,
-      saveError: null,
+      error: null,
     })
     const { intents, repository, documents } = setup()
     expect(await intents.publish()).toBeNull()

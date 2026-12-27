@@ -9,10 +9,12 @@
  */
 export const IpcChannel = {
   openProject: 'project:open',
+  openFile: 'project:open-file',
   listProject: 'project:list',
   openFileFolder: 'project:open-file-folder',
   readFile: 'file:read',
   saveFile: 'file:save',
+  saveFileAs: 'file:save-as',
   createFile: 'file:create',
   trashFile: 'file:trash',
   readAsset: 'asset:read',

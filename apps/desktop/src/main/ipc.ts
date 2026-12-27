@@ -1,6 +1,6 @@
 import type { KeyObject } from 'node:crypto'
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, basename, join } from 'node:path'
 import {
   AssetSchema,
   CredentialsSchema,
@@ -15,6 +15,7 @@ import {
   ServerUrlSchema,
   SpellcheckLanguagesSchema,
   type DocRef,
+  type OpenedFile,
   type ProjectChange,
   type ProjectInfo,
   type SpellcheckLanguage,
@@ -34,11 +35,14 @@ import {
 import { loopback, pkce } from './oauth'
 import {
   createProjectFile,
+  launchTarget,
   listTree,
+  pickedPath,
   readProjectAsset,
   readProjectFile,
   type LaunchTarget,
   saveProjectFile,
+  saveProjectFileAs,
   trashProjectFile,
   watchProject,
   writeProjectAsset,
@@ -84,6 +88,13 @@ export interface IpcDeps {
   readonly ipcMain: Pick<IpcMain, 'handle'>
   readonly windowFor: (sender: WebContents) => BrowserWindow | null
   readonly pickFolder: (window: BrowserWindow | null) => Promise<string | null>
+  /** Asks which document or image to open; null if cancelled. */
+  readonly pickFile: (window: BrowserWindow | null) => Promise<string | null>
+  /** Asks where to save a document, starting from `suggestion`, and before replacing a file. */
+  readonly pickSaveTarget: (
+    window: BrowserWindow | null,
+    suggestion: string,
+  ) => Promise<string | null>
   /** Asks where to read a key from, or where to write one; null if cancelled. */
   readonly pickKeyFile: (
     window: BrowserWindow | null,
@@ -198,11 +209,32 @@ export function registerIpc(deps: IpcDeps): {
     projects.set(id, { root, file, stopWatching })
   }
 
+  /** File mode: `absolute` becomes the only file the window may touch. */
+  const openAlone = async (sender: WebContents, absolute: string): Promise<OpenedFile> => {
+    const target = { root: dirname(absolute), file: basename(absolute) }
+    attach(sender, target.root, target.file)
+    return { project: await info(target), path: target.file }
+  }
+
   handle(IpcChannel.openProject, NoArgs, async (event) => {
     const root = await deps.pickFolder(deps.windowFor(event.sender))
     if (!root) return null
     attach(event.sender, root, null)
     return info({ root, file: null })
+  })
+
+  handle(IpcChannel.openFile, NoArgs, async (event) => {
+    const picked = await deps.pickFile(deps.windowFor(event.sender))
+    if (!picked) return null
+    const target = await launchTarget([picked], '/')
+    if (!target?.file) throw new Error(`co-write can’t open ${basename(picked)}`)
+    const absolute = join(target.root, target.file)
+    const project = projects.get(event.sender.id)
+    if (project?.file === null) {
+      const path = await pickedPath(project.root, absolute)
+      if (path !== null) return { project: await info(project), path }
+    }
+    return openAlone(event.sender, absolute)
   })
 
   // Widens a window from its file to the folder holding it; the user asked for exactly that one.
@@ -227,6 +259,21 @@ export function registerIpc(deps: IpcDeps): {
     IpcChannel.saveFile,
     z.tuple([RelativePathSchema, FileContentSchema]),
     async (event, [path, content]) => saveProjectFile(rootFor(event, path), path, content),
+  )
+
+  handle(
+    IpcChannel.saveFileAs,
+    z.tuple([RelativePathSchema, FileContentSchema]),
+    async (event, [path, content]) => {
+      const root = rootFor(event, path)
+      const project = projectOf(event)
+      const picked = await deps.pickSaveTarget(deps.windowFor(event.sender), join(root, path))
+      if (!picked) return null
+      const saved = await saveProjectFileAs(root, path, picked, content)
+      if (saved !== path) await removeFile(docStateFile(docStateDir, { kind: 'local', path }, root))
+      if (project.file !== null) return openAlone(event.sender, join(root, saved))
+      return { project: await info(project), path: saved }
+    },
   )
 
   handle(IpcChannel.createFile, z.tuple([RelativePathSchema]), async (event, [path]) =>

@@ -26,8 +26,23 @@ export const COMMANDS = [
     group: 'open',
     accelerator: 'Ctrl+O',
   },
+  {
+    id: 'open-file',
+    label: 'Open File…',
+    menu: 'file',
+    group: 'open',
+    accelerator: 'Ctrl+Shift+O',
+  },
   { id: 'new-file', label: 'New File…', menu: 'file', group: 'open', accelerator: 'Ctrl+N' },
   { id: 'save', label: 'Save', menu: 'file', group: 'save', accelerator: 'Ctrl+S' },
+  {
+    id: 'save-as',
+    label: 'Save As…',
+    menu: 'file',
+    group: 'save',
+    accelerator: 'Ctrl+Shift+S',
+  },
+  { id: 'revert-file', label: 'Revert File', menu: 'file', group: 'save' },
   { id: 'settings', label: 'Settings…', menu: 'file', group: 'settings', accelerator: 'Ctrl+,' },
   { id: 'close-file', label: 'Close File', menu: 'file', group: 'close', accelerator: 'Ctrl+W' },
   {

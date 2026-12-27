@@ -1,6 +1,7 @@
 import {
   COLLAB_PATH,
   type DocRef,
+  type OpenedFile,
   type Role,
   type WsTicketRequest,
   type WsTicketResponse,
@@ -35,6 +36,8 @@ interface BaseSession {
   onTextChange(listener: (text: string) => void): () => void
   /** Replaces the whole text in one transaction that undo does not track. */
   replaceText(text: string): void
+  /** Writes what is not persisted yet. */
+  flush(): Promise<void>
   /** Stops syncing and flushes the locally persisted state. */
   close(): Promise<void>
 }
@@ -45,9 +48,13 @@ export interface LocalSession extends BaseSession {
   /** The file content as last read from or written to disk. */
   baseText(): string
   save(): Promise<void>
+  /** Asks where to save the text and writes it there; this session stays with its own file. */
+  saveAs(): Promise<OpenedFile | null>
   readDisk(): Promise<string>
   /** Adopts `text` as both the content and the new on-disk base. */
   reload(text: string): void
+  /** Like `reload`, but as an edit that can be undone. */
+  revert(text: string): void
 }
 
 export interface RemoteSession extends BaseSession {
@@ -68,8 +75,9 @@ export interface DocumentRepository {
   openRemote(docId: string, token: string | null, user: UserInfo): Promise<RemoteSession>
 }
 
-/** Transaction origins. Only edits made through CodeMirror are undoable. */
+/** Transaction origins. Only edits made through CodeMirror and reverting are undoable. */
 const DISK = Symbol('disk')
+const REVERT = Symbol('revert')
 const PERSISTENCE = Symbol('persistence')
 const PERSIST_DELAY_MS = 400
 
@@ -86,7 +94,7 @@ function newBinding(doc: Y.Doc, user: UserInfo): Binding {
   })
   const ytext = doc.getText(TEXT)
   // Tracked origins are added by the CodeMirror binding (y-codemirror.next).
-  const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set() })
+  const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set([REVERT]) })
   return { ytext, awareness, undoManager }
 }
 
@@ -116,6 +124,7 @@ function persistDoc(doc: Y.Doc, ref: DocRef) {
       if (state) Y.applyUpdate(doc, state, PERSISTENCE)
       return Boolean(state)
     },
+    flush,
     close: async () => {
       doc.off('update', onUpdate)
       await flush()
@@ -123,7 +132,11 @@ function persistDoc(doc: Y.Doc, ref: DocRef) {
   }
 }
 
-function baseSession(doc: Y.Doc, binding: Binding, persistence: { close(): Promise<void> }) {
+function baseSession(
+  doc: Y.Doc,
+  binding: Binding,
+  persistence: Pick<BaseSession, 'flush' | 'close'>,
+) {
   return {
     binding,
     text: () => binding.ytext.toString(),
@@ -138,6 +151,7 @@ function baseSession(doc: Y.Doc, binding: Binding, persistence: { close(): Promi
         binding.ytext.insert(0, text)
       }, DISK)
     },
+    flush: persistence.flush,
     async close() {
       binding.awareness.setLocalState(null)
       binding.awareness.destroy()
@@ -224,6 +238,11 @@ export function createDocumentRepository(server: () => string | null): DocumentR
       }
       const binding = newBinding(doc, user)
       const base = baseSession(doc, binding, persistence)
+      const adopt = (text: string, origin: symbol) =>
+        doc.transact(() => {
+          base.replaceText(text)
+          meta.set('base', text)
+        }, origin)
       return {
         ...base,
         kind: 'local',
@@ -234,12 +253,16 @@ export function createDocumentRepository(server: () => string | null): DocumentR
           await api.saveFile(path, text)
           doc.transact(() => meta.set('base', text), DISK)
         },
+        async saveAs() {
+          await base.flush()
+          return api.saveFileAs(path, binding.ytext.toString())
+        },
         readDisk: () => api.readFile(path),
-        reload(text) {
-          doc.transact(() => {
-            base.replaceText(text)
-            meta.set('base', text)
-          }, DISK)
+        reload: (text) => adopt(text, DISK),
+        revert(text) {
+          binding.undoManager.stopCapturing()
+          adopt(text, REVERT)
+          binding.undoManager.stopCapturing()
         },
       }
     },

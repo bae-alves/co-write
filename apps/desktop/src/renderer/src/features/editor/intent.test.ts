@@ -50,6 +50,23 @@ beforeEach(() => {
 })
 
 describe('editor intents', () => {
+  it('keeps the cursor on its line while the text is replaced, without showing the source', () => {
+    const { intents, showSource } = setup()
+    const change = vi.fn()
+    intents.keepLine(change)
+    expect(change).toHaveBeenCalledOnce()
+    const editor = fakeHandle()
+    intents.attach(editor)
+    const { line } = editor.position()
+    intents.keepLine(change)
+    expect(change).toHaveBeenCalledTimes(2)
+    expect(editor.revealLine).toHaveBeenCalledExactlyOnceWith(line)
+    expect(change.mock.invocationCallOrder[1]).toBeLessThan(
+      vi.mocked(editor.revealLine).mock.invocationCallOrder[0]!,
+    )
+    expect(showSource).not.toHaveBeenCalled()
+  })
+
   it('knows the position and the size of the text once an editor attaches', () => {
     const { intents } = setup()
     expect(state()).toEqual({ tag: 'detached' })

@@ -96,6 +96,8 @@ export function SourceView() {
     const detach = editorIntents.attach(
       createEditorHandle(editor, () => binding.undoManager.stopCapturing()),
     )
+    const place = documentIntents.takePlace()
+    if (place) editorIntents.revealLine(place.line, place.match)
     previewIntents.sourceOpened()
     return () => {
       detach()
@@ -163,7 +165,7 @@ export function DocumentStatusView() {
     case 'local':
       text = state.saving ? 'Saving…' : state.dirty ? 'Unsaved changes' : 'Saved'
       tone = state.dirty ? 'bg-warning' : 'bg-success'
-      if (state.saveError) detail = `Save failed: ${state.saveError}`
+      if (state.error) detail = state.error
       else if (state.diskChanged) detail = 'Changed on disk — saving will overwrite it'
       break
     case 'connecting':

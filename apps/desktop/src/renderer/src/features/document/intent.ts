@@ -1,13 +1,26 @@
-import { CollabCloseCode, fileKind, isTextKind, type Role, type TextKind } from '@co-write/shared'
+import {
+  CollabCloseCode,
+  fileKind,
+  isTextKind,
+  type OpenedFile,
+  type ProjectInfo,
+  type Role,
+  type TextKind,
+} from '@co-write/shared'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
+import { editorIntents } from '@/features/editor/intent'
+import { useEditor } from '@/features/editor/model'
 import { previewIntents } from '@/features/preview/intent'
+import type { Place } from '@/kit/editor-handle'
 import { message } from '@/kit/errors'
 import { fileName } from '@/kit/links'
 import {
   isRemoteOpen,
+  localPath,
   useDocument,
   type DocumentState,
+  type LocalDocument,
   type RemoteDocument,
   type RemoteOpen,
 } from './model'
@@ -32,6 +45,13 @@ export interface DocumentDeps {
     textChanged(text: string): void
     clear(): void
   }
+  readonly editor: {
+    /** The line of the cursor; null without an editor. */
+    line(): number | null
+    reveal(place: Place): void
+    /** Runs something that replaces the text, without moving the cursor to another line. */
+    keepLine(change: () => void): void
+  }
   /** Called when the server says the session token is no longer valid. */
   readonly sessionRejected: () => void
 }
@@ -52,13 +72,15 @@ const CLOSE_REASONS: Record<number, string> = {
 }
 
 export function createDocumentIntents(deps: DocumentDeps) {
-  const { model, repository, preview } = deps
+  const { model, repository, preview, editor } = deps
   const go = (next: DocumentState) => model.getState().go(next)
   const state = () => model.getState().state
 
   let current: LocalSession | RemoteSession | null = null
   let unsubscribe: (() => void)[] = []
   let sessionCounter = 0
+  /** Where the editor of the document that is opening should start. */
+  let place: Place | null = null
 
   const user = (): UserInfo => {
     const name = deps.identity()?.username ?? 'You'
@@ -66,6 +88,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
   }
 
   async function closeCurrent(): Promise<void> {
+    place = null
     unsubscribe.forEach((stop) => stop())
     unsubscribe = []
     const closing = current
@@ -106,6 +129,22 @@ export function createDocumentIntents(deps: DocumentDeps) {
     if (next) go(next)
   }
 
+  /** Runs `write` with the open file marked as being saved. Its answer is what changes after it. */
+  async function saving(
+    write: (session: LocalSession) => Promise<Partial<LocalDocument>>,
+  ): Promise<void> {
+    const now = state()
+    if (now.tag !== 'local' || now.saving || current?.kind !== 'local') return
+    const session = current
+    go({ ...now, saving: true, error: null })
+    const change = await write(session).catch((error: unknown) => ({
+      error: `Not saved: ${message(error)}`,
+    }))
+    const after = state()
+    if (after.tag !== 'local' || after.session !== now.session) return
+    go({ ...after, ...change, saving: false, dirty: session.text() !== session.baseText() })
+  }
+
   async function openImage(path: string): Promise<void> {
     const id = ++sessionCounter
     await closeCurrent()
@@ -117,9 +156,13 @@ export function createDocumentIntents(deps: DocumentDeps) {
   }
 
   return {
-    async openLocal(path: string): Promise<void> {
+    /** Opens a file of the project, with the cursor at `at`. */
+    async openLocal(path: string, at?: Place): Promise<void> {
       const now = state()
-      if ((now.tag === 'local' || now.tag === 'image') && now.ref.path === path) return
+      if ((now.tag === 'local' || now.tag === 'image') && now.ref.path === path) {
+        if (at) editor.reveal(at)
+        return
+      }
       const kind = fileKind(path) ?? 'markdown'
       if (!isTextKind(kind)) return openImage(path)
       const ref = { kind: 'local' as const, path }
@@ -128,6 +171,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       )
       if (!opened) return
       const { session, id } = opened
+      place = at ?? null
       const isDirty = () => session.text() !== session.baseText()
       go({
         tag: 'local',
@@ -138,7 +182,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
         dirty: isDirty(),
         saving: false,
         diskChanged: false,
-        saveError: null,
+        error: null,
       })
       unsubscribe.push(
         session.onTextChange((text) => {
@@ -200,27 +244,62 @@ export function createDocumentIntents(deps: DocumentDeps) {
     },
 
     async save(): Promise<void> {
-      const now = state()
-      if (now.tag !== 'local' || now.saving || current?.kind !== 'local') return
-      const session = current
-      go({ ...now, saving: true, saveError: null })
-      try {
+      await saving(async (session) => {
         await session.save()
+        return { diskChanged: false }
+      })
+    },
+
+    /**
+     * Saves the text to a file the user picks, and goes on with that one at the same line. `moved`
+     * hears of the project main has open then, before the new file is opened.
+     */
+    async saveAs(moved: (project: ProjectInfo) => void): Promise<void> {
+      const session = current
+      const text = session?.text()
+      let saved = null as OpenedFile | null
+      await saving(async (session) => {
+        saved = await session.saveAs()
+        return {}
+      })
+      if (!saved || current !== session) return
+      if (saved.path === localPath(state())) return this.save()
+      const latest = session!.text()
+      const line = editor.line()
+      moved(saved.project)
+      await this.openLocal(saved.path, line === null ? undefined : { line })
+      // The dialog should not let anything be typed meanwhile. If it did, don't lose it.
+      if (latest !== text && localPath(state()) === saved.path) current?.replaceText(latest)
+    },
+
+    /** Goes back to the file on disk. Undo brings the edits back. */
+    async revert(): Promise<void> {
+      const now = state()
+      if (now.tag !== 'local' || current?.kind !== 'local') return
+      const session = current
+      const disk = await session.readDisk().catch((error: unknown) => {
         const after = state()
-        if (after.tag === 'local' && after.session === now.session) {
-          go({
-            ...after,
-            saving: false,
-            diskChanged: false,
-            dirty: session.text() !== session.baseText(),
-          })
+        if (current === session && after.tag === 'local') {
+          go({ ...after, error: `Not reverted: ${message(error)}` })
         }
-      } catch (error) {
-        const after = state()
-        if (after.tag === 'local' && after.session === now.session) {
-          go({ ...after, saving: false, saveError: message(error) })
-        }
-      }
+        return null
+      })
+      if (disk === null || current !== session) return
+      editor.keepLine(() => session.revert(disk))
+      const after = state()
+      if (after.tag === 'local') go({ ...after, dirty: false, diskChanged: false, error: null })
+    },
+
+    /** Writes the draft now, not after the usual delay. */
+    async flush(): Promise<void> {
+      await current?.flush()
+    },
+
+    /** Where the editor that just opened should put the cursor, if anywhere. */
+    takePlace(): Place | null {
+      const taken = place
+      place = null
+      return taken
     },
 
     /** A file in the project changed on disk (possibly by our own save). */
@@ -269,5 +348,13 @@ export const documentIntents = createDocumentIntents({
     return account.tag === 'signedIn' ? { username: account.username, token: account.token } : null
   },
   preview: previewIntents,
+  editor: {
+    line: () => {
+      const state = useEditor.getState().state
+      return state.tag === 'attached' ? state.line : null
+    },
+    reveal: ({ line, match }) => editorIntents.revealLine(line, match),
+    keepLine: (change) => editorIntents.keepLine(change),
+  },
   sessionRejected: () => void accountIntents.sessionRejected(),
 })

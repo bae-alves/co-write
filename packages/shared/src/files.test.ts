@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileKind, isDiagram, isImage, isTextKind } from './files'
+import { extensionsOf, fileKind, isDiagram, isImage, isTextKind } from './files'
 
 describe('fileKind', () => {
   it.each([
@@ -41,6 +41,12 @@ describe('fileKind', () => {
   ])('%j is nothing the app opens', (path) => {
     expect(fileKind(path)).toBeNull()
   })
+})
+
+it('lists the extensions of the kinds that fit, for file dialogs', () => {
+  expect(extensionsOf(isDiagram)).toEqual(['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml'])
+  expect(extensionsOf(isTextKind)).toContain('md')
+  expect(extensionsOf(isTextKind)).not.toContain('png')
 })
 
 describe('what a kind allows', () => {

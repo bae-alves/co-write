@@ -28,10 +28,12 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 
 const api: CoWriteApi = {
   openProject: () => invoke(IpcChannel.openProject),
+  openFile: () => invoke(IpcChannel.openFile),
   listProject: () => invoke(IpcChannel.listProject),
   openFileFolder: () => invoke(IpcChannel.openFileFolder),
   readFile: (path) => invoke(IpcChannel.readFile, path),
   saveFile: (path, content) => invoke(IpcChannel.saveFile, path, content),
+  saveFileAs: (path, content) => invoke(IpcChannel.saveFileAs, path, content),
   createFile: (path) => invoke(IpcChannel.createFile, path),
   trashFile: (path) => invoke(IpcChannel.trashFile, path),
   setRemoteImages: (allowed) => invoke(IpcChannel.setRemoteImages, allowed),

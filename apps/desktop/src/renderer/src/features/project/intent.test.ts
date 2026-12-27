@@ -21,6 +21,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
   const repository: ProjectRepository = {
     pickAndOpen: vi.fn(async () => info),
     current: vi.fn(async () => null),
+    pickFile: vi.fn(async () => null),
     openFileFolder: vi.fn(async () => info),
     createFile: vi.fn(async () => {}),
     trashFile: vi.fn(async () => {}),
@@ -33,6 +34,8 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     openLocal: vi.fn(async () => {}),
     fileChangedOnDisk: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
+    flush: vi.fn(async () => {}),
+    saveAs: vi.fn<(moved: (project: ProjectInfo) => void) => Promise<void>>(async () => {}),
   }
   const assets = { changed: vi.fn(), clear: vi.fn() }
   const revealSource = vi.fn()
@@ -78,6 +81,88 @@ describe('project intents', () => {
     intents.applyChange({ kind: 'file', path: 'img/a.png' })
     expect(assets.changed).toHaveBeenCalledExactlyOnceWith('img/a.png')
     expect(documents.fileChangedOnDisk).toHaveBeenCalledExactlyOnceWith('img/a.png')
+  })
+
+  describe('a file picked on its own', () => {
+    const alone: ProjectInfo = {
+      name: 'other',
+      tree: [{ name: 'readme.md', path: 'readme.md', kind: 'file' }],
+      file: 'readme.md',
+    }
+
+    it('replaces the folder, and a document of the same name', async () => {
+      const kit = setup({ pickFile: async () => ({ path: 'readme.md', project: alone }) })
+      await kit.intents.openFolder()
+      kit.documents.close.mockClear()
+      kit.assets.clear.mockClear()
+      await kit.intents.pickFile()
+      expect(state()).toMatchObject({ tag: 'open', name: 'other', file: 'readme.md' })
+      expect(kit.documents.close).toHaveBeenCalledOnce()
+      expect(kit.assets.clear).toHaveBeenCalledOnce()
+      expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('readme.md')
+      expect(kit.documents.close.mock.invocationCallOrder[0]).toBeLessThan(
+        kit.documents.openLocal.mock.invocationCallOrder[0]!,
+      )
+      expect(kit.revealSource).toHaveBeenCalled()
+    })
+
+    it('opens in the folder it is in, which stays as it is', async () => {
+      const kit = setup({ pickFile: async () => ({ path: 'docs/a.md', project: info }) })
+      await kit.intents.openFolder()
+      kit.intents.toggleFolder('docs')
+      const before = state()
+      kit.assets.clear.mockClear()
+      await kit.intents.pickFile()
+      expect(state()).toEqual(before)
+      expect(kit.assets.clear).not.toHaveBeenCalled()
+      expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('docs/a.md')
+    })
+
+    it('changes nothing if cancelled, and says why it could not be opened', async () => {
+      const kit = setup()
+      await kit.intents.openFolder()
+      const before = state()
+      await kit.intents.pickFile()
+      expect(state()).toEqual(before)
+      vi.mocked(kit.repository.pickFile).mockRejectedValueOnce(new Error('not a document'))
+      await kit.intents.pickFile()
+      expect(state()).toEqual({ ...before, error: 'not a document' })
+      expect(kit.documents.openLocal).not.toHaveBeenCalled()
+    })
+  })
+
+  it('writes the draft before another folder or file is picked, as it belongs to this one', async () => {
+    const order: string[] = []
+    const picked = async () => {
+      order.push('pick')
+      return null
+    }
+    const kit = setup({ pickAndOpen: picked, pickFile: picked })
+    kit.documents.flush.mockImplementation(async () => void order.push('flush'))
+    await kit.intents.openFolder()
+    await kit.intents.pickFile()
+    expect(order).toEqual(['flush', 'pick', 'flush', 'pick'])
+  })
+
+  it('picks one thing at a time', async () => {
+    const kit = setup()
+    await Promise.all([kit.intents.pickFile(), kit.intents.openFolder(), kit.intents.pickFile()])
+    expect(kit.repository.pickFile).toHaveBeenCalledOnce()
+    expect(kit.repository.pickAndOpen).not.toHaveBeenCalled()
+  })
+
+  it('follows a file that was saved elsewhere', async () => {
+    const kit = setup()
+    await kit.intents.openFolder()
+    kit.assets.clear.mockClear()
+    await kit.intents.saveFileAs()
+    const [moved] = kit.documents.saveAs.mock.calls[0]!
+    moved({ ...info, tree: [] })
+    expect(state()).toMatchObject({ name: 'notes', tree: [], file: null })
+    expect(kit.assets.clear).not.toHaveBeenCalled()
+    moved({ name: 'docs', tree: [], file: 'copy.md' })
+    expect(state()).toMatchObject({ name: 'docs', file: 'copy.md' })
+    expect(kit.assets.clear).toHaveBeenCalledOnce() // their paths are from the old place
   })
 
   it('returns to the previous state when the picker is cancelled', async () => {

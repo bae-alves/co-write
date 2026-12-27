@@ -88,7 +88,7 @@ const file = (dirty: boolean): DocumentState => ({
   dirty,
   saving: false,
   diskChanged: false,
-  saveError: null,
+  error: null,
 })
 const shared: DocumentState = {
   tag: 'synced',

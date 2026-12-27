@@ -21,6 +21,9 @@ export interface ProjectDeps {
     openLocal(path: string): Promise<void>
     fileChangedOnDisk(path: string): Promise<void>
     close(): Promise<void>
+    /** Writes the draft of the open document now. */
+    flush(): Promise<void>
+    saveAs(moved: (project: ProjectInfo) => void): Promise<void>
   }
   readonly assets: { changed(path: string): void; clear(): void }
   /** The local file open in the editor, if any. */
@@ -60,8 +63,7 @@ export function createProjectIntents({
   hideFiles,
 }: ProjectDeps) {
   const go = (next: Project) => model.getState().go(next)
-  const show = (info: ProjectInfo) => {
-    const now = model.getState().state
+  const show = (info: ProjectInfo, now = model.getState().state) => {
     go({
       tag: 'open',
       name: info.name,
@@ -70,6 +72,25 @@ export function createProjectIntents({
       collapsed: now.tag === 'open' && now.name === info.name ? now.collapsed : [],
       error: null,
     })
+  }
+
+  /** Asks for something else to open. Without an answer, everything stays as it was. */
+  async function pick<T>(
+    ask: () => Promise<T | null>,
+  ): Promise<{ picked: T; before: Project } | null> {
+    const before = model.getState().state
+    if (before.tag === 'opening') return null
+    go({ tag: 'opening' })
+    try {
+      // Main files drafts under the project that is open, which is about to be another one.
+      await documents.flush()
+      const picked = await ask()
+      if (picked !== null) return { picked, before }
+      go({ ...before })
+    } catch (error) {
+      go({ ...before, error: message(error) })
+    }
+    return null
   }
 
   return {
@@ -101,22 +122,32 @@ export function createProjectIntents({
     },
 
     async openFolder(): Promise<void> {
-      const before = model.getState().state
-      if (before.tag === 'opening') return
-      go({ tag: 'opening' })
-      try {
-        const info = await repository.pickAndOpen()
-        if (!info) {
-          // Cancelled: go back to where we were.
-          if (before.tag === 'open') return go({ ...before })
-          return go({ tag: 'none', error: null })
-        }
+      const answer = await pick(() => repository.pickAndOpen())
+      if (!answer) return
+      await documents.close()
+      assets.clear()
+      show(answer.picked)
+    },
+
+    /** Opens a file the user picks: in the folder that is open if it is in it, or else on its own. */
+    async pickFile(): Promise<void> {
+      const answer = await pick(() => repository.pickFile())
+      if (!answer) return
+      const { project, path } = answer.picked
+      if (project.file) {
         await documents.close()
         assets.clear()
-        show(info)
-      } catch (error) {
-        return go({ tag: 'none', error: message(error) })
       }
+      show(project, answer.before)
+      await this.openFile(path)
+    },
+
+    /** Saves the open file under a name the user picks, and goes on with that one. */
+    async saveFileAs(): Promise<void> {
+      await documents.saveAs((project) => {
+        if (project.file) assets.clear() // their paths start from another folder now
+        show(project)
+      })
     },
 
     applyChange(change: ProjectChange): void {

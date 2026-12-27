@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   IpcChannel,
   type FileNode,
@@ -61,6 +61,9 @@ let handlers: Map<string, Handler>
 let ipc: ReturnType<typeof registerIpc>
 let server: string | null
 let keyFilePick: string | null
+let filePick: string | null
+let savePick: string | null
+let saveSuggestions: string[]
 let opened: string[]
 let trashed: string[]
 let spelling: (readonly string[])[]
@@ -90,6 +93,9 @@ beforeEach(async () => {
   handlers = new Map()
   server = 'https://one.example'
   keyFilePick = null
+  filePick = null
+  savePick = null
+  saveSuggestions = []
   opened = []
   trashed = []
   spelling = []
@@ -99,6 +105,11 @@ beforeEach(async () => {
     ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
     windowFor: () => null,
     pickFolder: async () => root,
+    pickFile: async () => filePick,
+    pickSaveTarget: async (_window: unknown, suggestion: string) => {
+      saveSuggestions.push(suggestion)
+      return savePick
+    },
     pickKeyFile: async () => keyFilePick,
     // Plays the browser: the server would send it back to the desktop's port with a code.
     openExternal: async (url: string) => {
@@ -367,6 +378,132 @@ describe('registerIpc', () => {
       ],
     })
     expect(await call(IpcChannel.readFile, 'other.md')).toBe('other')
+  })
+
+  describe('Open File…', () => {
+    it('opens the picked file on its own, wherever it is', async () => {
+      await call(IpcChannel.openProject)
+      filePick = join(base, 'outside.md')
+      expect(await call(IpcChannel.openFile)).toEqual({
+        path: 'outside.md',
+        project: {
+          name: basename(base),
+          tree: [{ name: 'outside.md', path: 'outside.md', kind: 'file' }],
+          file: 'outside.md',
+        },
+      })
+      expect(await call(IpcChannel.readFile, 'outside.md')).toBe('secret')
+      await expect(call(IpcChannel.readFile, 'project/readme.md')).rejects.toThrow('Only outside')
+    })
+
+    it('keeps the folder open that the file is in', async () => {
+      await mkdir(join(root, 'docs'))
+      await writeFile(join(root, 'docs', 'a.md'), 'a')
+      const project = await call(IpcChannel.openProject)
+      filePick = join(root, 'docs', 'a.md')
+      expect(await call(IpcChannel.openFile)).toEqual({ path: 'docs/a.md', project })
+      expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
+    })
+
+    it('leaves the one file that was open for another next to it', async () => {
+      await writeFile(join(root, 'other.md'), 'other')
+      ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
+      filePick = join(root, 'other.md')
+      expect(await call(IpcChannel.openFile)).toMatchObject({ project: { file: 'other.md' } })
+      await expect(call(IpcChannel.readFile, 'readme.md')).rejects.toThrow('Only other.md')
+    })
+
+    it('changes nothing if cancelled, or for a file the app can’t open', async () => {
+      await call(IpcChannel.openProject)
+      expect(await call(IpcChannel.openFile)).toBeNull()
+      filePick = join(root, 'script.sh')
+      await writeFile(filePick, '')
+      await expect(call(IpcChannel.openFile)).rejects.toThrow('can’t open')
+      expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
+    })
+  })
+
+  describe('Save As…', () => {
+    const files = async () => (await readdir(root)).sort()
+
+    it('writes to the picked file in the folder, and suggests the one that is open', async () => {
+      const project = (await call(IpcChannel.openProject)) as ProjectInfo
+      savePick = join(root, 'copy.md')
+      expect(await call(IpcChannel.saveFileAs, 'readme.md', '# new')).toEqual({
+        path: 'copy.md',
+        project: {
+          ...project,
+          tree: [{ name: 'copy.md', path: 'copy.md', kind: 'file' }, ...project.tree],
+        },
+      })
+      expect(saveSuggestions).toEqual([join(root, 'readme.md')])
+      expect(await readFile(savePick, 'utf8')).toBe('# new')
+      expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# hi')
+    })
+
+    it('replaces the picked file, as the dialog has asked about that', async () => {
+      await call(IpcChannel.openProject)
+      savePick = join(root, 'readme.md')
+      await call(IpcChannel.saveFileAs, 'readme.md', '# new')
+      expect(await readFile(savePick, 'utf8')).toBe('# new')
+      expect(await files()).toEqual(['readme.md'])
+    })
+
+    it('adds the extension to a name without one, but then replaces nothing', async () => {
+      await call(IpcChannel.openProject)
+      savePick = join(root, 'v1.2')
+      const saved = await call(IpcChannel.saveFileAs, 'readme.md', 'x')
+      expect(saved).toMatchObject({ path: 'v1.2.md' })
+      savePick = join(root, 'readme')
+      await expect(call(IpcChannel.saveFileAs, 'readme.md', 'x')).rejects.toThrow(
+        'readme.md already exists',
+      )
+      expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# hi')
+      expect(await files()).toEqual(['readme.md', 'v1.2.md'])
+    })
+
+    it('stays inside the folder, also through links', async () => {
+      await call(IpcChannel.openProject)
+      await mkdir(join(base, 'elsewhere'))
+      await symlink(join(base, 'elsewhere'), join(root, 'link'))
+      await symlink(join(base, 'outside.md'), join(root, 'out.md'))
+      for (const target of ['../outside.md', 'link/a.md', 'out.md', '..']) {
+        savePick = join(root, target)
+        await expect(call(IpcChannel.saveFileAs, 'readme.md', 'x')).rejects.toThrow()
+      }
+      expect(await readFile(join(base, 'outside.md'), 'utf8')).toBe('secret')
+      expect(await readdir(join(base, 'elsewhere'))).toEqual([])
+    })
+
+    it('drops the draft of the original, whose edits are in the new file', async () => {
+      await call(IpcChannel.openProject)
+      const draft = (path: string) => ({ kind: 'local', path })
+      await call(IpcChannel.storeDocState, draft('readme.md'), new Uint8Array([1]))
+      expect(await call(IpcChannel.saveFileAs, 'readme.md', 'x')).toBeNull()
+      savePick = join(root, 'readme.md')
+      await call(IpcChannel.saveFileAs, 'readme.md', 'x')
+      expect(await call(IpcChannel.loadDocState, draft('readme.md'))).not.toBeNull()
+      savePick = join(root, 'copy.md')
+      await call(IpcChannel.saveFileAs, 'readme.md', 'x')
+      expect(await call(IpcChannel.loadDocState, draft('readme.md'))).toBeNull()
+    })
+
+    it('file mode: goes on with the new file and leaves the old one', async () => {
+      await mkdir(join(root, 'docs'))
+      ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
+      await expect(call(IpcChannel.saveFileAs, 'other.md', 'x')).rejects.toThrow('Only readme.md')
+      savePick = join(root, 'docs', 'copy.md')
+      expect(await call(IpcChannel.saveFileAs, 'readme.md', 'x')).toEqual({
+        path: 'copy.md',
+        project: {
+          name: 'docs',
+          tree: [{ name: 'copy.md', path: 'copy.md', kind: 'file' }],
+          file: 'copy.md',
+        },
+      })
+      expect(await call(IpcChannel.readFile, 'copy.md')).toBe('x')
+      await expect(call(IpcChannel.readFile, 'readme.md')).rejects.toThrow('Only copy.md')
+    })
   })
 
   it('round-trips document state for local and remote documents', async () => {

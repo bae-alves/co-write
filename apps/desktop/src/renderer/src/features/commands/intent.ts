@@ -50,8 +50,11 @@ export const commandIntents = createCommandIntents({
   repository: commandsRepository,
   run: {
     'open-folder': () => void projectIntents.openFolder(),
+    'open-file': () => void projectIntents.pickFile(),
     'new-file': () => workbenchIntents.openDialog('new-file'),
     save: () => void documentIntents.save(),
+    'save-as': () => void projectIntents.saveFileAs(),
+    'revert-file': () => void documentIntents.revert(),
     settings: () => workbenchIntents.openDialog('settings'),
     'close-file': () =>
       void closeFile({
