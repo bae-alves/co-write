@@ -233,6 +233,7 @@ export const COMMANDS = [
     group: 'editor',
     accelerator: 'Alt+Z',
   },
+  { id: 'quick-open', label: 'Go to File…', menu: 'go', group: 'file', accelerator: 'Ctrl+P' },
   { id: 'go-to-line', label: 'Go to Line…', menu: 'go', group: 'line', accelerator: 'Ctrl+G' },
 ] as const satisfies readonly CommandSpec[]
 

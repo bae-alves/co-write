@@ -7,6 +7,7 @@ import { AccountKeys, MachineKey, ProviderButtons } from '@/features/account/vie
 import { isRemoteOpen, useDocument } from '@/features/document/model'
 import { projectIntents } from '@/features/project/intent'
 import { RenameDialog } from '@/features/project/view'
+import { QuickOpenDialog } from '@/features/quick-open/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
 import { instanceOf, useServerStatus } from '@/features/server-status/model'
 import { SettingsFields } from '@/features/settings/view'
@@ -54,6 +55,9 @@ export function Dialogs() {
 
     case 'rename':
       return dialog.path && <RenameDialog {...common} path={dialog.path} />
+
+    case 'quick-open':
+      return <QuickOpenDialog onClose={close} />
 
     case 'settings':
       return (

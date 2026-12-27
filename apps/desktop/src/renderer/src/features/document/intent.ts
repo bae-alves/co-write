@@ -2,6 +2,7 @@ import {
   CollabCloseCode,
   fileKind,
   isTextKind,
+  type DocRef,
   type OpenedFile,
   type ProjectInfo,
   type Role,
@@ -71,6 +72,8 @@ const CLOSE_REASONS: Record<number, string> = {
   [CollabCloseCode.notFound]: 'This document no longer exists on the server.',
 }
 
+const MAX_RECENT = 50
+
 export function createDocumentIntents(deps: DocumentDeps) {
   const { model, repository, preview, editor } = deps
   const go = (next: DocumentState) => model.getState().go(next)
@@ -79,12 +82,23 @@ export function createDocumentIntents(deps: DocumentDeps) {
   let current: LocalSession | RemoteSession | null = null
   let unsubscribe: (() => void)[] = []
   let sessionCounter = 0
+  /** The latest first. */
+  let opened: readonly DocRef[] = []
   /** Where the editor of the document that is opening should start. */
   let place: Place | null = null
 
   const user = (): UserInfo => {
     const name = deps.identity()?.username ?? 'You'
     return { name, color: colorFor(name) }
+  }
+
+  const same = (a: DocRef, b: DocRef) =>
+    a.kind === 'local'
+      ? b.kind === 'local' && a.path === b.path
+      : b.kind === 'remote' && a.docId === b.docId
+
+  const remember = (ref: DocRef) => {
+    opened = [ref, ...opened.filter((other) => !same(ref, other))].slice(0, MAX_RECENT)
   }
 
   async function closeCurrent(): Promise<void> {
@@ -118,6 +132,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       return null
     }
     current = session
+    remember(loading.ref)
     preview.opened(kind, session.text())
     return { session, id }
   }
@@ -152,6 +167,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
     const image = { ref: { kind: 'local' as const, path }, title: fileName(path) }
     go({ tag: 'loading', ...image })
     preview.imageOpened(path)
+    remember(image.ref)
     go({ tag: 'image', ...image })
   }
 
@@ -346,6 +362,11 @@ export function createDocumentIntents(deps: DocumentDeps) {
       await closeCurrent()
       preview.clear()
       if (state().tag !== 'empty') go({ tag: 'empty' })
+    },
+
+    /** What was opened last in this window, the latest first. */
+    recentlyOpened(): readonly DocRef[] {
+      return opened
     },
 
     /** What the editor view binds to, or null when nothing is open. */

@@ -301,6 +301,25 @@ describe('local documents', () => {
     })
   })
 
+  it('knows what was opened last, each once, but not what failed to open', async () => {
+    const { intents } = setup({
+      repository: {
+        openLocal: async (path) =>
+          path === 'bad.md' ? Promise.reject(new Error('no')) : fakeLocal(path, ''),
+      },
+    })
+    expect(intents.recentlyOpened()).toEqual([])
+    for (const path of ['a.md', 'b.md', 'bad.md', 'p.png', 'a.md']) await intents.openLocal(path)
+    await intents.openRemote('doc1', 'Notes', 'editor')
+    await intents.close()
+    expect(intents.recentlyOpened()).toEqual([
+      { kind: 'remote', docId: 'doc1' },
+      { kind: 'local', path: 'a.md' },
+      { kind: 'local', path: 'p.png' },
+      { kind: 'local', path: 'b.md' },
+    ])
+  })
+
   describe('while the open file gets another path', () => {
     const paths: string[] = []
     const setupMove = () => {

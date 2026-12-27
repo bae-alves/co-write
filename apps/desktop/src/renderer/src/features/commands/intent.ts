@@ -3,6 +3,7 @@ import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { projectIntents } from '@/features/project/intent'
+import { quickOpenIntents } from '@/features/quick-open/intent'
 import { settingsIntents } from '@/features/settings/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { commandsRepository, type CommandsRepository } from './repository'
@@ -66,6 +67,7 @@ export const commandIntents = createCommandIntents({
     redo: history('redo'),
     find: () => editorIntents.run('find'),
     replace: () => editorIntents.run('replace'),
+    'quick-open': () => quickOpenIntents.show(),
     'go-to-line': () => editorIntents.run('go-to-line'),
     ...(Object.fromEntries(
       FORMAT_COMMANDS.map(({ id }) => [id, () => editorIntents.run(id)]),

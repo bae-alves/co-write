@@ -44,6 +44,7 @@ describe('command catalog', () => {
     ['find', 'edit', 'Ctrl+F'],
     ['replace', 'edit', 'Ctrl+H'],
     ['go-to-line', 'go', 'Ctrl+G'],
+    ['quick-open', 'go', 'Ctrl+P'],
     ['settings', 'file', 'Ctrl+,'],
     ['toggle-wrap', 'view', 'Alt+Z'],
     ['bold', 'format', 'Ctrl+B'],

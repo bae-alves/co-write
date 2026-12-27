@@ -5,6 +5,7 @@ export type Column = 'files' | 'source' | 'preview'
 export type DialogKind =
   | 'new-file'
   | 'rename'
+  | 'quick-open'
   | 'settings'
   | 'new-shared'
   | 'share'
