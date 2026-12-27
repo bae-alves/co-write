@@ -1,7 +1,6 @@
+import { fileKind, isDiagram } from '@co-write/shared'
 import type { Root } from 'hast'
 import { classesOf, eachElement, textOf } from './hast'
-
-export type DiagramKind = 'mermaid' | 'plantuml'
 
 /** A diagram as an image. */
 export interface Drawing {
@@ -9,13 +8,6 @@ export interface Drawing {
   readonly width: number
   readonly height: number
 }
-
-/** The languages of code blocks that are diagrams. */
-const LANGUAGES: ReadonlyMap<string, DiagramKind> = new Map([
-  ['language-mermaid', 'mermaid'],
-  ['language-plantuml', 'plantuml'],
-  ['language-puml', 'plantuml'],
-])
 
 /**
  * Turns code blocks that hold a diagram into `<cw-diagram kind source>`, for the view to have
@@ -25,9 +17,11 @@ export const rehypeDiagrams = () => (tree: Root) =>
   eachElement(tree, (block) => {
     const [code] = block.children
     if (block.tagName !== 'pre' || !code) return
-    const [kind] = classesOf(code).flatMap((name) => LANGUAGES.get(name.toLowerCase()) ?? [])
+    // Named like the extensions of diagram files.
+    const [, language = ''] = /^language-(.+)$/.exec(classesOf(code)[0] ?? '') ?? []
+    const kind = fileKind(`diagram.${language}`)
     const source = textOf(code).replace(/\n$/, '')
-    if (!kind || source.trim() === '') return
+    if (!isDiagram(kind) || source.trim() === '') return
     block.tagName = 'cw-diagram'
     block.properties = { ...block.properties, kind, source } // keeps its `data-line`
     block.children = []

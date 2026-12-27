@@ -1,4 +1,4 @@
-import { fileKind, isImage } from '@co-write/shared'
+import { fileKind, isImage, type DiagramKind } from '@co-write/shared'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import {
   createContext,
@@ -14,12 +14,11 @@ import {
 } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { AssetImage, ImageCard, OpenImage } from '@/features/assets/view'
-import { DiagramView } from '@/features/diagrams/view'
+import { DiagramView, OpenDiagram } from '@/features/diagrams/view'
 import { isReadOnly, localPath, useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { useSettings } from '@/features/settings/model'
-import type { DiagramKind } from '@/kit/diagrams'
 import { remoteHost, resolveLink } from '@/kit/links'
 import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
 import { LiveImage, Nothing } from '@/features/viewer/view'
@@ -148,7 +147,6 @@ const toReact = { Fragment, jsx, jsxs, components }
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
-  const openFile = useDocument((s) => localPath(s.state))
   const session = useDocument((s) => ('session' in s.state ? s.state.session : null))
   const [column, setColumn] = useState<HTMLElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -189,18 +187,16 @@ export function PreviewView() {
 
   if (state.tag === 'empty') return <Nothing />
 
-  if (state.tag === 'image') {
+  if (state.tag !== 'rendered') {
     return (
       <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
-        <OpenImage key={state.path} path={state.path} />
-      </div>
-    )
-  }
-
-  if (state.tag === 'drawing') {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
-        <LiveImage key={openFile} src={state.url} name="The open SVG file" error={state.error} />
+        {state.tag === 'image' && <OpenImage key={state.path} path={state.path} />}
+        {state.tag === 'diagram' && (
+          <OpenDiagram key={session} kind={state.kind} source={state.source} />
+        )}
+        {state.tag === 'drawing' && (
+          <LiveImage key={session} src={state.url} name="The open SVG file" error={state.error} />
+        )}
       </div>
     )
   }

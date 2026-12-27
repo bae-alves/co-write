@@ -229,6 +229,16 @@ describe('settings', () => {
   })
 })
 
+describe('a diagram file', () => {
+  it.each(['mermaid', 'plantuml'] as const)('is plain text (%s)', (kind) => {
+    open('A |-- B', { spellcheck: true }, kind)
+    expect(view.state.facet(language)).toBeNull()
+    expect(view.contentDOM.getAttribute('spellcheck')).toBe('false')
+    type('*')
+    expect(shown()).toBe('A *|-- B')
+  })
+})
+
 describe('an SVG file', () => {
   it('is edited as XML', () => {
     open('<svg>|</svg>', {}, 'svg')

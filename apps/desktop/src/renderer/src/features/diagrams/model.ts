@@ -1,5 +1,6 @@
 import { createDfaModel } from '@/kit/dfa'
-import type { DiagramKind, Drawing } from '@/kit/diagrams'
+import type { DiagramKind } from '@co-write/shared'
+import type { Drawing } from '@/kit/diagrams'
 
 /** What became of a diagram. While it is being drawn there is no result. */
 export type DiagramResult =

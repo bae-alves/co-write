@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileKind, isImage, isTextKind } from './files'
+import { fileKind, isDiagram, isImage, isTextKind } from './files'
 
 describe('fileKind', () => {
   it.each([
@@ -8,6 +8,12 @@ describe('fileKind', () => {
     ['a.mdown', 'markdown'],
     ['a.mkd', 'markdown'],
     ['logo.svg', 'svg'],
+    ['flow.mmd', 'mermaid'],
+    ['flow.mermaid', 'mermaid'],
+    ['a.puml', 'plantuml'],
+    ['a.plantuml', 'plantuml'],
+    ['a.pu', 'plantuml'],
+    ['a.iuml', 'plantuml'],
     ['a.PNG', 'raster'],
     ['a.b.jpeg', 'raster'],
     ['a.jpg', 'raster'],
@@ -38,18 +44,16 @@ describe('fileKind', () => {
 })
 
 describe('what a kind allows', () => {
-  it('edits Markdown and SVG as text, and shows SVG and raster files as images', () => {
-    expect(['markdown', 'svg', 'raster', null].map((kind) => isTextKind(kind as never))).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ])
-    expect(['markdown', 'svg', 'raster', null].map((kind) => isImage(kind as never))).toEqual([
-      false,
-      true,
-      true,
-      false,
-    ])
+  it.each([
+    ['markdown', { text: true, image: false, diagram: false }],
+    ['mermaid', { text: true, image: false, diagram: true }],
+    ['plantuml', { text: true, image: false, diagram: true }],
+    ['svg', { text: true, image: true, diagram: false }],
+    ['raster', { text: false, image: true, diagram: false }],
+    [null, { text: false, image: false, diagram: false }],
+  ] as const)('%s', (kind, { text, image, diagram }) => {
+    expect(isTextKind(kind)).toBe(text)
+    expect(isImage(kind)).toBe(image)
+    expect(isDiagram(kind)).toBe(diagram)
   })
 })

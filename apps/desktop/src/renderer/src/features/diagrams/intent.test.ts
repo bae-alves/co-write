@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { schedule } from '@/kit/schedule'
-import type { DiagramKind, Drawing } from '@/kit/diagrams'
+import type { DiagramKind } from '@co-write/shared'
+import type { Drawing } from '@/kit/diagrams'
 import { createDiagramIntents } from './intent'
 import { diagramKey, useDiagrams } from './model'
 

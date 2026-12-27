@@ -1,8 +1,9 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LiveImage } from '@/features/viewer/view'
-import type { DiagramKind, Drawing } from '@/kit/diagrams'
+import { LiveImage, Nothing } from '@/features/viewer/view'
+import type { DiagramKind } from '@co-write/shared'
+import type { Drawing } from '@/kit/diagrams'
 import { useNear } from '@/kit/near'
 import { diagramIntents } from './intent'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'
@@ -117,4 +118,13 @@ export function DiagramView({
         )}
     </div>
   )
+}
+
+/** A diagram file on its own. */
+export function OpenDiagram({ kind, source }: { kind: DiagramKind; source: string }) {
+  const empty = source.trim() === ''
+  const { drawing, error } = useDiagram(kind, source, !empty)
+  if (empty) return <Nothing />
+  if (!drawing && !error) return null
+  return <LiveImage src={drawing?.url ?? null} name={NAMES[kind]} error={error} />
 }

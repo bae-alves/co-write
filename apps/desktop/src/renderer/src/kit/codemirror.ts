@@ -241,6 +241,9 @@ const dropUnusedCloser = EditorView.inputHandler.of((view, _from, _to, text) => 
   return true
 })
 
+/** Whatever the settings say. */
+const neverSpellchecked = Prec.highest(EditorView.contentAttributes.of({ spellcheck: 'false' }))
+
 const languages: Record<TextKind, Extension[]> = {
   markdown: [
     dropUnusedCloser,
@@ -248,7 +251,9 @@ const languages: Record<TextKind, Extension[]> = {
     // Raw HTML never reaches the preview, so completing its tags would only mislead.
     markdown({ base: markdownLanguage, codeLanguages: grammarFor, completeHTMLTags: false }),
   ],
-  svg: [xml(), Prec.highest(EditorView.contentAttributes.of({ spellcheck: 'false' }))],
+  mermaid: [neverSpellchecked],
+  plantuml: [neverSpellchecked],
+  svg: [xml(), neverSpellchecked],
 }
 
 /** Everything the editor needs except the Yjs binding (added per document). */

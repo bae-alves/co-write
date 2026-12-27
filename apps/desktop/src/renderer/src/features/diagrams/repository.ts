@@ -1,4 +1,5 @@
-import type { DiagramKind, Drawing } from '@/kit/diagrams'
+import type { DiagramKind } from '@co-write/shared'
+import type { Drawing } from '@/kit/diagrams'
 import { plantUmlError } from '@/kit/plantuml'
 import { svgDataUrl } from '@/kit/svg'
 

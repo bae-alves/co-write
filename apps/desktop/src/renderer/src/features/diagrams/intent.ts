@@ -1,4 +1,4 @@
-import type { DiagramKind } from '@/kit/diagrams'
+import type { DiagramKind } from '@co-write/shared'
 import { message } from '@/kit/errors'
 import { schedule, type Schedule } from '@/kit/schedule'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'

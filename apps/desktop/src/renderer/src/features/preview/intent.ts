@@ -1,4 +1,4 @@
-import type { TextKind } from '@co-write/shared'
+import { isDiagram, type TextKind } from '@co-write/shared'
 import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
@@ -48,6 +48,7 @@ export function createPreviewIntents({
     cancelPending?.()
     cancelPending = null
     if (kind === 'svg') return renderDrawing()
+    if (isDiagram(kind)) return model.getState().go({ tag: 'diagram', kind, source: latest })
     rendered = latest
     const state = model.getState().state
     const kept =

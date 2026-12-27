@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { diagramIntents } from './intent'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'
-import { DiagramView } from './view'
+import { DiagramView, OpenDiagram } from './view'
 
 const release = vi.fn()
 /** Brings what is observed near the screen. */
@@ -23,7 +23,7 @@ const put = (source: string, result: DiagramResult) =>
   })
 
 const view = (source: string) => <DiagramView kind="mermaid" source={source} column={column} />
-const image = () => screen.queryByRole('img', { name: 'Mermaid diagram' })?.getAttribute('src')
+const image = () => screen.queryByAltText('Mermaid diagram')?.getAttribute('src')
 const near = () => act(() => approach.splice(0).forEach((come) => come()))
 
 beforeEach(() => {
@@ -149,5 +149,40 @@ describe('DiagramView', () => {
       open().unmount()
       expect(enlarged()).toBeUndefined()
     })
+  })
+})
+
+describe('an opened diagram file', () => {
+  const file = (source: string) => <OpenDiagram kind="mermaid" source={source} />
+
+  it('is drawn at once and follows its text', () => {
+    const { rerender, container } = render(file('a'))
+    expect(diagramIntents.request).toHaveBeenCalledExactlyOnceWith('mermaid', 'a', false)
+    expect(container.textContent).toBe('')
+    put('a', drawn('a'))
+    expect(image()).toBe('data:a')
+    rerender(file('ab'))
+    expect(image()).toBe('data:a')
+    put('ab', failed('Line 1: oops'))
+    expect(image()).toBe('data:a')
+    expect(screen.getByRole('status').textContent).toBe('Line 1: oops')
+  })
+
+  it('says what is wrong with it if it never was right', () => {
+    render(file('a'))
+    put('a', failed('Line 1: oops'))
+    expect(screen.getByText('Nothing to preview.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Line 1: oops')
+  })
+
+  it('has nothing to show or to complain about while empty', () => {
+    const { rerender } = render(file(' \n'))
+    expect(diagramIntents.request).not.toHaveBeenCalled()
+    expect(screen.getByText('Nothing to preview.')).toBeTruthy()
+    rerender(file('a'))
+    put('a', failed('Line 1: oops'))
+    rerender(file(''))
+    expect(screen.getByText('Nothing to preview.')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })

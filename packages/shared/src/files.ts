@@ -1,6 +1,8 @@
 /** The files the app opens, by extension. Everything else in a folder is neither listed nor touched. */
 const EXTENSIONS = {
   markdown: ['md', 'markdown', 'mdown', 'mkd'],
+  mermaid: ['mmd', 'mermaid'],
+  plantuml: ['puml', 'plantuml', 'pu', 'iuml'],
   svg: ['svg'],
   raster: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'],
 } as const
@@ -8,6 +10,8 @@ const EXTENSIONS = {
 export type FileKind = keyof typeof EXTENSIONS
 /** Edited as text in the source column. */
 export type TextKind = Exclude<FileKind, 'raster'>
+/** Text that describes a diagram, which is drawn. */
+export type DiagramKind = Extract<TextKind, 'mermaid' | 'plantuml'>
 
 const KINDS = new Map<string, FileKind>(
   (Object.keys(EXTENSIONS) as FileKind[]).flatMap((kind) =>
@@ -25,3 +29,6 @@ export const isTextKind = (kind: FileKind | null): kind is TextKind =>
 
 /** Shown as an image, embedded or opened. An SVG is both. */
 export const isImage = (kind: FileKind | null): boolean => kind === 'svg' || kind === 'raster'
+
+export const isDiagram = (kind: FileKind | null): kind is DiagramKind =>
+  kind === 'mermaid' || kind === 'plantuml'

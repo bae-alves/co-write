@@ -1,3 +1,4 @@
+import type { DiagramKind } from '@co-write/shared'
 import type { Root } from 'hast'
 import { createDfaModel } from '@/kit/dfa'
 
@@ -23,6 +24,8 @@ export type Preview =
       /** What is wrong with the current text, if anything. */
       readonly error: string | null
     }
+  /** The text of a diagram file, for the view to have drawn. */
+  | { readonly tag: 'diagram'; readonly kind: DiagramKind; readonly source: string }
   /** An image file of the project. */
   | { readonly tag: 'image'; readonly path: string }
 
@@ -30,15 +33,16 @@ export type Preview =
  *   empty ◄──► rendered ─┐
  *                 ▲      │ (new text, new anchor)
  *                 └──────┘
- *   drawing is the same for an SVG file: empty ◄──► drawing ⟲, and an image never changes:
+ *   An SVG file and a diagram are the same, `drawing` ⟲ and `diagram` ⟲. An image never changes:
  *   empty ◄──► image
  */
 export const usePreview = createDfaModel<Preview>(
   { tag: 'empty' },
   {
-    empty: ['rendered', 'drawing', 'image', 'empty'],
+    empty: ['rendered', 'drawing', 'diagram', 'image', 'empty'],
     rendered: ['rendered', 'empty'],
     drawing: ['drawing', 'empty'],
+    diagram: ['diagram', 'empty'],
     image: ['empty'],
   },
 )

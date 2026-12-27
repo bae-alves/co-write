@@ -133,11 +133,15 @@ describe('local documents', () => {
     expect(intents.binding()?.ytext.toString()).toBe('# disk')
   })
 
-  it('opens an SVG file as text too', async () => {
+  it.each([
+    ['img/logo.svg', 'svg'],
+    ['docs/flow.mmd', 'mermaid'],
+    ['docs/classes.puml', 'plantuml'],
+  ])('opens %s as text too', async (path, kind) => {
     const { intents, preview } = setup()
-    await intents.openLocal('img/logo.svg')
-    expect(state()).toMatchObject({ tag: 'local', kind: 'svg', title: 'logo.svg' })
-    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('svg', '# disk')
+    await intents.openLocal(path)
+    expect(state()).toMatchObject({ tag: 'local', kind, title: path.split('/')[1] })
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith(kind, '# disk')
   })
 
   describe('image files', () => {

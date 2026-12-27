@@ -10,6 +10,8 @@ import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { useSettings } from '@/features/settings/model'
+import { viewerIntents } from '@/features/viewer/intent'
+import { useViewer } from '@/features/viewer/model'
 import { DEFAULT_SETTINGS } from '@/kit/settings'
 import { previewIntents } from './intent'
 import { usePreview } from './model'
@@ -238,20 +240,39 @@ describe('PreviewView', () => {
       expect(image()).toBeNull()
       expect(screen.getByText('Nothing to preview.')).toBeTruthy()
     })
+
+    it('starts out fitting', () => {
+      act(() => openSession(1))
+      act(() => previewIntents.opened('svg', '<svg xmlns="http://www.w3.org/2000/svg"/>'))
+      expectFreshZoom(() => {
+        openSession(2)
+        previewIntents.opened('svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')
+      })
+    })
   })
 
+  /** The zoom belongs to a file: the next one starts out fitting. */
+  function expectFreshZoom(openNext: () => void) {
+    const size = { width: 30, height: 20 }
+    act(() => viewerIntents.measured({ image: size, box: { width: 300, height: 300 } }))
+    act(() => viewerIntents.zoomIn())
+    expect(useViewer.getState().state).not.toMatchObject({ zoom: 'fit' })
+    act(openNext)
+    expect(useViewer.getState().state).toMatchObject({ zoom: 'fit' })
+  }
+  const openSession = (session: number) =>
+    useDocument.setState({
+      state: {
+        tag: 'synced',
+        session,
+        ref: { kind: 'remote', docId: `d${session}` },
+        title: 'Shared',
+        role: 'editor',
+        peers: [],
+      },
+    })
+
   describe('diagrams', () => {
-    const open = (session: number) =>
-      useDocument.setState({
-        state: {
-          tag: 'synced',
-          session,
-          ref: { kind: 'remote', docId: `d${session}` },
-          title: 'Shared',
-          role: 'editor',
-          peers: [],
-        },
-      })
     const put = (source: string, result: DiagramResult) =>
       useDiagrams.setState({
         state: { tag: 'ready', results: new Map([[diagramKey('mermaid', source), result]]) },
@@ -263,7 +284,7 @@ describe('PreviewView', () => {
       vi.stubGlobal('IntersectionObserver', NoObserver)
       vi.stubGlobal('ResizeObserver', NoObserver)
       vi.spyOn(diagramIntents, 'request').mockReturnValue(() => {})
-      act(() => open(1))
+      act(() => openSession(1))
     })
     afterEach(() => {
       cleanup()
@@ -291,12 +312,23 @@ describe('PreviewView', () => {
       expect(revealLine).toHaveBeenCalledExactlyOnceWith(3)
     })
 
+    it('fill the column if they are a file of their own, which starts out fitting', () => {
+      put('a', { status: 'ready', drawing })
+      act(() => previewIntents.opened('mermaid', 'a'))
+      expect(screen.getByRole('region', { name: 'Image' })).toBeTruthy()
+      expect(screen.getByAltText('Mermaid diagram').getAttribute('src')).toBe('data:a')
+      expectFreshZoom(() => {
+        openSession(2)
+        previewIntents.opened('mermaid', 'a')
+      })
+    })
+
     it('do not leave their drawing to another document', () => {
       put('a', { status: 'ready', drawing })
       act(() => previewIntents.textChanged(markdown))
       expect(screen.getByRole('img')).toBeTruthy()
       act(() => {
-        open(2)
+        openSession(2)
         previewIntents.opened('markdown', '```mermaid\nb\n```')
       })
       expect(screen.queryByRole('img')).toBeNull()
@@ -368,6 +400,17 @@ describe('PreviewView', () => {
       expect(img.title).toBe('Tom')
       act(() => previewIntents.clear())
       expect(release).toHaveBeenCalledOnce()
+    })
+
+    it('start out fitting when they are opened, even if they are loaded already', () => {
+      vi.stubGlobal('ResizeObserver', NoObserver)
+      vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
+      const images = ['a.png', 'b.png'].map(
+        (path) => [path, { status: 'ready', url: `blob:${path}`, bytes: 1 }] as const,
+      )
+      act(() => useAssets.getState().go({ tag: 'ready', notice: null, images: new Map(images) }))
+      act(() => previewIntents.imageOpened('a.png'))
+      expectFreshZoom(() => previewIntents.imageOpened('b.png'))
     })
 
     it('stay on screen while typing above or next to them', () => {

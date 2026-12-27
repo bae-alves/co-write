@@ -129,6 +129,31 @@ describe('preview intents', () => {
     })
   })
 
+  describe('a diagram file', () => {
+    it('is handed to the view as it is, and again after a pause in typing', () => {
+      const { intents, flush, pending, render, state } = setup()
+      intents.opened('mermaid', 'flowchart')
+      expect(state()).toEqual({ tag: 'diagram', kind: 'mermaid', source: 'flowchart' })
+      intents.textChanged('flowchart L')
+      intents.textChanged('flowchart LR')
+      expect(pending).toHaveLength(1)
+      flush()
+      expect(state()).toEqual({ tag: 'diagram', kind: 'mermaid', source: 'flowchart LR' })
+      expect(render).not.toHaveBeenCalled()
+    })
+
+    it('leaves nothing behind for the next file', () => {
+      const { intents, pending, state } = setup()
+      intents.opened('mermaid', 'a')
+      intents.textChanged('b')
+      intents.opened('plantuml', 'c')
+      expect(pending).toEqual([])
+      expect(state()).toEqual({ tag: 'diagram', kind: 'plantuml', source: 'c' })
+      intents.clear()
+      expect(state()).toEqual({ tag: 'empty' })
+    })
+  })
+
   it('shows an image file, which has no text', () => {
     const { intents, pending, state } = setup()
     intents.opened('svg', '<svg>1')
