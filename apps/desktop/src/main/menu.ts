@@ -35,8 +35,8 @@ const WINDOW: Item[] = [
   { role: 'close', label: 'Close Window', accelerator: 'Ctrl+Shift+W' },
 ]
 
-/** `groups` flattened into one submenu, with a separator between groups. */
-const separated = (groups: readonly (readonly Item[])[]): Item[] =>
+/** `groups` flattened into one menu, with a separator between groups. */
+export const separated = (groups: readonly (readonly Item[])[]): Item[] =>
   groups
     .filter((group) => group.length > 0)
     .flatMap((group, index) => (index > 0 ? [{ type: 'separator' }, ...group] : group))

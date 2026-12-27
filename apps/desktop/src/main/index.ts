@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -13,6 +14,7 @@ import {
   shell,
 } from 'electron'
 import { IpcChannel, type MenuCommand } from '@co-write/shared'
+import { contextMenuTemplate } from './context-menu'
 import { buildCsp } from './csp'
 import { registerIpc } from './ipc'
 import { menuTemplate } from './menu'
@@ -63,6 +65,16 @@ function createWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('will-attach-webview', (event) => event.preventDefault())
+
+  win.webContents.on('context-menu', (_event, params) => {
+    const template = contextMenuTemplate(params, {
+      replaceMisspelling: (word) => win.webContents.replaceMisspelling(word),
+      addToDictionary: (word) => win.webContents.session.addWordToSpellCheckerDictionary(word),
+      openExternal: (url) => void shell.openExternal(url),
+      copyText: (text) => clipboard.writeText(text),
+    })
+    if (template.length > 0) Menu.buildFromTemplate(template).popup({ window: win })
+  })
 
   void win.loadURL(DEV_URL ?? `${APP_ORIGIN}/index.html`)
   return win
