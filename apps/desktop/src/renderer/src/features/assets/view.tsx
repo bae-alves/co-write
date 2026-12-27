@@ -2,10 +2,9 @@ import { ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ImageViewer } from '@/features/viewer/view'
 import { formatBytes } from '@/kit/bytes'
+import { fileName } from '@/kit/links'
 import { assetIntents } from './intent'
 import { useAssets } from './model'
-
-const nameOf = (path: string): string => path.split('/').at(-1) ?? path
 
 /** Stands in for an image that isn't shown: what it is, and on hover why. */
 export function ImageCard({
@@ -65,7 +64,7 @@ export function AssetImage({
     }
   }, [path])
 
-  const name = alt || nameOf(path)
+  const name = alt || fileName(path)
   return (
     <span ref={place}>
       {asset?.status === 'ready' && <img src={asset.url} alt={alt} title={title} />}
@@ -86,13 +85,13 @@ export function OpenImage({ path }: { path: string }) {
   const [broken, setBroken] = useState('')
   if (asset?.status === 'ready' && broken !== asset.url) {
     const { url } = asset
-    return <ImageViewer src={url} name={nameOf(path)} autoFocus onError={() => setBroken(url)} />
+    return <ImageViewer src={url} name={fileName(path)} autoFocus onError={() => setBroken(url)} />
   }
   if (!asset || asset.status === 'loading') return null
   const reason = asset.status === 'failed' ? asset.reason : 'This file is not a valid image.'
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <ImageCard name={nameOf(path)} reason={reason} />
+      <ImageCard name={fileName(path)} reason={reason} />
     </div>
   )
 }

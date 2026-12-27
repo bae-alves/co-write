@@ -3,6 +3,7 @@ import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
 import { drawSvg } from '@/kit/svg'
+import { schedule, type Schedule } from '@/kit/schedule'
 import { usePreview, type Side } from './model'
 
 export interface PreviewDeps {
@@ -14,8 +15,7 @@ export interface PreviewDeps {
   readonly scrollSource: (line: number) => void
   /** Ticks or unticks the task on `line` if it still reads `text`. False if nothing changed. */
   readonly toggleInSource: (line: number, text: string) => boolean
-  /** Runs `task` after `ms`; returns a cancel function. */
-  readonly schedule: (task: () => void, ms: number) => () => void
+  readonly schedule: Schedule
 }
 
 const RENDER_DELAY_MS = 120
@@ -150,8 +150,5 @@ export const previewIntents = createPreviewIntents({
   draw: drawSvg,
   scrollSource: (line) => editorIntents.scrollToLine(line),
   toggleInSource: (line, text) => editorIntents.toggleTask(line, text),
-  schedule: (task, ms) => {
-    const timer = setTimeout(task, ms)
-    return () => clearTimeout(timer)
-  },
+  schedule,
 })

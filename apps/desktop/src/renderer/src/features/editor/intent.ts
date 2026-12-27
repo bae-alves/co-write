@@ -2,6 +2,7 @@ import { workbenchIntents } from '@/features/workbench/intent'
 import { useWorkbench } from '@/features/workbench/model'
 import type { EditorCommand, EditorHandle } from '@/kit/editor-handle'
 import { countWords } from '@/kit/words'
+import { schedule, type Schedule } from '@/kit/schedule'
 import { useEditor } from './model'
 
 export interface EditorDeps {
@@ -9,8 +10,7 @@ export interface EditorDeps {
   readonly countWords: (text: string) => number
   /** Makes the source column visible. True if it was hidden, so it can only take the focus later. */
   readonly showSource: () => boolean
-  /** Runs `task` after `ms`; returns a cancel function. */
-  readonly schedule: (task: () => void, ms: number) => () => void
+  readonly schedule: Schedule
 }
 
 const COUNT_DELAY_MS = 250
@@ -104,8 +104,5 @@ export const editorIntents = createEditorIntents({
     if (hidden) workbenchIntents.reveal('source')
     return hidden
   },
-  schedule: (task, ms) => {
-    const timer = setTimeout(task, ms)
-    return () => clearTimeout(timer)
-  },
+  schedule,
 })

@@ -3,6 +3,7 @@ import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
 import { previewIntents } from '@/features/preview/intent'
 import { message } from '@/kit/errors'
+import { fileName } from '@/kit/links'
 import {
   isRemoteOpen,
   useDocument,
@@ -43,8 +44,6 @@ export function colorFor(name: string): string {
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0
   return COLORS[Math.abs(hash) % COLORS.length]!
 }
-
-const basename = (path: string): string => path.split('/').pop() ?? path
 
 const CLOSE_REASONS: Record<number, string> = {
   [CollabCloseCode.unauthenticated]: 'Your session expired. Sign in again to keep editing.',
@@ -111,7 +110,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
     const id = ++sessionCounter
     await closeCurrent()
     if (id !== sessionCounter) return
-    const image = { ref: { kind: 'local' as const, path }, title: basename(path) }
+    const image = { ref: { kind: 'local' as const, path }, title: fileName(path) }
     go({ tag: 'loading', ...image })
     preview.imageOpened(path)
     go({ tag: 'image', ...image })
@@ -124,7 +123,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       const kind = fileKind(path) ?? 'markdown'
       if (!isTextKind(kind)) return openImage(path)
       const ref = { kind: 'local' as const, path }
-      const opened = await begin({ tag: 'loading', ref, title: basename(path) }, kind, () =>
+      const opened = await begin({ tag: 'loading', ref, title: fileName(path) }, kind, () =>
         repository.openLocal(path, user()),
       )
       if (!opened) return
@@ -134,7 +133,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
         tag: 'local',
         session: id,
         ref,
-        title: basename(path),
+        title: fileName(path),
         kind,
         dirty: isDirty(),
         saving: false,

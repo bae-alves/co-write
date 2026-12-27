@@ -11,6 +11,8 @@ export function remoteHost(src: string): string | null {
   return /^https?:/i.test(src) && URL.canParse(src) ? new URL(src).host : null
 }
 
+export const fileName = (path: string): string => path.split('/').at(-1) ?? path
+
 /** `path`, relative to the folder of `from`, as a path from the project root; null if it leaves it. */
 export function resolvePath(path: string, from: string): string | null {
   const parts = path.startsWith('/') ? [] : from.split('/').slice(0, -1)

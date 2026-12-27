@@ -4,6 +4,7 @@ import { formatBytes } from '@/kit/bytes'
 import { remoteMessage } from '@/kit/errors'
 import { imageFileName } from '@/kit/image-name'
 import { resolvePath } from '@/kit/links'
+import { schedule, type Schedule } from '@/kit/schedule'
 import { useAssets, type Asset } from './model'
 import { assetRepository, type AssetRepository } from './repository'
 
@@ -15,8 +16,7 @@ export interface AssetDeps {
   /** The open local file; null for shared documents. */
   readonly openPath: () => string | null
   readonly now: () => Date
-  /** Runs `task` after `ms`; returns a cancel function. */
-  readonly schedule: (task: () => void, ms: number) => () => void
+  readonly schedule: Schedule
 }
 
 interface Entry {
@@ -195,8 +195,5 @@ export const assetIntents = createAssetIntents({
   idleBytes: 64 * 1024 * 1024,
   openPath: () => localPath(useDocument.getState().state),
   now: () => new Date(),
-  schedule: (task, ms) => {
-    const timer = setTimeout(task, ms)
-    return () => clearTimeout(timer)
-  },
+  schedule,
 })
