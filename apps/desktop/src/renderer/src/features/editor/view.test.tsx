@@ -7,6 +7,7 @@ const { run, openDialog } = vi.hoisted(() => ({ run: vi.fn(), openDialog: vi.fn(
 vi.mock('./intent', () => ({ editorIntents: { run } }))
 vi.mock('@/features/workbench/intent', () => ({ workbenchIntents: { openDialog } }))
 
+import { useDocument } from '@/features/document/model'
 import { useSettings } from '@/features/settings/model'
 import { useEditor, type Editor } from './model'
 import { EditorStatusView, readingMinutes } from './view'
@@ -30,6 +31,7 @@ function show(editor: Partial<Attached> = {}, settings: Partial<Settings> = {}) 
 
 beforeEach(() => {
   useEditor.setState(useEditor.getInitialState(), true)
+  useDocument.setState(useDocument.getInitialState(), true)
   run.mockClear()
   openDialog.mockClear()
 })
@@ -48,6 +50,23 @@ describe('EditorStatusView', () => {
     expect(text).toContain('Spaces: 2')
     expect(text).not.toContain('selected')
     expect(text).not.toContain('cursors')
+  })
+
+  it.each([
+    ['notes.md', 'markdown', 'Markdown'],
+    ['a.svg', 'svg', 'SVG'],
+    ['a.mmd', 'mermaid', 'Mermaid'],
+    ['a.puml', 'plantuml', 'PlantUML'],
+  ] as const)('names the language of %s', (path, kind, language) => {
+    const { go } = useDocument.getState()
+    const ref = { kind: 'local', path } as const
+    go({ tag: 'loading', ref, title: path })
+    go({
+      ...{ tag: 'local', session: 1, title: path, ref, kind },
+      ...{ dirty: false, saving: false, diskChanged: false, error: null },
+    })
+    show()
+    expect(screen.getByText(language)).toBeTruthy()
   })
 
   it.each([

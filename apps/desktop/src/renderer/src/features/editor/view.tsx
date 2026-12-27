@@ -1,8 +1,17 @@
+import type { TextKind } from '@co-write/shared'
 import type { ReactNode } from 'react'
+import { useDocument } from '@/features/document/model'
 import { useSettings } from '@/features/settings/model'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { editorIntents } from './intent'
 import { useEditor } from './model'
+
+const LANGUAGES: Readonly<Record<TextKind, string>> = {
+  markdown: 'Markdown',
+  mermaid: 'Mermaid',
+  plantuml: 'PlantUML',
+  svg: 'SVG',
+}
 
 const WORDS_PER_MINUTE = 200
 
@@ -30,6 +39,7 @@ function StatusButton({
 /** Status bar: where the cursor is, how long the text is, and how the editor is set up. */
 export function EditorStatusView() {
   const editor = useEditor((s) => s.state)
+  const kind = useDocument((s) => (s.state.tag === 'local' ? s.state.kind : 'markdown'))
   const { insertSpaces, tabSize } = useSettings((s) => s.state.settings)
   if (editor.tag === 'detached') return null
   const selection = [
@@ -46,7 +56,7 @@ export function EditorStatusView() {
         {count(editor.words, 'word')}
         {editor.words > 0 && ` · ~${readingMinutes(editor.words)} min`}
       </span>
-      <span>Markdown</span>
+      <span>{LANGUAGES[kind]}</span>
       <StatusButton
         title="Change the indentation"
         onClick={() => workbenchIntents.openDialog('settings')}
