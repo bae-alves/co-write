@@ -318,6 +318,21 @@ describe('PreviewView', () => {
     })
   })
 
+  it('shows svg code blocks as images, and says so while one is not valid', () => {
+    act(() => previewIntents.textChanged('```svg\n<svg width="9"/>\n```'))
+    const img = screen.getByRole('img', { name: 'SVG image' })
+    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/)
+    fireEvent.error(img)
+    expect(screen.getByRole('img', { name: 'SVG image' }).title).toBe('This SVG has an error.')
+    vi.useFakeTimers()
+    act(() => {
+      previewIntents.textChanged('```svg\n<svg width="10"/>\n```')
+      vi.runAllTimers()
+    })
+    vi.useRealTimers()
+    expect(screen.getByRole('img', { name: 'SVG image' }).getAttribute('src')).toContain('10')
+  })
+
   describe('remote images', () => {
     const markdown =
       '![A cat](https://img.example/cat.png) ![](http://old.example/x/dog.png) ![](local.png)'

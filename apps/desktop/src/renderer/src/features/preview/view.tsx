@@ -5,6 +5,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useMemo,
+  useState,
   useRef,
   type ComponentProps,
   type MouseEvent,
@@ -83,9 +84,17 @@ interface ImageProps {
   readonly title?: string
 }
 
+/** An ```svg block. While it is being written there may be nothing to show. */
+function InlineSvg({ src, alt = '' }: ImageProps) {
+  const [broken, setBroken] = useState('')
+  if (broken === src) return <ImageCard name={alt} reason="This SVG has an error." />
+  return <img src={src} alt={alt} onError={() => setBroken(src)} />
+}
+
 /** Images come from the web or from the document's folder; a card says why one is missing. */
 function Picture({ src = '', alt = '', title }: Partial<ImageProps>) {
   const from = useDocument((s) => localPath(s.state))
+  if (src.startsWith('data:')) return <InlineSvg src={src} alt={alt} />
   const host = remoteHost(src)
   if (host) return <RemoteImage src={src} host={host} alt={alt} title={title} />
   const target = from === null ? null : resolveLink(src, from)

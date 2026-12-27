@@ -11,6 +11,7 @@ import { isDisplayFormula, rehypeFormulas } from './formulas'
 import { frontMatterElement } from './front-matter'
 import { rehypeHighlight } from './highlight'
 import { remarkPrices } from './prices'
+import { rehypeSvg } from './svg'
 import { rehypeTasks } from './tasks'
 
 /** Every top-level block carries the source line it starts on, for source → preview scrolling. */
@@ -72,6 +73,7 @@ const processor = unified()
   // After sanitizing: this markup is ours, not the document's.
   .use(rehypeTasks)
   .use(rehypeFormulas)
+  .use(rehypeSvg)
   .use(rehypeHighlight)
 
 /**
