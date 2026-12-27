@@ -12,6 +12,7 @@ import { Workbench } from '@/features/workbench/view'
 import { Dialogs } from './dialogs'
 import { StatusBar } from './StatusBar'
 import { Toolbar } from './Toolbar'
+import { WindowTitle } from './WindowTitle'
 
 /** Composition root of the renderer: toolbar, the three columns, status bar. */
 export function App() {
@@ -32,6 +33,7 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
+      <WindowTitle />
       <Toolbar />
       <Workbench
         files={
