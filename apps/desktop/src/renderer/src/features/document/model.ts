@@ -73,6 +73,10 @@ export const localPath = (state: DocumentState): string | null =>
 export const isReadOnly = (state: DocumentState): boolean =>
   isRemoteOpen(state) && state.role === 'viewer'
 
+/** Whether the open document is Markdown that may be edited. */
+export const canFormat = (state: DocumentState): boolean =>
+  isOpen(state) && !isReadOnly(state) && (state.tag !== 'local' || state.kind === 'markdown')
+
 const leave = ['loading', 'empty'] as const
 
 /**

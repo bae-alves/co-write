@@ -1,14 +1,16 @@
-import type { MenuCommand } from '@co-write/shared'
+import type { FormatCommand, MenuCommand } from '@co-write/shared'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, type Command } from '@codemirror/view'
 import { openReplacePanel } from './codemirror'
+import { isFormat, runFormat } from './format-commands'
 import { scrollToLine } from './source-scroll'
 import { toggledBox } from './tasks'
 
 /** Commands from the catalog that act on the editor itself. */
-export type EditorCommand = Extract<MenuCommand, 'find' | 'replace' | 'go-to-line'>
+type PanelCommand = Extract<MenuCommand, 'find' | 'replace' | 'go-to-line'>
+export type EditorCommand = PanelCommand | FormatCommand
 
-const COMMANDS: Readonly<Record<EditorCommand, Command>> = {
+const PANELS: Readonly<Record<PanelCommand, Command>> = {
   find: openSearchPanel,
   replace: openReplacePanel,
   'go-to-line': gotoLine,
@@ -40,11 +42,18 @@ export interface EditorHandle {
   text(): string
 }
 
-export function createEditorHandle(view: EditorView): EditorHandle {
+/** `endUndoStep`: what is done from here on is undone by itself. */
+export function createEditorHandle(view: EditorView, endUndoStep = () => {}): EditorHandle {
   return {
     run: (command) => {
       view.focus()
-      COMMANDS[command](view)
+      if (!isFormat(command)) {
+        PANELS[command](view)
+        return
+      }
+      endUndoStep()
+      runFormat(command)(view)
+      endUndoStep()
     },
     revealLine(number, match) {
       const { doc } = view.state

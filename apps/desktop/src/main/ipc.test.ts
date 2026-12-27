@@ -65,6 +65,7 @@ let opened: string[]
 let trashed: string[]
 let spelling: (readonly string[])[]
 let remoteImages: boolean[]
+let formatting: [senderId: number, on: boolean][]
 
 function fakeEvent(url = FILE_URL, mainFrame = true): IpcMainInvokeEvent {
   const frame = { url }
@@ -93,6 +94,7 @@ beforeEach(async () => {
   trashed = []
   spelling = []
   remoteImages = []
+  formatting = []
   ipc = registerIpc({
     ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
     windowFor: () => null,
@@ -110,6 +112,7 @@ beforeEach(async () => {
       await rm(path)
     },
     setSpellcheckLanguages: (languages: readonly string[]) => void spelling.push(languages),
+    setFormatting: (sender: { id: number }, on: boolean) => void formatting.push([sender.id, on]),
     appOrigin: APP,
     userDataDir: join(base, 'user-data'),
     cipher: {
@@ -165,6 +168,17 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.setSpellcheckLanguages, ['xx-XX'])).rejects.toThrow()
     await expect(call(IpcChannel.setSpellcheckLanguages, 'en-US')).rejects.toThrow()
     expect(spelling).toEqual([['pt-BR', 'en-US']])
+  })
+
+  it('learns whether the open document can be formatted', async () => {
+    await call(IpcChannel.setFormatting, true)
+    await call(IpcChannel.setFormatting, false)
+    await expect(call(IpcChannel.setFormatting, 'yes')).rejects.toThrow()
+    await expect(call(IpcChannel.setFormatting)).rejects.toThrow()
+    expect(formatting).toEqual([
+      [1, true],
+      [1, false],
+    ])
   })
 
   it('changes whether remote images load only when that is news, as it reloads the windows', async () => {

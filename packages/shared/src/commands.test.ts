@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMMANDS, commandById, MENUS, type CommandSpec } from './commands'
+import { COMMANDS, commandById, FORMAT_COMMANDS, MENUS, type CommandSpec } from './commands'
 import { MenuCommandSchema } from './ipc'
 
 const all: readonly CommandSpec[] = COMMANDS
@@ -44,8 +44,29 @@ describe('command catalog', () => {
     ['go-to-line', 'go', 'Ctrl+G'],
     ['settings', 'file', 'Ctrl+,'],
     ['toggle-wrap', 'view', 'Alt+Z'],
+    ['bold', 'format', 'Ctrl+B'],
+    ['italic', 'format', 'Ctrl+I'],
+    ['strikethrough', 'format', 'Ctrl+Shift+X'],
+    ['inline-code', 'format', 'Ctrl+E'],
+    ['link', 'format', 'Ctrl+K'],
+    ['heading-1', 'format', 'Ctrl+1'],
+    ['heading-6', 'format', 'Ctrl+6'],
+    ['paragraph', 'format', 'Ctrl+0'],
+    ['numbered-list', 'format', 'Ctrl+Shift+7'],
+    ['bullet-list', 'format', 'Ctrl+Shift+8'],
+    ['task-list', 'format', 'Ctrl+Shift+9'],
+    ['quote', 'format', 'Ctrl+Shift+.'],
   ] as const)('puts %s in the %s menu', (id, menu, accelerator) => {
     expect(commandById(id)).toMatchObject({ menu, accelerator })
+  })
+
+  it('only shows the shortcuts of formats, which the editor handles', () => {
+    for (const command of FORMAT_COMMANDS) {
+      expect(command.registerAccelerator, command.id).toBe(command.accelerator ? false : undefined)
+    }
+    expect(FORMAT_COMMANDS.map((c) => c.id)).toEqual(
+      all.filter((c) => c.menu === 'format').map((c) => c.id),
+    )
   })
 
   it('closes the file with Ctrl+W, leaving the window to Ctrl+Shift+W', () => {

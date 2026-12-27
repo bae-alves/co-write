@@ -7,7 +7,12 @@ type Item = MenuItemConstructorOptions
 /** The part of Electron's `context-menu` event the menu depends on. */
 export interface ContextMenuParams extends Pick<
   ElectronParams,
-  'isEditable' | 'misspelledWord' | 'dictionarySuggestions' | 'linkURL' | 'selectionText'
+  | 'isEditable'
+  | 'formControlType'
+  | 'misspelledWord'
+  | 'dictionarySuggestions'
+  | 'linkURL'
+  | 'selectionText'
 > {
   readonly editFlags: Pick<
     ElectronParams['editFlags'],
@@ -22,10 +27,13 @@ export interface ContextMenuActions {
   copyText(text: string): void
 }
 
-/** The right-click menu for what was clicked. Empty when there is nothing to offer. */
+/**
+ * The right-click menu for what was clicked, with `formats` in the source editor, which is all in the
+ * app that can be edited and isn't a form field. Empty when there is nothing to offer. */
 export function contextMenuTemplate(
   params: ContextMenuParams,
   actions: ContextMenuActions,
+  formats: Item[] = [],
 ): Item[] {
   const { isEditable, misspelledWord, dictionarySuggestions, linkURL, editFlags } = params
 
@@ -54,6 +62,9 @@ export function contextMenuTemplate(
           { role: 'copy', enabled: editFlags.canCopy },
           { role: 'paste', enabled: editFlags.canPaste },
         ],
+        formats.length > 0 && params.formControlType === 'none'
+          ? [{ label: 'Format', submenu: formats }]
+          : [],
         [{ role: 'selectAll', enabled: editFlags.canSelectAll }],
       ]
     : params.selectionText

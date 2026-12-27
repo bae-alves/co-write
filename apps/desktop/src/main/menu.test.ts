@@ -1,7 +1,7 @@
-import { COMMANDS, type CommandSpec, type MenuCommand } from '@co-write/shared'
+import { COMMANDS, FORMAT_COMMANDS, type CommandSpec, type MenuCommand } from '@co-write/shared'
 import type { MenuItemConstructorOptions } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { commandItems, menuTemplate } from './menu'
+import { commandItems, enableFormats, menuTemplate } from './menu'
 
 const submenu = (item: MenuItemConstructorOptions | undefined) =>
   (item?.submenu ?? []) as MenuItemConstructorOptions[]
@@ -9,13 +9,16 @@ const template = (isDev = false, send: (command: MenuCommand) => void = () => {}
   menuTemplate({ isDev, send })
 const menu = (label: string, isDev = false) =>
   submenu(template(isDev).find((item) => item.label === label))
+/** The items of a menu and of the menus in it. */
+const everyItem = (item: MenuItemConstructorOptions | undefined): MenuItemConstructorOptions[] =>
+  submenu(item).flatMap((inner) => [inner, ...everyItem(inner)])
 const click = (item: MenuItemConstructorOptions | undefined) =>
   (item?.click as unknown as () => void)()
 
 describe('menuTemplate', () => {
   it('shows every catalog command once, in its own menu', () => {
     const placed = template().flatMap((top) =>
-      submenu(top).flatMap((item) => (item.id ? [`${top.label}: ${item.id}`] : [])),
+      everyItem(top).flatMap((item) => (item.id ? [`${top.label}: ${item.id}`] : [])),
     )
     const expected = (COMMANDS as readonly CommandSpec[]).map(
       (c) => `${c.menu[0]!.toUpperCase()}${c.menu.slice(1)}: ${c.id}`,
@@ -60,6 +63,26 @@ describe('menuTemplate', () => {
     expect(roles('View')).toEqual(['resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen'])
   })
 
+  it('leaves Ctrl+0 to paragraphs, next to the headings', () => {
+    const actualSize = menu('View').find((item) => item.role === 'resetZoom')
+    expect(actualSize?.accelerator).toBe('Ctrl+Shift+0')
+  })
+
+  it('has the headings in a menu of their own', () => {
+    const headings = menu('Format').find((item) => item.label === 'Heading')
+    expect(submenu(headings).map((item) => item.id ?? item.type)).toEqual([
+      ...[1, 2, 3, 4, 5, 6].map((level) => `heading-${level}`),
+      'paragraph',
+    ])
+  })
+
+  it('greys the formats out until there is something to format', () => {
+    const items = everyItem({ submenu: menu('Format') }).filter((item) => item.id)
+    expect(items.length).toBeGreaterThan(10)
+    for (const item of items) expect(item.enabled, item.id).toBe(false)
+    expect(menu('File').find((item) => item.id === 'save')).not.toHaveProperty('enabled')
+  })
+
   it('offers the developer tools in development only', () => {
     const hasDevTools = (isDev: boolean) =>
       menu('View', isDev).some((item) => item.role === 'toggleDevTools')
@@ -81,7 +104,28 @@ describe('menuTemplate', () => {
   })
 })
 
+describe('enableFormats', () => {
+  it('switches every format on or off, and nothing else', () => {
+    const items = new Map(COMMANDS.map(({ id }) => [id as string, { enabled: false }]))
+    const appMenu = { getMenuItemById: (id: string) => items.get(id) ?? null }
+    enableFormats(appMenu, true)
+    const on = COMMANDS.filter(({ id }) => items.get(id)!.enabled)
+    expect(on.map((c) => c.id)).toEqual(FORMAT_COMMANDS.map((c) => c.id))
+    enableFormats(appMenu, false)
+    expect([...items.values()].some((item) => item.enabled)).toBe(false)
+    expect(() => enableFormats(null, true)).not.toThrow()
+  })
+})
+
 describe('commandItems', () => {
+  it('has formats that work, for the context menu of a source that can be formatted', () => {
+    const send = vi.fn()
+    const items = everyItem({ submenu: commandItems('format', send) })
+    expect(items.some((item) => item.enabled === false)).toBe(false)
+    click(items.find((item) => item.id === 'heading-2'))
+    expect(send).toHaveBeenCalledExactlyOnceWith('heading-2')
+  })
+
   it('gives another menu (the context menu) the same items', () => {
     const items = commandItems('view', () => {})
     expect(items.map((item) => item.id ?? item.type)).toEqual([

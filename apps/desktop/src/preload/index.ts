@@ -51,6 +51,7 @@ const api: CoWriteApi = {
   loadCredentials: () => invoke(IpcChannel.loadCredentials),
   storeCredentials: (credentials) => invoke(IpcChannel.storeCredentials, credentials),
   clearCredentials: () => invoke(IpcChannel.clearCredentials),
+  setFormatting: (on) => invoke(IpcChannel.setFormatting, on),
   setSpellcheckLanguages: (languages) => invoke(IpcChannel.setSpellcheckLanguages, languages),
   onProjectChanged: (listener) => subscribe<ProjectChange>(IpcChannel.projectChanged, listener),
   onMenuCommand: (listener) => subscribe<MenuCommand>(IpcChannel.menuCommand, listener),

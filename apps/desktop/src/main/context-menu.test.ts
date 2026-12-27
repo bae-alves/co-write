@@ -8,7 +8,10 @@ import {
 
 const flags = { canCut: true, canCopy: true, canPaste: true, canSelectAll: true }
 
-function build(params: Partial<ContextMenuParams> = {}) {
+function build(
+  params: Partial<ContextMenuParams> = {},
+  formats: MenuItemConstructorOptions[] = [],
+) {
   const actions = {
     replaceMisspelling: vi.fn(),
     addToDictionary: vi.fn(),
@@ -18,6 +21,7 @@ function build(params: Partial<ContextMenuParams> = {}) {
   const template = contextMenuTemplate(
     {
       isEditable: true,
+      formControlType: 'none',
       misspelledWord: '',
       dictionarySuggestions: [],
       linkURL: '',
@@ -26,6 +30,7 @@ function build(params: Partial<ContextMenuParams> = {}) {
       ...params,
     },
     actions,
+    formats,
   )
   return { template, actions }
 }
@@ -68,6 +73,17 @@ describe('contextMenuTemplate', () => {
   it('only copies outside editable fields, and only when something is selected', () => {
     expect(names(build({ isEditable: false, selectionText: 'x' }).template)).toEqual(['copy'])
     expect(build({ isEditable: false }).template).toEqual([])
+  })
+
+  it('offers the formats in a source that can be formatted, not in a field', () => {
+    const formats = [{ label: 'Bold' }]
+    const { template } = build({}, formats)
+    expect(names(template)).toEqual(['cut', 'copy', 'paste', '|', 'Format', '|', 'selectAll'])
+    expect(template.find((item) => item.label === 'Format')?.submenu).toEqual(formats)
+    expect(names(build({ formControlType: 'input-text' }, formats).template)).not.toContain(
+      'Format',
+    )
+    expect(names(build({ isEditable: false }, formats).template)).not.toContain('Format')
   })
 
   it.each(['https://example.org/a?b=1', 'http://example.org/', 'mailto:ana@example.org'])(

@@ -1,5 +1,6 @@
 import {
   COMMANDS,
+  FORMAT_COMMANDS,
   MENUS,
   type CommandSpec,
   type MenuCommand,
@@ -23,7 +24,8 @@ const NATIVE: Partial<Record<MenuName, Readonly<Record<string, readonly Item[][]
   },
   view: {
     columns: [
-      [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }],
+      // Ctrl+0 makes a paragraph, next to Ctrl+1 for a heading.
+      [{ role: 'resetZoom', accelerator: 'Ctrl+Shift+0' }, { role: 'zoomIn' }, { role: 'zoomOut' }],
       [{ role: 'togglefullscreen' }],
     ],
   },
@@ -41,19 +43,24 @@ export const separated = (groups: readonly (readonly Item[])[]): Item[] =>
     .filter((group) => group.length > 0)
     .flatMap((group, index) => (index > 0 ? [{ type: 'separator' }, ...group] : group))
 
-function commandGroups(menu: MenuName, send: Send): Map<string, Item[]> {
+function commandGroups(menu: MenuName, send: Send, more: Item = {}): Map<string, Item[]> {
   const groups = new Map<string, Item[]>()
   for (const command of COMMANDS as readonly (CommandSpec & { id: MenuCommand })[]) {
     if (command.menu !== menu) continue
-    const { id, label, group, accelerator, registerAccelerator } = command
+    const { id, label, group, submenu, accelerator, registerAccelerator } = command
     const item: Item = {
       id,
       label,
       ...(accelerator && { accelerator }),
       ...(registerAccelerator === false && { registerAccelerator }),
       click: () => send(id),
+      ...more,
     }
-    groups.set(group, [...(groups.get(group) ?? []), item])
+    const items = groups.get(group) ?? []
+    groups.set(group, items)
+    const parent = items.find((other) => submenu && other.label === submenu)
+    if (parent) (parent.submenu as Item[]).push(item)
+    else items.push(submenu ? { label: submenu, submenu: [item] } : item)
   }
   return groups
 }
@@ -62,10 +69,26 @@ function commandGroups(menu: MenuName, send: Send): Map<string, Item[]> {
 export const commandItems = (menu: MenuName, send: Send): Item[] =>
   separated([...commandGroups(menu, send).values()])
 
+/**
+ * Whether the menu bar offers the formats. It is one for all windows, so this is up to the
+ * document of the one that has the focus.
+ */
+export function enableFormats(
+  menu: { getMenuItemById(id: string): { enabled: boolean } | null } | null,
+  on: boolean,
+): void {
+  for (const { id } of FORMAT_COMMANDS) {
+    const item = menu?.getMenuItemById(id)
+    if (item) item.enabled = on
+  }
+}
+
 /** The native menus, built from the command catalog; `send` forwards a command to the renderer. */
 export function menuTemplate({ isDev, send }: { isDev: boolean; send: Send }): Item[] {
   return MENUS.flatMap((menu) => {
-    const groups = [...commandGroups(menu, send)].flatMap(([name, items]) => [
+    // See `enableFormats`.
+    const more = menu === 'format' ? { enabled: false } : {}
+    const groups = [...commandGroups(menu, send, more)].flatMap(([name, items]) => [
       items,
       ...(NATIVE[menu]?.[name] ?? []),
     ])

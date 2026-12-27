@@ -188,6 +188,8 @@ export interface CoWriteApi {
   clearCredentials(): Promise<void>
   /** The languages to check spelling in, in every window; none turns checking off. */
   setSpellcheckLanguages(languages: readonly SpellcheckLanguage[]): Promise<void>
+  /** Whether this window has a document to format, for the menus to offer it. */
+  setFormatting(on: boolean): Promise<void>
   /** Returns an unsubscribe function. */
   onProjectChanged(listener: (change: ProjectChange) => void): () => void
   onMenuCommand(listener: (command: MenuCommand) => void): () => void

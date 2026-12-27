@@ -4,17 +4,19 @@ import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { assetIntents } from '@/features/assets/intent'
 import { ImageFacts } from '@/features/assets/view'
+import { commandIntents } from '@/features/commands/intent'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from '@/features/preview/intent'
 import { useSettings } from '@/features/settings/model'
 import { applyEditorSettings, editorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
+import { formatKeys } from '@/kit/format-commands'
 import { imageInput } from '@/kit/image-input'
 import { linkAt } from '@/kit/source-links'
 import { topLine } from '@/kit/source-scroll'
 import { documentIntents } from './intent'
-import { isOpen, isReadOnly, isRemoteOpen, useDocument } from './model'
+import { canFormat, isOpen, isReadOnly, isRemoteOpen, useDocument } from './model'
 
 /** Reports the first visible source line so the preview can follow, at most once per frame. */
 function followScroll() {
@@ -54,6 +56,7 @@ export function SourceView() {
   const session = isOpen(state) ? state.session : null
   const kind = state.tag === 'local' ? state.kind : 'markdown'
   const readOnly = isReadOnly(state)
+  const formats = canFormat(state)
   const settings = useSettings((s) => s.state.settings)
 
   useEffect(() => {
@@ -70,7 +73,9 @@ export function SourceView() {
           keymap.of(yUndoManagerKeymap),
           editable.current.of(EditorState.readOnly.of(false)),
           followScroll(),
-          kind === 'markdown' ? [followLinks, imageInput(assetIntents.add)] : [],
+          kind === 'markdown'
+            ? [formatKeys(editorIntents.run), followLinks, imageInput(assetIntents.add)]
+            : [],
           CodeMirror.updateListener.of((update) => {
             if (update.selectionSet) lead()
             if (update.docChanged || update.selectionSet) {
@@ -82,7 +87,9 @@ export function SourceView() {
     })
     view.current = editor
     editor.focus()
-    const detach = editorIntents.attach(createEditorHandle(editor))
+    const detach = editorIntents.attach(
+      createEditorHandle(editor, () => binding.undoManager.stopCapturing()),
+    )
     previewIntents.sourceOpened()
     return () => {
       detach()
@@ -96,6 +103,10 @@ export function SourceView() {
       effects: editable.current.reconfigure(EditorState.readOnly.of(readOnly)),
     })
   }, [readOnly, session])
+
+  useEffect(() => {
+    commandIntents.offerFormats(formats)
+  }, [formats])
 
   useEffect(() => {
     if (view.current) applyEditorSettings(view.current, settings)

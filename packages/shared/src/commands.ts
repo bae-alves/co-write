@@ -10,6 +10,8 @@ export interface CommandSpec {
   readonly label: string
   readonly menu: MenuName
   readonly group: string
+  /** Items of a group with the same one are in a menu of their own, with this name. */
+  readonly submenu?: string
   /** Electron accelerator syntax. */
   readonly accelerator?: string
   /** `false`: the shortcut is only shown; the editor's keymap (or a text field) handles the key. */
@@ -47,6 +49,148 @@ export const COMMANDS = [
   { id: 'find', label: 'Find…', menu: 'edit', group: 'search', accelerator: 'Ctrl+F' },
   { id: 'replace', label: 'Replace…', menu: 'edit', group: 'search', accelerator: 'Ctrl+H' },
   {
+    id: 'bold',
+    label: 'Bold',
+    menu: 'format',
+    group: 'text',
+    accelerator: 'Ctrl+B',
+    registerAccelerator: false,
+  },
+  {
+    id: 'italic',
+    label: 'Italic',
+    menu: 'format',
+    group: 'text',
+    accelerator: 'Ctrl+I',
+    registerAccelerator: false,
+  },
+  {
+    id: 'strikethrough',
+    label: 'Strikethrough',
+    menu: 'format',
+    group: 'text',
+    accelerator: 'Ctrl+Shift+X',
+    registerAccelerator: false,
+  },
+  {
+    id: 'inline-code',
+    label: 'Inline Code',
+    menu: 'format',
+    group: 'text',
+    accelerator: 'Ctrl+E',
+    registerAccelerator: false,
+  },
+  {
+    id: 'link',
+    label: 'Link',
+    menu: 'format',
+    group: 'insert',
+    accelerator: 'Ctrl+K',
+    registerAccelerator: false,
+  },
+  { id: 'image', label: 'Image', menu: 'format', group: 'insert' },
+  { id: 'table', label: 'Table', menu: 'format', group: 'insert' },
+  { id: 'code-block', label: 'Code Block', menu: 'format', group: 'insert' },
+  { id: 'math-block', label: 'Formula', menu: 'format', group: 'insert' },
+  { id: 'rule', label: 'Horizontal Rule', menu: 'format', group: 'insert' },
+  {
+    id: 'heading-1',
+    label: 'Heading 1',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+1',
+    registerAccelerator: false,
+  },
+  {
+    id: 'heading-2',
+    label: 'Heading 2',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+2',
+    registerAccelerator: false,
+  },
+  {
+    id: 'heading-3',
+    label: 'Heading 3',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+3',
+    registerAccelerator: false,
+  },
+  {
+    id: 'heading-4',
+    label: 'Heading 4',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+4',
+    registerAccelerator: false,
+  },
+  {
+    id: 'heading-5',
+    label: 'Heading 5',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+5',
+    registerAccelerator: false,
+  },
+  {
+    id: 'heading-6',
+    label: 'Heading 6',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+6',
+    registerAccelerator: false,
+  },
+  {
+    id: 'paragraph',
+    label: 'Paragraph',
+    menu: 'format',
+    group: 'block',
+    submenu: 'Heading',
+    accelerator: 'Ctrl+0',
+    registerAccelerator: false,
+  },
+  {
+    id: 'quote',
+    label: 'Quote',
+    menu: 'format',
+    group: 'block',
+    accelerator: 'Ctrl+Shift+.',
+    registerAccelerator: false,
+  },
+  {
+    id: 'bullet-list',
+    label: 'Bullet List',
+    menu: 'format',
+    group: 'list',
+    accelerator: 'Ctrl+Shift+8',
+    registerAccelerator: false,
+  },
+  {
+    id: 'numbered-list',
+    label: 'Numbered List',
+    menu: 'format',
+    group: 'list',
+    accelerator: 'Ctrl+Shift+7',
+    registerAccelerator: false,
+  },
+  {
+    id: 'task-list',
+    label: 'Task List',
+    menu: 'format',
+    group: 'list',
+    accelerator: 'Ctrl+Shift+9',
+    registerAccelerator: false,
+  },
+  { id: 'toggle-task-done', label: 'Toggle Task Done', menu: 'format', group: 'list' },
+  { id: 'format-table', label: 'Align Table', menu: 'format', group: 'tidy' },
+  {
     id: 'toggle-files',
     label: 'Toggle Files',
     menu: 'view',
@@ -78,6 +222,12 @@ export const COMMANDS = [
 ] as const satisfies readonly CommandSpec[]
 
 export type MenuCommand = (typeof COMMANDS)[number]['id']
+/** Commands that write Markdown. They need an open Markdown document that may be edited. */
+export type FormatCommand = Extract<(typeof COMMANDS)[number], { menu: 'format' }>['id']
+
+export const FORMAT_COMMANDS = (COMMANDS as readonly CommandSpec[]).filter(
+  (command): command is CommandSpec & { readonly id: FormatCommand } => command.menu === 'format',
+)
 
 export function commandById(id: MenuCommand): CommandSpec {
   return COMMANDS.find((command) => command.id === id)!

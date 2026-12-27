@@ -98,6 +98,7 @@ export interface IpcDeps {
   /** Moves a file to the system trash. */
   readonly trashItem: (absolute: string) => Promise<void>
   readonly setSpellcheckLanguages: (languages: readonly SpellcheckLanguage[]) => void
+  readonly setFormatting: (sender: WebContents, on: boolean) => void
   /** Whether pages may load https images; changing it stores it and reloads every window. */
   readonly remoteImages: {
     current(): boolean
@@ -346,6 +347,10 @@ export function registerIpc(deps: IpcDeps): {
     IpcChannel.setSpellcheckLanguages,
     z.tuple([SpellcheckLanguagesSchema]),
     async (_event, [languages]) => deps.setSpellcheckLanguages(languages),
+  )
+
+  handle(IpcChannel.setFormatting, z.tuple([z.boolean()]), async (event, [on]) =>
+    deps.setFormatting(event.sender, on),
   )
 
   // Every window says so when it starts, so only a real change may reload them.

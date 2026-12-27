@@ -33,6 +33,7 @@ export const IpcChannel = {
   clearCredentials: 'credentials:clear',
   setSpellcheckLanguages: 'spellcheck:set-languages',
   setRemoteImages: 'images:set-remote',
+  setFormatting: 'menu:set-formatting',
   /** main → renderer: the project tree or a file in it changed on disk. */
   projectChanged: 'project:changed',
   /** main → renderer: a native menu item was chosen. */

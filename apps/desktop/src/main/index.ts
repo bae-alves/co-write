@@ -12,12 +12,13 @@ import {
   safeStorage,
   session,
   shell,
+  type WebContents,
 } from 'electron'
 import { IpcChannel, type MenuCommand } from '@co-write/shared'
-import { contextMenuTemplate } from './context-menu'
+import { contextMenuTemplate, type ContextMenuActions } from './context-menu'
 import { buildCsp } from './csp'
 import { registerIpc } from './ipc'
-import { menuTemplate } from './menu'
+import { commandItems, enableFormats, menuTemplate } from './menu'
 import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
 import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
@@ -38,6 +39,9 @@ protocol.registerSchemesAsPrivileged([
 /** Menu items that act on the document are forwarded to the focused window's renderer. */
 const sendCommand = (command: MenuCommand): void =>
   BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command)
+
+/** The pages with a document that can be formatted. */
+const formatting = new WeakSet<WebContents>()
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -67,12 +71,15 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-attach-webview', (event) => event.preventDefault())
 
   win.webContents.on('context-menu', (_event, params) => {
-    const template = contextMenuTemplate(params, {
+    const send = (command: MenuCommand) => win.webContents.send(IpcChannel.menuCommand, command)
+    const formats = formatting.has(win.webContents) ? commandItems('format', send) : []
+    const actions = {
       replaceMisspelling: (word) => win.webContents.replaceMisspelling(word),
       addToDictionary: (word) => win.webContents.session.addWordToSpellCheckerDictionary(word),
       openExternal: (url) => void shell.openExternal(url),
       copyText: (text) => clipboard.writeText(text),
-    })
+    } satisfies ContextMenuActions
+    const template = contextMenuTemplate(params, actions, formats)
     if (template.length > 0) Menu.buildFromTemplate(template).popup({ window: win })
   })
 
@@ -146,6 +153,13 @@ void app.whenReady().then(async () => {
     trashItem: (path) => shell.trashItem(path),
     setSpellcheckLanguages: (languages) =>
       session.defaultSession.setSpellCheckerLanguages([...languages]),
+    setFormatting: (sender, on) => {
+      if (on) formatting.add(sender)
+      else formatting.delete(sender)
+      // With the focus nowhere, it is right for now: the next window to get it says its own.
+      const focused = BrowserWindow.getFocusedWindow()?.webContents ?? sender
+      if (focused === sender) enableFormats(Menu.getApplicationMenu(), on)
+    },
     appOrigin: DEV_URL ? new URL(DEV_URL).origin : APP_ORIGIN,
     userDataDir: app.getPath('userData'),
     cipher: {
@@ -174,6 +188,10 @@ void app.whenReady().then(async () => {
   })
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(menuTemplate({ isDev: Boolean(DEV_URL), send: sendCommand })),
+  )
+
+  app.on('browser-window-focus', (_event, window) =>
+    enableFormats(Menu.getApplicationMenu(), formatting.has(window.webContents)),
   )
 
   // Closing windows flushes their drafts; let those writes land before the process exits.

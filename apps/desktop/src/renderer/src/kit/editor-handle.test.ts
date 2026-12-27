@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from './settings'
 
 let view: EditorView
 
-function open(doc: string, extra: Extension = []) {
+function open(doc: string, extra: Extension = [], endUndoStep?: () => void) {
   view = new EditorView({
     parent: document.body,
     state: EditorState.create({
@@ -16,7 +16,7 @@ function open(doc: string, extra: Extension = []) {
       extensions: [editorExtensions('markdown', DEFAULT_SETTINGS), extra],
     }),
   })
-  return createEditorHandle(view)
+  return createEditorHandle(view, endUndoStep)
 }
 
 afterEach(() => {
@@ -30,6 +30,17 @@ describe('editor handle', () => {
     expect(handle.position()).toEqual({ line: 1, col: 1, cursors: 1, selected: 0 })
     view.dispatch({ selection: { anchor: 6 } })
     expect(handle.position()).toEqual({ line: 2, col: 3, cursors: 1, selected: 0 })
+  })
+
+  it('formats as an undo step of its own', () => {
+    const steps: string[] = []
+    const handle = open('word', [], () => void steps.push(handle.text()))
+    view.dispatch({ selection: { anchor: 0, head: 4 } })
+    handle.run('bold')
+    expect(steps).toEqual(['word', '**word**'])
+    expect(view.hasFocus).toBe(true)
+    handle.run('find')
+    expect(steps).toHaveLength(2)
   })
 
   describe('toggling a task', () => {

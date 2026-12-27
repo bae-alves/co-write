@@ -10,8 +10,10 @@ function setup() {
   >
   let listener: ((command: MenuCommand) => void) | null = null
   const stop = vi.fn(() => void (listener = null))
+  const setFormatting = vi.fn()
   const intents = createCommandIntents({
     repository: {
+      setFormatting,
       onMenuCommand: (next) => {
         listener = next
         return stop
@@ -19,7 +21,13 @@ function setup() {
     },
     run,
   })
-  return { intents, run, stop, choose: (command: MenuCommand) => listener?.(command) }
+  return {
+    intents,
+    setFormatting,
+    run,
+    stop,
+    choose: (command: MenuCommand) => listener?.(command),
+  }
 }
 
 describe('command intents', () => {
@@ -28,6 +36,13 @@ describe('command intents', () => {
     intents.dispatch('save')
     expect(run.save).toHaveBeenCalledOnce()
     expect(run['new-file']).not.toHaveBeenCalled()
+  })
+
+  it('tells the menus when there is something to format', () => {
+    const { intents, setFormatting } = setup()
+    intents.offerFormats(true)
+    intents.offerFormats(false)
+    expect(setFormatting.mock.calls).toEqual([[true], [false]])
   })
 
   it('runs commands chosen in the native menu until told to stop', () => {

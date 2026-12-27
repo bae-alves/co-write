@@ -1,4 +1,4 @@
-import type { MenuCommand } from '@co-write/shared'
+import { FORMAT_COMMANDS, type FormatCommand, type MenuCommand } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
@@ -26,7 +26,7 @@ export async function closeFile(deps: {
 }
 
 export interface CommandsDeps {
-  readonly repository: Pick<CommandsRepository, 'onMenuCommand'>
+  readonly repository: Pick<CommandsRepository, 'onMenuCommand' | 'setFormatting'>
   readonly run: Record<MenuCommand, () => void>
 }
 
@@ -35,6 +35,10 @@ export function createCommandIntents({ repository, run }: CommandsDeps) {
   return {
     dispatch(command: MenuCommand): void {
       run[command]()
+    },
+    /** Whether there is a document to format. */
+    offerFormats(on: boolean): void {
+      repository.setFormatting(on)
     },
     listen(): () => void {
       return repository.onMenuCommand((command) => this.dispatch(command))
@@ -60,6 +64,9 @@ export const commandIntents = createCommandIntents({
     find: () => editorIntents.run('find'),
     replace: () => editorIntents.run('replace'),
     'go-to-line': () => editorIntents.run('go-to-line'),
+    ...(Object.fromEntries(
+      FORMAT_COMMANDS.map(({ id }) => [id, () => editorIntents.run(id)]),
+    ) as Record<FormatCommand, () => void>),
     'toggle-files': () => workbenchIntents.toggle('files'),
     'toggle-source': () => workbenchIntents.toggle('source'),
     'toggle-preview': () => workbenchIntents.toggle('preview'),
