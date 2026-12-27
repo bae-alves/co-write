@@ -11,11 +11,19 @@ const put = (path: string, asset: Asset) =>
 
 beforeEach(() => {
   release.mockClear()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
   vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
 })
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   useAssets.setState(useAssets.getInitialState(), true)
 })
 
@@ -24,7 +32,7 @@ describe('an opened image file', () => {
     const { rerender, unmount } = render(<OpenImage path="a.png" />)
     expect(assetIntents.retain).toHaveBeenLastCalledWith('a.png')
     put('a.png', { status: 'ready', url: 'blob:a', bytes: 1 })
-    expect(screen.getByRole('img', { name: 'a.png' }).getAttribute('src')).toBe('blob:a')
+    expect(screen.getByAltText('a.png').getAttribute('src')).toBe('blob:a')
     rerender(<OpenImage path="img/b.png" />)
     expect(release).toHaveBeenCalledOnce()
     expect(assetIntents.retain).toHaveBeenLastCalledWith('img/b.png')
@@ -38,10 +46,10 @@ describe('an opened image file', () => {
     put('a.png', { status: 'failed', reason: 'There is no file a.png' })
     expect(screen.getByRole('img', { name: 'a.png' }).title).toBe('There is no file a.png')
     put('a.png', { status: 'ready', url: 'blob:text', bytes: 1 })
-    fireEvent.error(screen.getByRole('img', { name: 'a.png' }))
+    fireEvent.error(screen.getByAltText('a.png'))
     expect(screen.getByRole('img', { name: 'a.png' }).title).toBe('This file is not a valid image.')
     put('a.png', { status: 'ready', url: 'blob:fixed', bytes: 1 })
-    expect(screen.getByRole('img', { name: 'a.png' }).getAttribute('src')).toBe('blob:fixed')
+    expect(screen.getByAltText('a.png').getAttribute('src')).toBe('blob:fixed')
   })
 })
 

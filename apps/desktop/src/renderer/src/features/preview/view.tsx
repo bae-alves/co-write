@@ -18,6 +18,7 @@ import { linkIntents } from '@/features/links/intent'
 import { useSettings } from '@/features/settings/model'
 import { remoteHost, resolveLink } from '@/kit/links'
 import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
+import { ImageViewer } from '@/features/viewer/view'
 import { previewIntents } from './intent'
 import { usePreview } from './model'
 
@@ -133,6 +134,7 @@ const Nothing = () => (
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
+  const openFile = useDocument((s) => localPath(s.state))
   const scroller = useRef<HTMLDivElement>(null)
 
   const tree = state.tag === 'rendered' ? state.tree : null
@@ -174,7 +176,7 @@ export function PreviewView() {
   if (state.tag === 'image') {
     return (
       <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
-        <OpenImage path={state.path} />
+        <OpenImage key={state.path} path={state.path} />
       </div>
     )
   }
@@ -183,9 +185,7 @@ export function PreviewView() {
     return (
       <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
         {state.url ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-            <img src={state.url} alt="The open SVG file" className="max-h-full max-w-full" />
-          </div>
+          <ImageViewer key={openFile} src={state.url} name="The open SVG file" />
         ) : (
           <Nothing />
         )}

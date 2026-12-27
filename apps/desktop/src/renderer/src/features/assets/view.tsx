@@ -1,5 +1,6 @@
 import { ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { ImageViewer } from '@/features/viewer/view'
 import { formatBytes } from '@/kit/bytes'
 import { assetIntents } from './intent'
 import { useAssets } from './model'
@@ -79,27 +80,21 @@ function useAsset(path: string) {
   return useAssets((s) => s.state.images.get(path))
 }
 
-/** An image file on its own, as large as fits. */
+/** An image file on its own. */
 export function OpenImage({ path }: { path: string }) {
   const asset = useAsset(path)
   const [broken, setBroken] = useState('')
-  const name = nameOf(path)
-  let shown = null
-  if (asset?.status === 'failed') shown = <ImageCard name={name} reason={asset.reason} />
-  else if (asset?.status === 'ready') {
-    shown =
-      broken === asset.url ? (
-        <ImageCard name={name} reason="This file is not a valid image." />
-      ) : (
-        <img
-          src={asset.url}
-          alt={name}
-          className="max-h-full max-w-full"
-          onError={() => setBroken(asset.url)}
-        />
-      )
+  if (asset?.status === 'ready' && broken !== asset.url) {
+    const { url } = asset
+    return <ImageViewer src={url} name={nameOf(path)} autoFocus onError={() => setBroken(url)} />
   }
-  return <div className="flex min-h-0 flex-1 items-center justify-center p-6">{shown}</div>
+  if (!asset || asset.status === 'loading') return null
+  const reason = asset.status === 'failed' ? asset.reason : 'This file is not a valid image.'
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+      <ImageCard name={nameOf(path)} reason={reason} />
+    </div>
+  )
 }
 
 /** What there is to say about an image file, in place of its source. */

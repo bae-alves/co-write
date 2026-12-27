@@ -212,17 +212,28 @@ describe('PreviewView', () => {
   })
 
   describe('an SVG file', () => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      )
+    })
+    afterEach(() => vi.unstubAllGlobals())
     it('is shown as an image, with what is wrong with the text below it', () => {
       const go = (url: string | null, error: string | null) =>
         act(() => usePreview.getState().go({ tag: 'drawing', url, error }))
       go('data:image/svg+xml,1', null)
-      expect(screen.getByRole('img').getAttribute('src')).toBe('data:image/svg+xml,1')
+      const image = () => screen.queryByAltText('The open SVG file')
+      expect(image()?.getAttribute('src')).toBe('data:image/svg+xml,1')
       expect(screen.queryByRole('status')).toBeNull()
       go('data:image/svg+xml,1', 'Opening and ending tag mismatch')
-      expect(screen.getByRole('img')).toBeTruthy()
+      expect(image()).toBeTruthy()
       expect(screen.getByRole('status').textContent).toContain('tag mismatch')
       go(null, null)
-      expect(screen.queryByRole('img')).toBeNull()
+      expect(image()).toBeNull()
       expect(screen.getByText('Nothing to preview.')).toBeTruthy()
     })
   })

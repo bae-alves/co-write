@@ -123,6 +123,11 @@
 
 /* Rendered Markdown. Sanitized HTML from remark/rehype, styled with theme tokens only. */
 @layer components {
+  /* Behind transparent images. */
+  .checkerboard {
+    background: repeating-conic-gradient(var(--raised) 0 25%, var(--surface) 0 50%) 0 0 / 16px 16px;
+  }
+
   .prose-wolfrose {
     @apply mx-auto max-w-[72ch] px-10 py-8 text-[15px] leading-7;
     color: var(--foreground);
