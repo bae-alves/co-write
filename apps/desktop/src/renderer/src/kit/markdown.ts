@@ -1,9 +1,12 @@
 import type { Element, Root } from 'hast'
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
+import rehypeSanitize, { defaultSchema, type Options as Schema } from 'rehype-sanitize'
+import rehypeSlug from 'rehype-slug'
+import remarkFrontmatter from 'remark-frontmatter'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
-import remarkRehype from 'remark-rehype'
+import remarkRehype, { type Options as RehypeOptions } from 'remark-rehype'
 import { unified } from 'unified'
+import { frontMatterElement } from './front-matter'
 
 /** Every top-level block carries the source line it starts on, for source → preview scrolling. */
 function rehypeSourceLines() {
@@ -20,18 +23,34 @@ function rehypeSourceLines() {
  * GitHub's sanitization rules (the rehype-sanitize default) plus our own `data-line`.
  * Scripts, event handlers, `javascript:` URLs, iframes, styles and raw HTML never survive.
  */
-const schema = {
+const schema: Schema = {
   ...defaultSchema,
   attributes: {
     ...defaultSchema.attributes,
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'dataLine'],
+    pre: [...(defaultSchema.attributes?.['pre'] ?? []), ['className', 'front-matter']],
+    table: [...(defaultSchema.attributes?.['table'] ?? []), ['className', 'front-matter']],
+  },
+}
+
+const toHtml: RehypeOptions = {
+  // Sanitizing prefixes every id with `user-content-`; doing it here too would double it.
+  clobberPrefix: '',
+  handlers: {
+    yaml(state, node: { value: string }) {
+      const result = frontMatterElement(node.value)
+      if (result) state.patch(node as never, result)
+      return result ?? undefined
+    },
   },
 }
 
 const processor = unified()
   .use(remarkParse)
+  .use(remarkFrontmatter)
   .use(remarkGfm)
-  .use(remarkRehype) // raw HTML in the Markdown is dropped, not passed through
+  .use(remarkRehype, toHtml) // raw HTML in the Markdown is dropped, not passed through
+  .use(rehypeSlug)
   .use(rehypeSanitize, schema)
   .use(rehypeSourceLines)
 
