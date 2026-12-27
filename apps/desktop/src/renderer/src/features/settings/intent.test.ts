@@ -8,6 +8,7 @@ function setup(saved: unknown = null) {
   const repository = {
     load: vi.fn(() => saved),
     store: vi.fn(),
+    checkSpelling: vi.fn(),
     onChange: vi.fn((listener: (raw: unknown) => void) => {
       otherWindow = listener
       return () => void (otherWindow = null)
@@ -65,6 +66,35 @@ describe('settings intents', () => {
     stop()
     changeElsewhere({ ...DEFAULT_SETTINGS, fontSize: 10 })
     expect(settings().fontSize).toBe(22)
+  })
+
+  it('tells main which languages to check, once per change', () => {
+    const { intents, repository, changeElsewhere } = setup({ languages: ['pt-BR'] })
+    intents.start()
+    expect(repository.checkSpelling).toHaveBeenLastCalledWith(['pt-BR'])
+    intents.update({ fontSize: 20 })
+    expect(repository.checkSpelling).toHaveBeenCalledTimes(1)
+    intents.update({ languages: ['pt-BR', 'en-US'] })
+    expect(repository.checkSpelling).toHaveBeenLastCalledWith(['pt-BR', 'en-US'])
+    changeElsewhere({ languages: ['de-DE'] })
+    expect(repository.checkSpelling).toHaveBeenLastCalledWith(['de-DE'])
+  })
+
+  it('checks nothing while spelling is off, and the same languages once it is on again', () => {
+    const { intents, repository } = setup({ languages: ['fr-FR'] })
+    intents.start()
+    intents.toggle('spellcheck')
+    expect(repository.checkSpelling).toHaveBeenLastCalledWith([])
+    intents.toggle('spellcheck')
+    expect(repository.checkSpelling).toHaveBeenLastCalledWith(['fr-FR'])
+  })
+
+  it('switches a language on and off', () => {
+    const { intents } = setup()
+    intents.toggleLanguage('pt-BR')
+    expect(settings().languages).toEqual(['en-US', 'pt-BR'])
+    intents.toggleLanguage('en-US')
+    expect(settings().languages).toEqual(['pt-BR'])
   })
 
   it('builds on a change another window made in the meantime', () => {

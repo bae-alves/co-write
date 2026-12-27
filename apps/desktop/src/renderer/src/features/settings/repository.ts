@@ -1,4 +1,6 @@
+import type { SpellcheckLanguage } from '@co-write/shared'
 import type { Settings } from '@/kit/settings'
+import { desktopApi } from '@/server/repository'
 
 export interface SettingsRepository {
   /** Whatever was stored last, unchecked; null if nothing (readable) was. */
@@ -6,6 +8,8 @@ export interface SettingsRepository {
   store(settings: Settings): void
   /** Another window stored settings. Returns an unsubscribe function. */
   onChange(listener: (raw: unknown) => void): () => void
+  /** Spelling is checked by Chromium, which takes its languages from main. */
+  checkSpelling(languages: readonly SpellcheckLanguage[]): void
 }
 
 const KEY = 'co-write.settings'
@@ -36,6 +40,10 @@ export function createSettingsRepository(storage: Storage | undefined): Settings
       window.addEventListener('storage', onStorage)
       return () => window.removeEventListener('storage', onStorage)
     },
+    checkSpelling: (languages) =>
+      void desktopApi()
+        ?.setSpellcheckLanguages(languages)
+        .catch(() => {}),
   }
 }
 

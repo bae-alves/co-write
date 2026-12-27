@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type Settings } from '@/kit/settings'
 
-const update = vi.hoisted(() => vi.fn())
-vi.mock('./intent', () => ({ settingsIntents: { update } }))
+const { update, toggleLanguage } = vi.hoisted(() => ({ update: vi.fn(), toggleLanguage: vi.fn() }))
+vi.mock('./intent', () => ({ settingsIntents: { update, toggleLanguage } }))
 
 import { useSettings } from './model'
 import { SettingsFields } from './view'
@@ -47,5 +47,17 @@ describe('SettingsFields', () => {
     expect(checkbox.checked).toBe(true)
     fireEvent.click(checkbox)
     expect(update).toHaveBeenCalledExactlyOnceWith({ [key]: false })
+  })
+
+  it('offers the languages while spelling is checked', () => {
+    show({ languages: ['pt-BR'] })
+    const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name })
+    expect(box(/Portuguese/).checked).toBe(true)
+    expect(box(/United States/).checked).toBe(false)
+    fireEvent.click(box(/United States/))
+    expect(toggleLanguage).toHaveBeenCalledExactlyOnceWith('en-US')
+    cleanup()
+    show({ spellcheck: false })
+    expect(screen.queryByRole('checkbox', { name: /Portuguese/ })).toBeNull()
   })
 })

@@ -1,3 +1,4 @@
+import type { SpellcheckLanguage } from '@co-write/shared'
 import { readSettings, withChange, type Settings } from '@/kit/settings'
 import { useSettings } from './model'
 import { settingsRepository, type SettingsRepository } from './repository'
@@ -14,7 +15,14 @@ export type Switch = {
 
 export function createSettingsIntents({ model, repository }: SettingsDeps) {
   const current = () => model.getState().state.settings
-  const adopt = (settings: Settings) => model.getState().go({ tag: 'ready', settings })
+  let checked: string | null = null
+  const adopt = (settings: Settings) => {
+    model.getState().go({ tag: 'ready', settings })
+    const languages = settings.spellcheck ? settings.languages : []
+    if (languages.join() === checked) return
+    checked = languages.join()
+    repository.checkSpelling(languages)
+  }
 
   return {
     /** Restores the stored settings and follows changes made in other windows. */
@@ -35,6 +43,15 @@ export function createSettingsIntents({ model, repository }: SettingsDeps) {
 
     toggle(key: Switch): void {
       this.update({ [key]: !current()[key] })
+    },
+
+    toggleLanguage(language: SpellcheckLanguage): void {
+      const { languages } = current()
+      this.update({
+        languages: languages.includes(language)
+          ? languages.filter((other) => other !== language)
+          : [...languages, language],
+      })
     },
   }
 }

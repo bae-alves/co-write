@@ -18,6 +18,7 @@ import { registerIpc } from './ipc'
 import { menuTemplate } from './menu'
 import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
+import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
 import { loadServer, storeServer } from './storage'
 import icon from '../../resources/icon.png?asset'
 
@@ -90,6 +91,14 @@ void app.whenReady().then(async () => {
     callback(false),
   )
 
+  keepSpellcheckOffline(session.defaultSession)
+  await seedDictionaries(
+    app.isPackaged
+      ? join(process.resourcesPath, 'dictionaries')
+      : join(app.getAppPath(), 'resources/dictionaries'),
+    join(app.getPath('userData'), 'Dictionaries'),
+  ).catch((error: unknown) => console.error('No spelling dictionaries:', error))
+
   const ipc = registerIpc({
     ipcMain,
     windowFor: (sender) => BrowserWindow.fromWebContents(sender),
@@ -117,6 +126,8 @@ void app.whenReady().then(async () => {
     },
     openExternal: (url) => shell.openExternal(url),
     trashItem: (path) => shell.trashItem(path),
+    setSpellcheckLanguages: (languages) =>
+      session.defaultSession.setSpellCheckerLanguages([...languages]),
     appOrigin: DEV_URL ? new URL(DEV_URL).origin : APP_ORIGIN,
     userDataDir: app.getPath('userData'),
     cipher: {

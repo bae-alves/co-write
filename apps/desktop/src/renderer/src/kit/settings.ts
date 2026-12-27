@@ -1,3 +1,4 @@
+import { SpellcheckLanguagesSchema } from '@co-write/shared'
 import { z } from 'zod'
 
 export const FONT_SIZE = { min: 8, max: 32 } as const
@@ -12,6 +13,8 @@ const fields = {
   wrap: z.boolean(),
   lineNumbers: z.boolean(),
   spellcheck: z.boolean(),
+  /** To check spelling in, while `spellcheck` is on. */
+  languages: SpellcheckLanguagesSchema,
 }
 const SettingsSchema = z.object(fields)
 
@@ -25,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wrap: true,
   lineNumbers: true,
   spellcheck: true,
+  languages: ['en-US'],
 }
 
 /** Stored settings, with the default for every value that is missing or makes no sense. */

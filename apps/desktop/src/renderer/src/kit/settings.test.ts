@@ -14,6 +14,11 @@ describe('readSettings', () => {
     })
   })
 
+  it('keeps only a list of languages the app can check', () => {
+    expect(readSettings({ languages: ['pt-BR'] }).languages).toEqual(['pt-BR'])
+    expect(readSettings({ languages: ['xx'] }).languages).toEqual(DEFAULT_SETTINGS.languages)
+  })
+
   it.each([7, 33, 14.5, Number.NaN])('refuses a font size of %s', (fontSize) => {
     expect(readSettings({ fontSize }).fontSize).toBe(DEFAULT_SETTINGS.fontSize)
   })

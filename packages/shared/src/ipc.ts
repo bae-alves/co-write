@@ -82,6 +82,13 @@ export interface SignedLogin {
   readonly signature: string
 }
 
+/** Languages whose dictionaries ship with the app (`apps/desktop/scripts/fetch-dictionaries.mjs`). */
+export const SPELLCHECK_LANGUAGES = ['en-US', 'en-GB', 'pt-BR', 'es-ES', 'fr-FR', 'de-DE'] as const
+export const SpellcheckLanguagesSchema = z
+  .array(z.enum(SPELLCHECK_LANGUAGES))
+  .max(SPELLCHECK_LANGUAGES.length)
+export type SpellcheckLanguage = (typeof SPELLCHECK_LANGUAGES)[number]
+
 export const CredentialsSchema = z
   .object({
     username: z.string().min(1).max(64),
@@ -153,6 +160,8 @@ export interface CoWriteApi {
   loadCredentials(): Promise<Credentials | null>
   storeCredentials(credentials: Credentials): Promise<void>
   clearCredentials(): Promise<void>
+  /** The languages to check spelling in, in every window; none turns checking off. */
+  setSpellcheckLanguages(languages: readonly SpellcheckLanguage[]): Promise<void>
   /** Returns an unsubscribe function. */
   onProjectChanged(listener: (change: ProjectChange) => void): () => void
   onMenuCommand(listener: (command: MenuCommand) => void): () => void

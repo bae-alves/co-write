@@ -44,6 +44,7 @@ let server: string | null
 let keyFilePick: string | null
 let opened: string[]
 let trashed: string[]
+let spelling: (readonly string[])[]
 
 function fakeEvent(url = FILE_URL, mainFrame = true): IpcMainInvokeEvent {
   const frame = { url }
@@ -70,6 +71,7 @@ beforeEach(async () => {
   keyFilePick = null
   opened = []
   trashed = []
+  spelling = []
   ipc = registerIpc({
     ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
     windowFor: () => null,
@@ -85,6 +87,7 @@ beforeEach(async () => {
       trashed.push(path)
       await rm(path)
     },
+    setSpellcheckLanguages: (languages: readonly string[]) => void spelling.push(languages),
     appOrigin: APP,
     userDataDir: join(base, 'user-data'),
     cipher: {
@@ -129,6 +132,13 @@ describe('registerIpc', () => {
     expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
     await call(IpcChannel.saveFile, 'readme.md', '# changed')
     expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# changed')
+  })
+
+  it('checks spelling in the languages chosen, and only in bundled ones', async () => {
+    await call(IpcChannel.setSpellcheckLanguages, ['pt-BR', 'en-US'])
+    await expect(call(IpcChannel.setSpellcheckLanguages, ['xx-XX'])).rejects.toThrow()
+    await expect(call(IpcChannel.setSpellcheckLanguages, 'en-US')).rejects.toThrow()
+    expect(spelling).toEqual([['pt-BR', 'en-US']])
   })
 
   it('rejects malformed payloads', async () => {

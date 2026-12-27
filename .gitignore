@@ -10,5 +10,7 @@ build/
 .vscode/
 *.tsbuildinfo
 !deploy/.env
+# Fetched by `pnpm dictionaries` (apps/desktop/scripts/fetch-dictionaries.mjs).
+apps/desktop/resources/dictionaries/
 .claude/settings.local.json
 .claude/worktrees/

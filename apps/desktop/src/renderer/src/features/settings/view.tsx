@@ -1,3 +1,4 @@
+import { SPELLCHECK_LANGUAGES } from '@co-write/shared'
 import { Minus, Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/section'
 import { FONT_SIZE, TAB_SIZE } from '@/kit/settings'
@@ -39,6 +40,34 @@ function Stepper({
   )
 }
 
+function Checkbox({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <label className="flex items-center justify-between text-sm">
+      {label}
+      <input
+        type="checkbox"
+        className="size-4 accent-primary"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  )
+}
+
+/** “English (United States)” rather than “American English”, so the variants line up. */
+const languageNames = new Intl.DisplayNames('en', {
+  type: 'language',
+  languageDisplay: 'standard',
+})
+
 const SWITCHES: readonly { key: Switch; label: string }[] = [
   { key: 'insertSpaces', label: 'Indent with spaces' },
   { key: 'wrap', label: 'Wrap long lines' },
@@ -64,16 +93,26 @@ export function SettingsFields() {
         onChange={(tabSize) => settingsIntents.update({ tabSize })}
       />
       {SWITCHES.map(({ key, label }) => (
-        <label key={key} className="flex items-center justify-between text-sm">
-          {label}
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={settings[key]}
-            onChange={(event) => settingsIntents.update({ [key]: event.target.checked })}
-          />
-        </label>
+        <Checkbox
+          key={key}
+          label={label}
+          checked={settings[key]}
+          onChange={(checked) => settingsIntents.update({ [key]: checked })}
+        />
       ))}
+      {settings.spellcheck && (
+        <fieldset className="flex flex-col gap-2 pl-4 text-subtle-foreground">
+          <legend className="sr-only">Languages to check</legend>
+          {SPELLCHECK_LANGUAGES.map((language) => (
+            <Checkbox
+              key={language}
+              label={languageNames.of(language) ?? language}
+              checked={settings.languages.includes(language)}
+              onChange={() => settingsIntents.toggleLanguage(language)}
+            />
+          ))}
+        </fieldset>
+      )}
     </>
   )
 }

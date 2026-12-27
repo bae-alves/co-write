@@ -6,13 +6,14 @@
   "description": "co-write desktop client",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dictionaries": "node scripts/fetch-dictionaries.mjs",
+    "dev": "pnpm dictionaries && electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "package": "electron-vite build && electron-builder --linux",
+    "package": "pnpm dictionaries && electron-vite build && electron-builder --linux",
     "install:local": "sh scripts/install-local.sh"
   },
   "dependencies": {

@@ -17,6 +17,11 @@ files:
   - package.json
   - '!**/node_modules/**'
 asar: true
+# Spelling works offline: Chromium's own dictionaries, fetched by `pnpm dictionaries`.
+extraResources:
+  - from: resources/dictionaries
+    to: dictionaries
+    filter: ['*.bdic', 'LICENSE']
 linux:
   target:
     - AppImage

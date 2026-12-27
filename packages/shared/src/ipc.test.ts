@@ -8,6 +8,7 @@ import {
   MenuCommandSchema,
   RelativePathSchema,
   ServerUrlSchema,
+  SpellcheckLanguagesSchema,
 } from './ipc'
 
 describe('IPC payload schemas', () => {
@@ -55,6 +56,13 @@ describe('IPC payload schemas', () => {
     expect(CredentialsSchema.safeParse({ username: 'ana', token: 't', admin: true }).success).toBe(
       false,
     )
+  })
+
+  it('only takes spelling languages that ship with the app', () => {
+    expect(SpellcheckLanguagesSchema.safeParse(['en-US', 'pt-BR']).success).toBe(true)
+    expect(SpellcheckLanguagesSchema.safeParse([]).success).toBe(true)
+    expect(SpellcheckLanguagesSchema.safeParse(['tlh']).success).toBe(false)
+    expect(SpellcheckLanguagesSchema.safeParse('en-US').success).toBe(false)
   })
 
   it('knows the menu commands', () => {

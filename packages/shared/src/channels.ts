@@ -28,6 +28,7 @@ export const IpcChannel = {
   loadCredentials: 'credentials:load',
   storeCredentials: 'credentials:store',
   clearCredentials: 'credentials:clear',
+  setSpellcheckLanguages: 'spellcheck:set-languages',
   /** main → renderer: the project tree or a file in it changed on disk. */
   projectChanged: 'project:changed',
   /** main → renderer: a native menu item was chosen. */

@@ -8,6 +8,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 opt=$HOME/.local/opt/co-write
 
+pnpm --dir "$here" dictionaries
 pnpm --dir "$here" exec electron-vite build
 pnpm --dir "$here" exec electron-builder --linux dir
 

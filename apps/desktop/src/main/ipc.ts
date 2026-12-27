@@ -11,9 +11,11 @@ import {
   ProviderIdSchema,
   RelativePathSchema,
   ServerUrlSchema,
+  SpellcheckLanguagesSchema,
   type DocRef,
   type ProjectChange,
   type ProjectInfo,
+  type SpellcheckLanguage,
 } from '@co-write/shared'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
 import { z } from 'zod'
@@ -91,6 +93,7 @@ export interface IpcDeps {
   readonly openExternal: (url: string) => Promise<void>
   /** Moves a file to the system trash. */
   readonly trashItem: (absolute: string) => Promise<void>
+  readonly setSpellcheckLanguages: (languages: readonly SpellcheckLanguage[]) => void
   /** The server the app talks to; changing it stores it and reloads every window. */
   readonly server: {
     current(): string | null
@@ -304,6 +307,12 @@ export function registerIpc(deps: IpcDeps): {
 
   handle(IpcChannel.setServer, z.tuple([ServerUrlSchema.nullable()]), async (_event, [url]) =>
     deps.server.change(url),
+  )
+
+  handle(
+    IpcChannel.setSpellcheckLanguages,
+    z.tuple([SpellcheckLanguagesSchema]),
+    async (_event, [languages]) => deps.setSpellcheckLanguages(languages),
   )
 
   handle(IpcChannel.loadCredentials, NoArgs, async () => {
