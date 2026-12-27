@@ -1,7 +1,10 @@
 import { ImageOff } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { formatBytes } from '@/kit/bytes'
 import { assetIntents } from './intent'
 import { useAssets } from './model'
+
+const nameOf = (path: string): string => path.split('/').at(-1) ?? path
 
 /** Stands in for an image that isn't shown: what it is, and on hover why. */
 export function ImageCard({
@@ -61,11 +64,70 @@ export function AssetImage({
     }
   }, [path])
 
-  const name = alt || (path.split('/').at(-1) ?? path)
+  const name = alt || nameOf(path)
   return (
     <span ref={place}>
       {asset?.status === 'ready' && <img src={asset.url} alt={alt} title={title} />}
       {asset?.status === 'failed' && <ImageCard name={name} detail={path} reason={asset.reason} />}
     </span>
+  )
+}
+
+/** The image at `path`, kept as long as the calling view is there. */
+function useAsset(path: string) {
+  useEffect(() => assetIntents.retain(path), [path])
+  return useAssets((s) => s.state.images.get(path))
+}
+
+/** An image file on its own, as large as fits. */
+export function OpenImage({ path }: { path: string }) {
+  const asset = useAsset(path)
+  const [broken, setBroken] = useState('')
+  const name = nameOf(path)
+  let shown = null
+  if (asset?.status === 'failed') shown = <ImageCard name={name} reason={asset.reason} />
+  else if (asset?.status === 'ready') {
+    shown =
+      broken === asset.url ? (
+        <ImageCard name={name} reason="This file is not a valid image." />
+      ) : (
+        <img
+          src={asset.url}
+          alt={name}
+          className="max-h-full max-w-full"
+          onError={() => setBroken(asset.url)}
+        />
+      )
+  }
+  return <div className="flex min-h-0 flex-1 items-center justify-center p-6">{shown}</div>
+}
+
+/** What there is to say about an image file, in place of its source. */
+export function ImageFacts({ path }: { path: string }) {
+  const asset = useAsset(path)
+  const [size, setSize] = useState({ url: '', width: 0, height: 0 })
+  const url = asset?.status === 'ready' ? asset.url : null
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground">
+      {url && (
+        <img
+          src={url}
+          alt=""
+          className="max-h-24 max-w-32"
+          onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) =>
+            setSize({ url, width, height })
+          }
+        />
+      )}
+      <ul aria-label="Image" className="text-center">
+        <li>{path.split('.').at(-1)?.toUpperCase()} image</li>
+        {size.url === url && (
+          <li>
+            {size.width} × {size.height} pixels
+          </li>
+        )}
+        {asset?.status === 'ready' && <li>{formatBytes(asset.bytes)}</li>}
+      </ul>
+    </div>
   )
 }

@@ -2,6 +2,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView as CodeMirror, keymap } from '@codemirror/view'
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
+import { ImageFacts } from '@/features/assets/view'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from '@/features/preview/intent'
@@ -109,6 +110,7 @@ export function SourceView() {
       </Placeholder>
     )
   }
+  if (state.tag === 'image') return <ImageFacts path={state.ref.path} />
   return (
     <div
       ref={host}

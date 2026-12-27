@@ -315,6 +315,24 @@ describe('PreviewView', () => {
       }
     })
 
+    it('open their file on a click, unless they are part of a link', () => {
+      const follow = vi.spyOn(linkIntents, 'follow').mockResolvedValue()
+      vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
+      act(() => openLocal('docs/a.md'))
+      act(() =>
+        useAssets.getState().go({
+          tag: 'ready',
+          images: new Map([['docs/cat.png', { status: 'ready', url: 'blob:cat', bytes: 1 }]]),
+        }),
+      )
+      act(() => previewIntents.textChanged('![one](cat.png) [![two](cat.png)](b.md)'))
+      fireEvent.click(screen.getByRole('img', { name: 'one' }))
+      expect(follow).toHaveBeenLastCalledWith('cat.png')
+      fireEvent.click(screen.getByRole('img', { name: 'two' }))
+      expect(follow).toHaveBeenLastCalledWith('b.md')
+      expect(follow).toHaveBeenCalledTimes(2)
+    })
+
     it('say what is wrong when they cannot be shown', () => {
       vi.spyOn(assetIntents, 'retain').mockReturnValue(release)
       act(() => openLocal('a.md'))

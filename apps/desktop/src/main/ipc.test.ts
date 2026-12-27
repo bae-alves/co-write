@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   IpcChannel,
+  type FileNode,
   MAX_ASSET_BYTES,
   type KeyInfo,
   type OAuthCode,
@@ -232,17 +233,25 @@ describe('registerIpc', () => {
     await expect(stat(join(root, 'readme.md'))).rejects.toThrow()
   })
 
-  it('SVG files are listed, written, created and deleted like Markdown, other text is not', async () => {
+  it('SVG files are listed, written, created and deleted like Markdown, images not written as text', async () => {
     await writeFile(join(root, 'logo.svg'), '<svg/>')
     await writeFile(join(root, 'secret.txt'), 'secret')
     const { tree } = (await call(IpcChannel.openProject)) as ProjectInfo
-    expect(tree.map((node) => node.name)).toEqual(['logo.svg', 'readme.md'])
+    await mkdir(join(root, 'photos'))
+    await writeFile(join(root, 'photos/a.PNG'), 'x')
+    const names = (nodes: readonly FileNode[]): string[] =>
+      nodes.flatMap(({ name, children }) => [name, ...names(children ?? [])])
+    expect(names(tree)).toEqual(['logo.svg', 'readme.md'])
+    const later = (await call(IpcChannel.listProject)) as ProjectInfo
+    expect(names(later.tree)).toEqual(['photos', 'a.PNG', 'logo.svg', 'readme.md'])
+    await call(IpcChannel.trashFile, 'photos/a.PNG')
+    expect(trashed).toEqual([join(root, 'photos/a.PNG')])
     await call(IpcChannel.saveFile, 'logo.svg', '<svg></svg>')
     expect(await readFile(join(root, 'logo.svg'), 'utf8')).toBe('<svg></svg>')
     await call(IpcChannel.createFile, 'img/new.svg')
     expect(await readFile(join(root, 'img/new.svg'), 'utf8')).toBe('')
     await call(IpcChannel.trashFile, 'logo.svg')
-    expect(trashed).toEqual([join(root, 'logo.svg')])
+    expect(trashed).toContain(join(root, 'logo.svg'))
     for (const path of ['secret.txt', 'photo.png']) {
       await expect(call(IpcChannel.saveFile, path, 'x')).rejects.toThrow()
       await expect(call(IpcChannel.createFile, path)).rejects.toThrow()

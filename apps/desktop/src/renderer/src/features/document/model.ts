@@ -23,6 +23,12 @@ export interface LocalDocument extends Opened {
   readonly saveError: string | null
 }
 
+/** A raster image, which has no text: the preview shows it, and there is nothing to edit. */
+export interface ImageFile {
+  readonly ref: Extract<DocRef, { kind: 'local' }>
+  readonly title: string
+}
+
 export interface RemoteDocument extends Opened {
   readonly ref: Extract<DocRef, { kind: 'remote' }>
   readonly role: Role
@@ -33,6 +39,7 @@ export type DocumentState =
   | { readonly tag: 'empty' }
   | { readonly tag: 'loading'; readonly ref: DocRef; readonly title: string }
   | ({ readonly tag: 'local' } & LocalDocument)
+  | ({ readonly tag: 'image' } & ImageFile)
   | ({ readonly tag: 'connecting' } & RemoteDocument)
   | ({ readonly tag: 'synced' } & RemoteDocument)
   | ({ readonly tag: 'offline' } & RemoteDocument)
@@ -71,6 +78,7 @@ const leave = ['loading', 'empty'] as const
 /**
  *   empty ─► loading ─► local ⟲
  *               │
+ *               ├─► image
  *               ├─► connecting ─► synced ◄─► offline      (each ⟲ on peer / status updates)
  *               │        └──────────┴──────────┴─► closed  (server refused: auth, access, gone)
  *               └─► failed
@@ -80,8 +88,9 @@ export const useDocument = createDfaModel<DocumentState>(
   { tag: 'empty' },
   {
     empty: ['loading'],
-    loading: ['loading', 'local', 'connecting', 'failed', 'empty'],
+    loading: ['loading', 'local', 'image', 'connecting', 'failed', 'empty'],
     local: ['local', ...leave],
+    image: [...leave],
     connecting: ['connecting', 'synced', 'offline', 'closed', ...leave],
     synced: ['synced', 'offline', 'closed', ...leave],
     offline: ['offline', 'synced', 'closed', ...leave],

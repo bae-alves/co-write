@@ -11,7 +11,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
-import { AssetImage, ImageCard } from '@/features/assets/view'
+import { AssetImage, ImageCard, OpenImage } from '@/features/assets/view'
 import { isReadOnly, localPath, useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
@@ -21,12 +21,17 @@ import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
 import { previewIntents } from './intent'
 import { usePreview } from './model'
 
-/** Links never navigate the app window; the ones that lead somewhere are followed. */
+/**
+ * Links never navigate the app window; the ones that lead somewhere are followed. An image that
+ * isn't part of a link leads to its own file.
+ */
 function followLink(event: MouseEvent) {
-  const link = (event.target as HTMLElement).closest('a')
-  if (!link) return
-  event.preventDefault()
-  void linkIntents.follow(link.getAttribute('href') ?? '')
+  const clicked = event.target as HTMLElement
+  const link = clicked.closest('a')
+  if (link) event.preventDefault()
+  const href =
+    link?.getAttribute('href') ?? clicked.closest<HTMLElement>('[data-href]')?.dataset['href']
+  if (href) void linkIntents.follow(href)
 }
 
 /** Double-clicking a block goes to its Markdown. */
@@ -99,7 +104,11 @@ function Picture({ src = '', alt = '', title }: Partial<ImageProps>) {
   if (host) return <RemoteImage src={src} host={host} alt={alt} title={title} />
   const target = from === null ? null : resolveLink(src, from)
   if (target?.kind === 'file' && isImage(fileKind(target.path))) {
-    return <AssetImage path={target.path} alt={alt} title={title} />
+    return (
+      <span data-href={src} className="cursor-zoom-in">
+        <AssetImage path={target.path} alt={alt} title={title} />
+      </span>
+    )
   }
   return (
     <ImageCard
@@ -161,6 +170,14 @@ export function PreviewView() {
   }, [target])
 
   if (state.tag === 'empty') return <Nothing />
+
+  if (state.tag === 'image') {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
+        <OpenImage path={state.path} />
+      </div>
+    )
+  }
 
   if (state.tag === 'drawing') {
     return (

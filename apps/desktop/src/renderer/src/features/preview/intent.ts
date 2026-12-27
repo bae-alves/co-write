@@ -85,6 +85,12 @@ export function createPreviewIntents({
       renderNow()
     },
 
+    /** An image file was opened. */
+    imageOpened(path: string): void {
+      clear()
+      model.getState().go({ tag: 'image', path })
+    },
+
     /** The document text changed. Renders right away the first time, then at most every 120 ms. */
     textChanged(text: string): void {
       latest = text

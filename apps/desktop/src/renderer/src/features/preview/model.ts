@@ -23,18 +23,22 @@ export type Preview =
       /** What is wrong with the current text, if anything. */
       readonly error: string | null
     }
+  /** An image file of the project. */
+  | { readonly tag: 'image'; readonly path: string }
 
 /**
  *   empty ◄──► rendered ─┐
  *                 ▲      │ (new text, new anchor)
  *                 └──────┘
- *   drawing is the same for an SVG file: empty ◄──► drawing ⟲
+ *   drawing is the same for an SVG file: empty ◄──► drawing ⟲, and an image never changes:
+ *   empty ◄──► image
  */
 export const usePreview = createDfaModel<Preview>(
   { tag: 'empty' },
   {
-    empty: ['rendered', 'drawing', 'empty'],
+    empty: ['rendered', 'drawing', 'image', 'empty'],
     rendered: ['rendered', 'empty'],
     drawing: ['drawing', 'empty'],
+    image: ['empty'],
   },
 )

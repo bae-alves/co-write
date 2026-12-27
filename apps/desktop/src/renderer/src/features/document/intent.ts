@@ -26,6 +26,8 @@ export interface DocumentDeps {
   readonly identity: () => { readonly username: string; readonly token: string | null } | null
   readonly preview: {
     opened(kind: TextKind, text: string): void
+    /** An image file, which the preview loads by itself. */
+    imageOpened(path: string): void
     textChanged(text: string): void
     clear(): void
   }
@@ -105,13 +107,23 @@ export function createDocumentIntents(deps: DocumentDeps) {
     if (next) go(next)
   }
 
+  async function openImage(path: string): Promise<void> {
+    const id = ++sessionCounter
+    await closeCurrent()
+    if (id !== sessionCounter) return
+    const image = { ref: { kind: 'local' as const, path }, title: basename(path) }
+    go({ tag: 'loading', ...image })
+    preview.imageOpened(path)
+    go({ tag: 'image', ...image })
+  }
+
   return {
     async openLocal(path: string): Promise<void> {
       const now = state()
-      if (now.tag === 'local' && now.ref.path === path) return
+      if ((now.tag === 'local' || now.tag === 'image') && now.ref.path === path) return
+      const kind = fileKind(path) ?? 'markdown'
+      if (!isTextKind(kind)) return openImage(path)
       const ref = { kind: 'local' as const, path }
-      const fromName = fileKind(path)
-      const kind = isTextKind(fromName) ? fromName : 'markdown'
       const opened = await begin({ tag: 'loading', ref, title: basename(path) }, kind, () =>
         repository.openLocal(path, user()),
       )

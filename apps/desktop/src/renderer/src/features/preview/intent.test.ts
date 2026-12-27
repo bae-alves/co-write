@@ -129,6 +129,17 @@ describe('preview intents', () => {
     })
   })
 
+  it('shows an image file, which has no text', () => {
+    const { intents, pending, state } = setup()
+    intents.opened('svg', '<svg>1')
+    intents.textChanged('<svg>2')
+    intents.imageOpened('img/a.png')
+    expect(pending).toEqual([])
+    expect(state()).toEqual({ tag: 'image', path: 'img/a.png' })
+    intents.opened('markdown', 'x')
+    expect(state().tag).toBe('rendered')
+  })
+
   describe('scrolling together', () => {
     it('ignores the preview while the source leads', () => {
       const { intents, scrollSource, state } = setup()

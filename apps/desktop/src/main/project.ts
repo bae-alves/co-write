@@ -22,8 +22,8 @@ const isSkipped = (name: string): boolean => name.startsWith('.') || SKIPPED_DIR
 const isTextFile = (name: string): boolean => isTextKind(fileKind(name))
 
 /**
- * Lists the documents below `root`, folders first, both alphabetical. Hidden entries, build
- * folders and symlinks are skipped; folders without documents are left out.
+ * Lists the documents and images below `root`, folders first, both alphabetical. Hidden entries, build
+ * folders and symlinks are skipped; folders without any are left out.
  */
 export async function listTree(root: string): Promise<FileNode[]> {
   let budget = MAX_ENTRIES
@@ -45,7 +45,7 @@ export async function listTree(root: string): Promise<FileNode[]> {
             children,
           })
         }
-      } else if (entry.isFile() && isTextFile(entry.name)) {
+      } else if (entry.isFile() && fileKind(entry.name)) {
         files.push({ name: entry.name, path: toProjectPath(root, absolute), kind: 'file' })
       }
     }
@@ -61,7 +61,7 @@ export interface LaunchTarget {
 }
 
 /**
- * The first argument naming an existing folder or document. Accepts paths (relative ones
+ * The first argument naming an existing folder, document or image. Accepts paths (relative ones
  * resolve against `cwd`) and the `file://` URLs desktop launchers pass; switches are skipped.
  * Symlinks are resolved, so the file lands inside the folder that really contains it.
  */
@@ -79,7 +79,7 @@ export async function launchTarget(
     }
     const info = await stat(path)
     if (info.isDirectory()) return { root: path, file: null }
-    if (info.isFile() && isTextFile(path)) return { root: dirname(path), file: basename(path) }
+    if (info.isFile() && fileKind(path)) return { root: dirname(path), file: basename(path) }
   }
   return null
 }
@@ -139,13 +139,13 @@ export async function createProjectFile(root: string, path: string): Promise<voi
   await handle.close()
 }
 
-/** Moves a document to the system trash (`trash`: Electron's `shell.trashItem`). */
+/** Moves a document or image to the system trash (`trash`: Electron's `shell.trashItem`). */
 export async function trashProjectFile(
   root: string,
   path: string,
   trash: (absolute: string) => Promise<void>,
 ): Promise<void> {
-  if (!isTextFile(path)) throw new Error(`Not a document: ${path}`)
+  if (!fileKind(path)) throw new Error(`Not a document or image: ${path}`)
   const absolute = await resolveInsideRoot(root, path)
   // Symlinks (never listed) would trash their target instead, which may not even be a document.
   if (absolute !== join(await realpath(root), ...path.split('/'))) {

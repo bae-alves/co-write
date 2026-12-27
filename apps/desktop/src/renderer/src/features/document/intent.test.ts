@@ -96,7 +96,7 @@ function fakeRemote(docId: string, initial = '') {
 const state = () => useDocument.getState().state
 
 function setup(options: { repository?: Partial<DocumentRepository>; token?: string | null } = {}) {
-  const preview = { opened: vi.fn(), textChanged: vi.fn(), clear: vi.fn() }
+  const preview = { opened: vi.fn(), imageOpened: vi.fn(), textChanged: vi.fn(), clear: vi.fn() }
   const sessionRejected = vi.fn()
   const repository: DocumentRepository = {
     openLocal: async (path) => fakeLocal(path, '# disk'),
@@ -138,6 +138,63 @@ describe('local documents', () => {
     await intents.openLocal('img/logo.svg')
     expect(state()).toMatchObject({ tag: 'local', kind: 'svg', title: 'logo.svg' })
     expect(preview.opened).toHaveBeenCalledExactlyOnceWith('svg', '# disk')
+  })
+
+  describe('image files', () => {
+    it('open without text: nothing to edit, save or share', async () => {
+      const openLocal = vi.fn()
+      const { intents, preview } = setup({ repository: { openLocal } })
+      await intents.openLocal('img/photo.png')
+      expect(state()).toEqual({
+        tag: 'image',
+        ref: { kind: 'local', path: 'img/photo.png' },
+        title: 'photo.png',
+      })
+      expect(preview.imageOpened).toHaveBeenCalledExactlyOnceWith('img/photo.png')
+      expect(openLocal).not.toHaveBeenCalled()
+      expect(intents.binding()).toBeNull()
+      expect(intents.text()).toBeNull()
+      const before = state()
+      await intents.save()
+      await intents.fileChangedOnDisk('img/photo.png')
+      await intents.openLocal('img/photo.png') // again
+      expect(state()).toBe(before)
+      expect(preview.imageOpened).toHaveBeenCalledOnce()
+    })
+
+    it('close the document before them, and are left for the next one', async () => {
+      const first = fakeLocal('a.md', 'x')
+      const { intents, preview } = setup({ repository: { openLocal: async () => first } })
+      await intents.openLocal('a.md')
+      await intents.openLocal('b.png')
+      expect(first.close).toHaveBeenCalledOnce()
+      await intents.openLocal('a.md')
+      expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
+      await intents.openLocal('b.png')
+      await intents.close()
+      expect(state()).toEqual({ tag: 'empty' })
+      expect(preview.clear).toHaveBeenCalled()
+    })
+
+    it('lose to a document opened right after them, and win over one still loading', async () => {
+      let finish: (session: LocalSession) => void = () => {}
+      const slow = new Promise<LocalSession>((resolve) => (finish = resolve))
+      const session = fakeLocal('a.md', 'x')
+      const { intents, preview } = setup({ repository: { openLocal: () => slow } })
+      const opening = intents.openLocal('a.md')
+      await vi.waitFor(() => expect(state().tag).toBe('loading'))
+      await intents.openLocal('b.png')
+      finish(session)
+      await opening
+      expect(state()).toMatchObject({ tag: 'image', title: 'b.png' })
+      expect(session.close).toHaveBeenCalledOnce()
+
+      const image = intents.openLocal('c.png')
+      const next = intents.openLocal('a.md')
+      await Promise.all([image, next])
+      expect(state()).toMatchObject({ tag: 'local', title: 'a.md' })
+      expect(preview.imageOpened).not.toHaveBeenCalledWith('c.png')
+    })
   })
 
   it('tracks dirtiness and clears it on save', async () => {

@@ -36,6 +36,15 @@ describe('launchTarget', () => {
     })
   })
 
+  it('opens images too', async () => {
+    await writeFile(join(base, 'notes', 'c.png'), 'x')
+    expect(await launchTarget([join(base, 'notes', 'c.png')], '/')).toEqual({
+      root: join(base, 'notes'),
+      file: 'c.png',
+    })
+    expect(await launchTarget([join(base, 'notes', 'b.txt')], '/')).toBeNull()
+  })
+
   it('follows symlinks to the folder that really holds the file', async () => {
     await symlink(join(base, 'notes', 'a.md'), join(base, 'link.md'))
     expect(await launchTarget([join(base, 'link.md')], '/')).toEqual({
