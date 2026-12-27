@@ -22,8 +22,8 @@ export interface SearchJob {
   /** Relative to `root`; what is searched, in this order. */
   readonly paths: readonly string[]
   readonly query: SearchQuery
-  /** Searched instead of the file at its path. */
-  readonly open: OpenText | null
+  /** Searched instead of the files at their paths. */
+  readonly open: readonly OpenText[]
 }
 
 /** What the worker finds: a file with matches, or that it left some out. */
@@ -90,10 +90,11 @@ function readText(file: string): string | null {
 
 /** Runs in the worker, as it blocks: reads and searches one file after the other. */
 export function* searchFiles({ root, paths, query, open }: SearchJob): Generator<Found> {
+  const texts = new Map(open.map(({ path, content }) => [path, content]))
   const pattern = patternOf(query)
   let left = MAX_MATCHES
   for (const path of paths) {
-    const text = path === open?.path ? open.content : readText(join(root, path))
+    const text = texts.get(path) ?? readText(join(root, path))
     if (text === null) continue
     const limit = Math.min(left, MAX_MATCHES_PER_FILE)
     const found = matchesIn(text, pattern, limit + 1) // one more tells whether that is all

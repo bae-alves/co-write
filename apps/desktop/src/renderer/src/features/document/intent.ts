@@ -4,6 +4,7 @@ import {
   isTextKind,
   type DocRef,
   type OpenedFile,
+  type OpenText,
   type ProjectInfo,
   type Role,
   type TextKind,
@@ -528,6 +529,13 @@ export function createDocumentIntents(deps: DocumentDeps) {
     /** What the editor view binds to, or null when nothing is open. */
     binding(): Binding | null {
       return current?.binding ?? null
+    },
+
+    /** The files that are not saved, as they are on screen. */
+    unsavedTexts(): OpenText[] {
+      const now = state()
+      if (now.tag !== 'local' || !now.dirty || !current) return []
+      return [{ path: now.ref.path, content: current.text() }]
     },
 
     /** The text of the open document (e.g. to publish it). */

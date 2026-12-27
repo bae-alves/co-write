@@ -1,6 +1,5 @@
 import type { OpenText, SearchMatch, SearchQuery } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
-import { localPath, useDocument } from '@/features/document/model'
 import { projectIntents } from '@/features/project/intent'
 import { useProject } from '@/features/project/model'
 import { workbenchIntents } from '@/features/workbench/intent'
@@ -13,8 +12,8 @@ import { searchRepository, type SearchRepository } from './repository'
 export interface SearchDeps {
   readonly model: typeof useSearch
   readonly repository: SearchRepository
-  /** The open file as it is on screen; null if it is no text file of the project. */
-  readonly openText: () => OpenText | null
+  /** The files that are open and not saved, as they are on screen. */
+  readonly openTexts: () => readonly OpenText[]
   readonly openFile: (path: string, at: Place) => Promise<void>
   readonly showView: () => void
   /** Tells when a project has been opened (true) or left. */
@@ -41,7 +40,7 @@ export function createSearchIntents(deps: SearchDeps) {
 
   const run = async (id: number, query: SearchQuery): Promise<void> => {
     try {
-      const results = await repository.search(query, deps.openText())
+      const results = await repository.search(query, deps.openTexts())
       if (id === latest) model.getState().go({ tag: 'results', query, results })
     } catch (error) {
       if (id === latest) model.getState().go({ tag: 'failed', query, error: remoteMessage(error) })
@@ -104,11 +103,7 @@ export function createSearchIntents(deps: SearchDeps) {
 export const searchIntents = createSearchIntents({
   model: useSearch,
   repository: searchRepository,
-  openText: () => {
-    const path = localPath(useDocument.getState().state)
-    const content = documentIntents.text()
-    return path === null || content === null ? null : { path, content }
-  },
+  openTexts: () => documentIntents.unsavedTexts(),
   openFile: (path, at) => projectIntents.openFile(path, at),
   showView: () => workbenchIntents.showSidebar('search'),
   onProject: (listener) =>

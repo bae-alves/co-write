@@ -2,8 +2,8 @@ import type { OpenText, SearchQuery, SearchResults } from '@co-write/shared'
 import { requireApi } from '@/server/repository'
 
 export interface SearchRepository {
-  /** Searches the documents of the project, with `open` as the text of the one that is open. */
-  search(query: SearchQuery, open: OpenText | null): Promise<SearchResults>
+  /** Searches the documents of the project, with `open` as the texts of those that are not saved. */
+  search(query: SearchQuery, open: readonly OpenText[]): Promise<SearchResults>
 }
 
 export const searchRepository: SearchRepository = {

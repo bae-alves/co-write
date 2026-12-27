@@ -999,6 +999,18 @@ describe('local documents', () => {
     })
   })
 
+  it('gives the search what is on screen but not saved', async () => {
+    const session = fakeLocal('a.md', 'one')
+    const { intents } = setup({ repository: { openLocal: async () => session } })
+    expect(intents.unsavedTexts()).toEqual([])
+    await intents.openLocal('a.md')
+    expect(intents.unsavedTexts()).toEqual([])
+    session.type(' two')
+    expect(intents.unsavedTexts()).toEqual([{ path: 'a.md', content: 'one two' }])
+    await intents.openRemote('doc1', 'Notes', 'editor')
+    expect(intents.unsavedTexts()).toEqual([])
+  })
+
   it('writes the draft on request', async () => {
     const session = fakeLocal('a.md', 'one')
     const { intents } = setup({ repository: { openLocal: async () => session } })

@@ -13,17 +13,17 @@ const plain = { regex: false, caseSensitive: false, wholeWord: false }
 function setup() {
   const pending: { task: () => void; ms: number }[] = []
   const answers: { resolve: (r: SearchResults) => void; reject: (e: Error) => void }[] = []
-  const search = vi.fn<(query: SearchQuery, open: OpenText | null) => Promise<SearchResults>>(
+  const search = vi.fn<(query: SearchQuery, open: readonly OpenText[]) => Promise<SearchResults>>(
     () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
   )
-  let open: OpenText | null = null
+  let open: readonly OpenText[] = []
   let project: (open: boolean) => void = () => {}
   const openFile = vi.fn(async () => {})
   const showView = vi.fn()
   const intents = createSearchIntents({
     model: useSearch,
     repository: { search },
-    openText: () => open,
+    openTexts: () => open,
     openFile,
     showView,
     onProject: (listener) => {
@@ -53,7 +53,7 @@ function setup() {
       answers[index]!.reject(new Error(message))
       await settle()
     },
-    onScreen: (text: OpenText | null) => void (open = text),
+    onScreen: (...texts: OpenText[]) => void (open = texts),
     project: (isOpen: boolean) => project(isOpen),
   }
 }
@@ -73,10 +73,7 @@ describe('search intents', () => {
     onScreen({ path: 'a.md', content: 'hi' })
     flush()
     expect(search.mock.calls).toEqual([
-      [
-        { text: 'hi', ...plain },
-        { path: 'a.md', content: 'hi' },
-      ],
+      [{ text: 'hi', ...plain }, [{ path: 'a.md', content: 'hi' }]],
     ])
     await answer(0, found('a.md'))
     expect(state()).toEqual({
@@ -120,7 +117,7 @@ describe('search intents', () => {
     intents.search({ text: 'a' })
     intents.search({ wholeWord: true })
     flush()
-    expect(search.mock.calls).toEqual([[{ text: 'a', ...plain, wholeWord: true }, null]])
+    expect(search.mock.calls).toEqual([[{ text: 'a', ...plain, wholeWord: true }, []]])
   })
 
   it('searches right away when asked to', async () => {

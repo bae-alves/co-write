@@ -25,7 +25,7 @@ const literal = (text: string, options: Partial<SearchQuery> = {}): SearchQuery 
 /** What a search for `query` finds in one file with this text. */
 async function matches(text: string, query: SearchQuery) {
   await writeFile(join(root, 'a.md'), text)
-  const [found] = searchFiles({ root, paths: ['a.md'], query, open: null })
+  const [found] = searchFiles({ root, paths: ['a.md'], query, open: [] })
   return found && 'matches' in found ? found.matches : []
 }
 const at = async (text: string, query: SearchQuery) =>
@@ -131,7 +131,7 @@ describe('searching files', () => {
   const search = (
     paths: string[],
     query: SearchQuery,
-    open: Parameters<typeof searchFiles>[0]['open'] = null,
+    open: Parameters<typeof searchFiles>[0]['open'] = [],
   ) => [...searchFiles({ root, paths, query, open })]
   const paths = (found: ReturnType<typeof search>) =>
     found.map((item) => ('path' in item ? item.path : 'truncated'))
@@ -147,13 +147,16 @@ describe('searching files', () => {
     ])
   })
 
-  it('searches the open document as it is on screen', async () => {
+  it('searches open documents as they are on screen', async () => {
     await writeFile(join(root, 'a.md'), 'saved')
     await writeFile(join(root, 'b.md'), 'saved')
-    const open = { path: 'a.md', content: 'typed' }
-    expect(paths(search(['a.md', 'b.md'], literal('typed'), open))).toEqual(['a.md'])
-    expect(paths(search(['a.md', 'b.md'], literal('saved'), open))).toEqual(['b.md'])
-    expect(search(['b.md'], literal('typed'), open)).toEqual([]) // it is no file of the project
+    await writeFile(join(root, 'c.md'), 'saved')
+    const a = { path: 'a.md', content: 'typed' }
+    const c = { path: 'c.md', content: '' }
+    const all = ['a.md', 'b.md', 'c.md']
+    expect(paths(search(all, literal('typed'), [a, c]))).toEqual(['a.md'])
+    expect(paths(search(all, literal('saved'), [a, c]))).toEqual(['b.md'])
+    expect(search(['b.md'], literal('typed'), [a])).toEqual([]) // it is no file of the project
   })
 
   it('stops at 200 matches per file, and says so', async () => {

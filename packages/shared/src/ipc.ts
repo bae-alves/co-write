@@ -179,7 +179,7 @@ export const SearchQuerySchema = z
   .strict()
 export type SearchQuery = z.infer<typeof SearchQuerySchema>
 
-/** The open document as it is on screen, which may not be saved. */
+/** An open document as it is on screen, which is not saved. */
 export const OpenTextSchema = z
   .object({ path: RelativePathSchema, content: FileContentSchema })
   .strict()
@@ -258,7 +258,8 @@ export interface CoWriteApi {
    * Searches the documents of the project, or the one file that is open, with the text in `open`
    * instead of what is on disk. Stops the last search of this window if that is still going.
    */
-  searchProject(query: SearchQuery, open: OpenText | null): Promise<SearchResults>
+  /** Takes the texts of `open` for what is in those files. */
+  searchProject(query: SearchQuery, open: readonly OpenText[]): Promise<SearchResults>
   /** The bytes of an image in the project, also when only one file of the folder is open. */
   readAsset(path: string): Promise<Uint8Array>
   /** Stores a new image in the open folder. Fails if the file exists. */

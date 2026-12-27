@@ -355,7 +355,7 @@ export function registerIpc(deps: IpcDeps): {
 
   handle(
     IpcChannel.searchProject,
-    z.tuple([SearchQuerySchema, OpenTextSchema.nullable()]),
+    z.tuple([SearchQuerySchema, z.array(OpenTextSchema)]),
     async (event, [query, open]) => {
       const project = projectOf(event)
       const { sender } = event

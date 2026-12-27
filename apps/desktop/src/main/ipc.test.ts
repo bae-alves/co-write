@@ -602,7 +602,7 @@ describe('registerIpc', () => {
 
   describe('searching', () => {
     const query = { text: 'hi', regex: false, caseSensitive: false, wholeWord: false }
-    const search = (change = {}, open: unknown = null) =>
+    const search = (change = {}, open: unknown = []) =>
       call(IpcChannel.searchProject, { ...query, ...change }, open) as Promise<SearchResults>
 
     it('goes through the documents of the folder, not its images or hidden files', async () => {
@@ -624,7 +624,7 @@ describe('registerIpc', () => {
 
     it('takes the text of the open document as it is on screen', async () => {
       await call(IpcChannel.openProject)
-      const found = await search({ text: 'typed' }, { path: 'readme.md', content: 'just typed' })
+      const found = await search({ text: 'typed' }, [{ path: 'readme.md', content: 'just typed' }])
       expect(found.files).toMatchObject([{ path: 'readme.md', matches: [{ col: 6 }] }])
     })
 
@@ -639,7 +639,7 @@ describe('registerIpc', () => {
       await call(IpcChannel.openProject)
       await expect(search({ text: '' })).rejects.toThrow()
       await expect(search({ text: '(', regex: true })).rejects.toThrow('Unterminated group')
-      await expect(search({}, { path: '', content: '' })).rejects.toThrow()
+      await expect(search({}, [{ path: '', content: '' }])).rejects.toThrow()
       expect(searches).toEqual([])
     })
 
