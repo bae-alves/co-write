@@ -6,6 +6,7 @@ for the architecture and roadmap.
 
 - **Local folders.** Open a folder, edit its Markdown, SVG and diagram files, save with `Ctrl+S`. Unsaved drafts survive restarts.
 - **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
+- **Help with Markdown.** Bold, headings, lists, links, tables and more by shortcut, menu or right-click, on every cursor at once. File names, headings and code languages complete themselves, numbered lists renumber, and tables can be lined up.
 - **A complete preview.** Math (KaTeX), highlighted code, front matter, footnotes and links that lead somewhere. It scrolls together with the source, tasks can be ticked in it, and images from the web only load if you allow it in the settings.
 - **Images.** PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, from the folder or in an ` ```svg ` block. They follow changes on disk, open on their own with zoom and pan, and are added by pasting or dropping them.
 - **Diagrams.** Mermaid and PlantUML, in a ` ```mermaid ` or ` ```plantuml ` block or a file (`.mmd`, `.puml`, …). They are drawn as you type and never leave the machine; click one to enlarge it. PlantUML can't include other files or its standard library.
@@ -78,6 +79,14 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+Shift+E`              | Toggle the source column              |
 | `Ctrl+Shift+V`              | Toggle the preview column             |
 | `Alt+Z`                     | Wrap long lines                       |
+| `Ctrl+Shift+0`              | Reset the zoom of the window          |
+| `Ctrl+B` / `Ctrl+I`         | Bold / italic                         |
+| `Ctrl+Shift+X` / `Ctrl+E`   | Strikethrough / inline code           |
+| `Ctrl+K`                    | Link, or the address of the one there |
+| `Ctrl+1` … `6` / `Ctrl+0`   | Heading / paragraph                   |
+| `Ctrl+Shift+8` / `7` / `9`  | Bullet / numbered / task list         |
+| `Ctrl+Shift+.`              | Quote                                 |
+| `Ctrl+Space`                | Complete a path, heading or language  |
 | `Ctrl+F` / `Ctrl+H`         | Find / replace in the file            |
 | `F3` / `Shift+F3`           | Next / previous match                 |
 | `Ctrl+G`                    | Go to line                            |

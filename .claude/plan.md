@@ -121,7 +121,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
   storage-event sync), editor intent with a fake handle, `contextMenuTemplate` cases, dictionary seeding
   (temp dir, no overwrite), workbench view test (new shortcut).
 
-### Phase 11 — Markdown authoring
+### Phase 11 — Markdown authoring (done)
 
 - `kit/markdown-commands.ts`: toggle strong/emphasis/strike/inline code (unwraps when the syntax tree shows
   the selection already wrapped), insert link (selection becomes text, or the URL when the selection is a

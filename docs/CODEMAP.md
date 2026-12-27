@@ -36,7 +36,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 | `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                            |
 | `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                             |
 | `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                            |
-| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`                                                               |
+| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`, Markdown commands and completion                             |
 | `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                    |
 | `apps/desktop/e2e/`                               | Real Yjs clients against a running server (excluded from `pnpm test`)                                                                     |
 | `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs) |
@@ -68,7 +68,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 
 **Native menu → renderer:** the catalog `packages/shared/src/commands.ts` feeds `main/menu.ts` `menuTemplate`; a click runs
 `webContents.send(IpcChannel.menuCommand)`, then `features/commands/repository.ts` `onMenuCommand`, then `commandIntents`, which
-calls other features' intents. A new command needs a catalog entry and a line in `commandIntents`' `run` (the compiler insists).
+calls other features' intents. A new command needs a catalog entry and a line in `commandIntents`' `run` (the compiler insists). Formats: `format` entries → `kit/format-commands.ts` → `kit/markdown-*.ts`, pure `(state) => edit`.
 
 **Anything → open editor:** `editorIntents` (`run`, `revealLine`, `focus`), then the `EditorHandle` that `document/view.tsx`
 registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
