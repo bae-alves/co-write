@@ -135,7 +135,7 @@ async blocks; P12's outline reuses P13's headings; P16 inlines P14/P15 output.
 - Tests: `markdown-commands.test.ts` (single + multi-cursor, toggle on/off, empty selection, nested
   markup, table formatting), completion sources against a fake tree.
 
-### Phase 12 — Files and navigation (touches real files: no overwrite, trash only)
+### Phase 12 — Files and navigation (done; touches real files: no overwrite, trash only)
 
 - File menu: Open File… (picker → file mode in this window), Save As… (main dialog; the target must be a
   text kind inside the window's root; file mode moves to the new file), Revert File (`session.reload(disk)`),

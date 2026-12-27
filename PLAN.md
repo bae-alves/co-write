@@ -43,6 +43,11 @@ Self-hosting works the way Stirling-PDF does: `docker compose up`, nothing else 
 | Local images    | Read through main (20 MB at most) and shown from `blob:` addresses; never `file:`. SVG is only ever an `<img>`, where scripts don't run and nothing loads.                                                                                                                          |
 | Added images    | Go to `assets/` next to the document, named after the file and the time. Nothing is ever overwritten. Shared documents can't hold images yet.                                                                                                                                       |
 | Diagrams        | Drawn in the renderer by engines that ship with the app (`mermaid`, `@plantuml/core`), each loaded with the first diagram that needs it, and shown as `<img>`. PlantUML lays out with its built-in engine, as Graphviz is WebAssembly, which the CSP rules out.                     |
+| Moving files    | A file gets its new name by `link` + `unlink`, which fails if the name is taken, so nothing is overwritten. Its unsaved draft moves along. Deleting only ever means the trash.                                                                                                      |
+| Saving          | By hand unless the settings say otherwise. A save nobody asked for passes the text it knows from disk, and main writes only over that; anything else is shown as a conflict. Reverting can be undone.                                                                               |
+| Recent folders  | Main keeps the last 10 (`recent.json`) and hands out ids. The renderer never names a folder to open.                                                                                                                                                                                |
+| Places          | Back and forward remember a document and a line, for 100 places, and follow renames. Local ones are forgotten with their folder.                                                                                                                                                    |
+| Find in files   | A worker thread in main with 2 s to finish, so that no regular expression can hang the app; what it found until then is shown. The open document's live text is sent along.                                                                                                         |
 | Watching        | One watch per folder, not `fs.watch`'s `recursive`: in Electron's Node that one loses files that are replaced by a rename, as every save does.                                                                                                                                      |
 | Preview         | Client-side only: `remark` + `rehype`, sanitized, rendered to React elements. Never send rendered HTML through the collab layer. Math (KaTeX) and code colours are added after sanitizing, so that markup is ours.                                                                  |
 | Ktor's role     | Auth, authorization, document rooms, WebSocket relay, persistence. It does **not** understand Markdown or merge CRDT state.                                                                                                                                                         |
@@ -155,7 +160,7 @@ CodeMirror ⇄ y-codemirror.next ⇄ Y.Text ⇄ Y.Doc ⇄ WS provider ⇄ Ktor �
 - [x] **Phase 14, images:** SVG and raster files, embedded or opened, with a zoom and pan viewer; paste and drop.
 - [x] **Phase 15, diagrams:** Mermaid and PlantUML, embedded or opened.
 - [x] **Phase 11, authoring:** formatting commands and completion.
-- [ ] **Phase 12, files and navigation:** open, save as, rename, recent, quick open, find in files, outline.
+- [x] **Phase 12, files and navigation:** open, save as, revert, rename, recent, quick open, back and forward, find in files, outline, auto-save.
 - [ ] **Phase 16, output:** export, print, command palette.
 
 ## Open questions

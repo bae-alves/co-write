@@ -4,7 +4,8 @@ A desktop-first collaborative Markdown editor with live preview: Overleaf, but f
 Three columns (files, source, preview), each toggled from the top left. See [PLAN.md](PLAN.md)
 for the architecture and roadmap.
 
-- **Local folders.** Open a folder, edit its Markdown, SVG and diagram files, save with `Ctrl+S`. Unsaved drafts survive restarts.
+- **Local folders.** Open a folder or a single file and edit its Markdown, SVG and diagram files. Create, rename, move and trash them; nothing is ever overwritten by that. Save with `Ctrl+S`, or let the settings save for you. Unsaved drafts survive restarts.
+- **Finding your way.** Go to a file by some letters of its name, search all files (also with regular expressions, unsaved text included), jump along the outline, and go back to where you were.
 - **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
 - **Help with Markdown.** Bold, headings, lists, links, tables and more by shortcut, menu or right-click, on every cursor at once. File names, headings and code languages complete themselves, numbered lists renumber, and tables can be lined up.
 - **A complete preview.** Math (KaTeX), highlighted code, front matter, footnotes and links that lead somewhere. It scrolls together with the source, tasks can be ticked in it, and images from the web only load if you allow it in the settings.
@@ -68,39 +69,45 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 
 `AUTH=none pnpm server:run` runs the server without accounts.
 
-| Shortcut                    | Action                                |
-| --------------------------- | ------------------------------------- |
-| `Ctrl+O`                    | Open folder                           |
-| `Ctrl+N`                    | New file in the folder                |
-| `Ctrl+S`                    | Save the local file                   |
-| `Ctrl+W` / `Ctrl+Shift+W`   | Close the file / the window           |
-| `Ctrl+,`                    | Settings                              |
-| `Ctrl+Shift+B`              | Toggle the files column               |
-| `Ctrl+Shift+E`              | Toggle the source column              |
-| `Ctrl+Shift+V`              | Toggle the preview column             |
-| `Alt+Z`                     | Wrap long lines                       |
-| `Ctrl+Shift+0`              | Reset the zoom of the window          |
-| `Ctrl+B` / `Ctrl+I`         | Bold / italic                         |
-| `Ctrl+Shift+X` / `Ctrl+E`   | Strikethrough / inline code           |
-| `Ctrl+K`                    | Link, or the address of the one there |
-| `Ctrl+1` … `6` / `Ctrl+0`   | Heading / paragraph                   |
-| `Ctrl+Shift+8` / `7` / `9`  | Bullet / numbered / task list         |
-| `Ctrl+Shift+.`              | Quote                                 |
-| `Ctrl+Space`                | Complete a path, heading or language  |
-| `Ctrl+F` / `Ctrl+H`         | Find / replace in the file            |
-| `F3` / `Shift+F3`           | Next / previous match                 |
-| `Ctrl+G`                    | Go to line                            |
-| `Ctrl+D`                    | Also select the next occurrence       |
-| `Ctrl+Alt+↑` / `Ctrl+Alt+↓` | Add a cursor above / below            |
-| `Ctrl+Shift+[` / `]`        | Fold / unfold the section             |
-| `Ctrl+/`                    | Comment out (`<!-- -->`) or uncomment |
-| `Ctrl+click`                | Follow the link in the source         |
-| Double-click the preview    | Go to that block in the source        |
-| Click an image              | Open its file                         |
-| Click a diagram             | Enlarge it; `Esc` closes it           |
-| Paste or drop an image      | Store it in `assets/` and link it     |
-| `Ctrl+wheel`, `+`, `-`      | Zoom the open image or diagram        |
-| `0` / `1`                   | Fit the open image / show it at 100%  |
+| Shortcut                      | Action                                       |
+| ----------------------------- | -------------------------------------------- |
+| `Ctrl+O`                      | Open folder                                  |
+| `Ctrl+N`                      | New file in the folder                       |
+| `Ctrl+S` / `Ctrl+Shift+S`     | Save the local file / under a new name       |
+| `F2`                          | Rename or move the file selected in the tree |
+| `Ctrl+P`                      | Go to a file by some of its name             |
+| `Ctrl+Shift+F`                | Find in all files of the folder              |
+| `Ctrl+Shift+O`                | Outline of the document                      |
+| `Ctrl+Alt+-` / `Ctrl+Shift+-` | Back / forward, as the mouse buttons for it  |
+| `Ctrl+W` / `Ctrl+Shift+W`     | Close the file / the window                  |
+| `Ctrl+,`                      | Settings                                     |
+| `Ctrl+Shift+B`                | Toggle the files column                      |
+| `Ctrl+Shift+E`                | Toggle the source column                     |
+| `Ctrl+Shift+V`                | Toggle the preview column                    |
+| `Alt+Z`                       | Wrap long lines                              |
+| `Ctrl+Shift+0`                | Reset the zoom of the window                 |
+| `Ctrl+B` / `Ctrl+I`           | Bold / italic                                |
+| `Ctrl+Shift+X` / `Ctrl+E`     | Strikethrough / inline code                  |
+| `Ctrl+K`                      | Link, or the address of the one there        |
+| `Ctrl+1` … `6` / `Ctrl+0`     | Heading / paragraph                          |
+| `Ctrl+Shift+8` / `7` / `9`    | Bullet / numbered / task list                |
+| `Ctrl+Shift+.`                | Quote                                        |
+| `Ctrl+Space`                  | Complete a path, heading or language         |
+| `Ctrl+F` / `Ctrl+H`           | Find / replace in the file                   |
+| `F3` / `Shift+F3`             | Next / previous match                        |
+| `Ctrl+G`                      | Go to line                                   |
+| `Ctrl+D`                      | Also select the next occurrence              |
+| `Ctrl+Alt+↑` / `Ctrl+Alt+↓`   | Add a cursor above / below                   |
+| `Ctrl+Shift+[` / `]`          | Fold / unfold the section                    |
+| `Ctrl+/`                      | Comment out (`<!-- -->`) or uncomment        |
+| `Ctrl+click`                  | Follow the link in the source                |
+| Right-click a file            | Rename, reveal, copy its path, trash it      |
+| Double-click the preview      | Go to that block in the source               |
+| Click an image                | Open its file                                |
+| Click a diagram               | Enlarge it; `Esc` closes it                  |
+| Paste or drop an image        | Store it in `assets/` and link it            |
+| `Ctrl+wheel`, `+`, `-`        | Zoom the open image or diagram               |
+| `0` / `1`                     | Fit the open image / show it at 100%         |
 
 The commands behind the menus, with their shortcuts, are listed in
 [`packages/shared/src/commands.ts`](packages/shared/src/commands.ts).

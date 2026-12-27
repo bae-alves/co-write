@@ -32,7 +32,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 
 | Path                                              | Owns                                                                                                                                      |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, keys, IPC, menu                                                  |
+| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, search, keys, IPC, menus                                         |
 | `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                            |
 | `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                             |
 | `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                            |
@@ -50,12 +50,8 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 
 ## Entry points and main flows
 
-**Desktop boot**
-
-1. `apps/desktop/src/main/index.ts`: `app.whenReady()` registers `protocol.handle(APP_SCHEME)` and
-   `registerIpc(...)`, then `createWindow()`.
-2. `apps/desktop/src/preload/index.ts`: the `api: CoWriteApi` object, `exposeInMainWorld('api', api)`.
-3. `apps/desktop/src/renderer/src/main.tsx` renders `App` (`app/App.tsx`).
+**Desktop boot:** `main/index.ts` `app.whenReady()` registers `protocol.handle(APP_SCHEME)` and `registerIpc(...)`, then `createWindow()`;
+`preload/index.ts` exposes the `api: CoWriteApi` object; `renderer/src/main.tsx` renders `App` (`app/App.tsx`).
 
 **Renderer action → disk (local file)**
 
@@ -76,6 +72,9 @@ registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
 **Text → preview:** `previewIntents.textChanged` → `kit/markdown.ts` `renderMarkdown` (remark, sanitize, then our own markup:
 source lines, tasks, math, code) → `preview/view.tsx`. Clicks go to `linkIntents` or `previewIntents.toggleTask`. Scrolling: the
 column last touched is the `leader`; `kit/scroll-map.ts` and `kit/source-scroll.ts` match lines to positions.
+
+**Going somewhere:** `projectIntents.openFile(path, place?)`, `linkIntents`, `documentIntents.back/forward/goTo`. The place left goes into
+`kit/history.ts`; the one to show is fetched by the editor when it opens (`takePlace`). **Find in files:** `features/search` → `searchProject` → `main/search.ts` `runSearch` → `main/search-worker.ts` (bundled with `?nodeWorker`).
 
 **Images and diagrams:** `fileKind` in `packages/shared/src/files.ts` says what a file is. `features/assets` loads them (`readAsset` → `blob:`)
 and stores added ones (`kit/image-input.ts` → `assetIntents.add` → `writeAsset`); `features/viewer` zooms the one that is open.
@@ -111,15 +110,14 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 | Remote images      | Setting → `IpcChannel.setRemoteImages` → `buildCsp`; `Picture` in `preview/view.tsx`               | —                                                                                                                    |
 | Logging            | none (no logger module)                                                                            | `logback.xml`; the only logger is in `Main.kt`                                                                       |
 | Jobs / background  | `main/project.ts` `watchProject` → `main/watch.ts`                                                 | Migration thread in `main()`; compaction in `CollabIntents` (`compactAfter`); expired rows via `deleteExpired`       |
-| Security boundary  | `main/csp.ts` `buildCsp`, `main/protocol.ts` `resolveAppAsset`, `ipc.ts` `isTrustedSender`         | CORS + `RateLimits` + `clientIp` in `Application.kt`                                                                 |
-| Rate limits        | —                                                                                                  | `RateLimits.SIGN_IN` / `TICKETS`, limit from `RATE_LIMIT`                                                            |
+| Security boundary  | `main/csp.ts` `buildCsp`, `main/protocol.ts` `resolveAppAsset`, `ipc.ts` `isTrustedSender`         | CORS + `RateLimits` (`SIGN_IN`, `TICKETS`, from `RATE_LIMIT`) + `clientIp` in `Application.kt`                       |
 | Architecture rules | `eslint.config.js` (per-role `files:` blocks)                                                      | `src/test/.../ArchitectureTest.kt`                                                                                   |
 
 ## Conventions that make grep precise
 
 - **Same four roles on both ends.** Desktop: `features/<f>/{model.ts,view.tsx,intent.ts,repository.ts}`.
   Server: `features/<f>/<F>{Model,Route,Intent,Repository}.kt`. Some files are missing on purpose:
-  `preview` has no repository, `commands` no model, `instance` only a Route.
+  `preview` has no repository, `commands` no model, `outline` only a view, `instance` only a Route.
 - Intents: factory `create<F>Intents(deps)` plus an exported singleton `<f>Intents`
   (`grep -rn "export const \w*Intents ="`). On the server, intents are classes `<F>Intents`.
 - Repositories: a `<F>Repository` interface plus its implementation (`Jdbc<F>Repository` / `Http…` on the server).
@@ -142,8 +140,7 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 - **Two compose files:** root `docker-compose.yml` is the dev PostgreSQL only; `deploy/docker-compose.yml` is production.
   `deploy/.env` is committed on purpose (`!deploy/.env` in `.gitignore`); `apps/server/.env.example` is the dev reference.
 - **Two Nodes:** Vitest runs on yours, the app on Electron's. Test `main/` on that one with `ELECTRON_RUN_AS_NODE=1 pnpm exec electron node_modules/vitest/vitest.mjs run <file>`.
-- **Same names, different things:** `loadServer` is file I/O in `main/storage.ts`, IPC in `renderer/src/server/repository.ts`; both ends have `kit/` and `features/`.
 - **Generated, don't hand-edit:** `apps/server/src/test/resources/*-fixtures.json` come from the sibling
   `generate-*-fixtures.mjs` scripts. `renderer/src/components/ui/*` are shadcn components (`components.json`).
-- **ESLint ignores `apps/server/**`** and the server has no Kotlin linter task; `./gradlew test` is the only server check.
+- **ESLint ignores `apps/server/**`**; `./gradlew test` is the only server check.
 - **Plans:** `PLAN.md` (tracked) is architecture + done phases; `.claude/plan.md` is the in-progress Phase 10–16 plan.
