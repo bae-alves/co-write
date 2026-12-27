@@ -1,8 +1,25 @@
 import { createHash, generateKeyPairSync, verify } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { IpcChannel, type KeyInfo, type OAuthCode, type SignedLogin } from '@co-write/shared'
+import {
+  IpcChannel,
+  MAX_ASSET_BYTES,
+  type KeyInfo,
+  type OAuthCode,
+  type SignedLogin,
+} from '@co-write/shared'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { isTrustedSender, registerIpc, UntrustedSenderError } from './ipc'
@@ -212,6 +229,69 @@ describe('registerIpc', () => {
     await call(IpcChannel.trashFile, 'readme.md')
     expect(trashed).toEqual([join(root, 'readme.md')])
     await expect(stat(join(root, 'readme.md'))).rejects.toThrow()
+  })
+
+  describe('image files', () => {
+    const png = new Uint8Array([137, 80, 78, 71])
+    beforeEach(async () => {
+      await mkdir(join(root, 'img'))
+      await writeFile(join(root, 'img/a.png'), png)
+      await writeFile(join(base, 'outside.png'), png)
+    })
+
+    it('are read as bytes, inside the project only', async () => {
+      await expect(call(IpcChannel.readAsset, 'img/a.png')).rejects.toThrow('No project is open')
+      await call(IpcChannel.openProject)
+      expect(new Uint8Array((await call(IpcChannel.readAsset, 'img/a.png')) as Buffer)).toEqual(png)
+      await expect(call(IpcChannel.readAsset, '../outside.png')).rejects.toThrow('outside')
+      await expect(call(IpcChannel.readAsset, 'img/none.png')).rejects.toThrow()
+    })
+
+    it('are the only files read that way', async () => {
+      await call(IpcChannel.openProject)
+      await writeFile(join(root, 'secret.txt'), 'secret')
+      await symlink(join(root, 'secret.txt'), join(root, 'img/link.png'))
+      await symlink(join(base, 'outside.png'), join(root, 'img/out.png'))
+      await mkdir(join(root, 'folder.png'))
+      for (const path of ['readme.md', 'secret.txt', 'img/link.png', 'img/out.png', 'folder.png']) {
+        await expect(call(IpcChannel.readAsset, path)).rejects.toThrow()
+      }
+    })
+
+    it('are refused beyond 20 MB', async () => {
+      await call(IpcChannel.openProject)
+      await writeFile(join(root, 'big.png'), '')
+      await truncate(join(root, 'big.png'), MAX_ASSET_BYTES + 1)
+      await expect(call(IpcChannel.readAsset, 'big.png')).rejects.toThrow('too large')
+    })
+
+    it('are written into new folders, never over a file that is there', async () => {
+      await call(IpcChannel.openProject)
+      await call(IpcChannel.writeAsset, 'docs/assets/new.png', png)
+      expect(new Uint8Array(await readFile(join(root, 'docs/assets/new.png')))).toEqual(png)
+      await expect(
+        call(IpcChannel.writeAsset, 'docs/assets/new.png', new Uint8Array([1])),
+      ).rejects.toThrow()
+      expect(new Uint8Array(await readFile(join(root, 'docs/assets/new.png')))).toEqual(png)
+    })
+
+    it('are the only files written that way, inside the project', async () => {
+      await call(IpcChannel.openProject)
+      await symlink(base, join(root, 'escape'))
+      for (const path of ['new.md', 'new.sh', '../new.png', 'escape/new.png']) {
+        await expect(call(IpcChannel.writeAsset, path, png)).rejects.toThrow()
+      }
+      await expect(call(IpcChannel.writeAsset, 'new.png', 'text')).rejects.toThrow()
+      expect((await readdir(root)).sort()).toEqual(['escape', 'img', 'readme.md'])
+      expect(await readdir(base)).not.toContain('new.png')
+    })
+
+    it('file mode: can be read for the open document, but not written', async () => {
+      ipc.openLaunchTarget(fakeEvent().sender, { root, file: 'readme.md' })
+      expect(await call(IpcChannel.readAsset, 'img/a.png')).toBeTruthy()
+      await expect(call(IpcChannel.readAsset, '../outside.png')).rejects.toThrow()
+      await expect(call(IpcChannel.writeAsset, 'new.png', png)).rejects.toThrow('folder')
+    })
   })
 
   it('file mode: only the launched file is reachable until its folder is opened', async () => {

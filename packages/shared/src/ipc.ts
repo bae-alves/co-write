@@ -5,6 +5,8 @@ export { IpcChannel } from './channels'
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 export const MAX_DOC_STATE_BYTES = 64 * 1024 * 1024
+/** Of an image file, read or written. */
+export const MAX_ASSET_BYTES = 20 * 1024 * 1024
 
 /** A path relative to the project root, `/`-separated. Main still resolves and confines it. */
 export const RelativePathSchema = z
@@ -31,6 +33,11 @@ export type DocRef = z.infer<typeof DocRefSchema>
 export const DocStateSchema = z
   .instanceof(Uint8Array)
   .refine((bytes) => bytes.byteLength <= MAX_DOC_STATE_BYTES, 'Document state too large')
+
+export const AssetSchema = z
+  .instanceof(Uint8Array)
+  .refine((bytes) => bytes.byteLength > 0, 'Empty image')
+  .refine((bytes) => bytes.byteLength <= MAX_ASSET_BYTES, 'Image too large')
 
 /**
  * The co-write server the user chose, as an origin (`https://write.example.org`). Paths are
@@ -148,6 +155,10 @@ export interface CoWriteApi {
   trashFile(path: string): Promise<void>
   /** Whether pages may load https images. Every window reloads if that is news, as with `setServer`. */
   setRemoteImages(allowed: boolean): Promise<void>
+  /** The bytes of an image in the project, also when only one file of the folder is open. */
+  readAsset(path: string): Promise<Uint8Array>
+  /** Stores a new image in the open folder. Fails if the file exists. */
+  writeAsset(path: string, bytes: Uint8Array): Promise<void>
   /** Opens a web or mail address in the system's default program. */
   openExternal(url: string): Promise<void>
   loadDocState(ref: DocRef): Promise<Uint8Array | null>

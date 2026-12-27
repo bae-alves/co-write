@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   CredentialsSchema,
   DocRefSchema,
+  AssetSchema,
   DocStateSchema,
   ExternalUrlSchema,
+  MAX_ASSET_BYTES,
   FileContentSchema,
   MAX_FILE_BYTES,
   MenuCommandSchema,
@@ -86,6 +88,15 @@ describe('IPC payload schemas', () => {
     42,
   ])('keeps %j in', (url) => {
     expect(ExternalUrlSchema.safeParse(url).success).toBe(false)
+  })
+
+  it('limits image files to 20 MB of bytes', () => {
+    expect(AssetSchema.safeParse(new Uint8Array(3)).success).toBe(true)
+    expect(AssetSchema.safeParse(new Uint8Array(MAX_ASSET_BYTES)).success).toBe(true)
+    expect(AssetSchema.safeParse(new Uint8Array(MAX_ASSET_BYTES + 1)).success).toBe(false)
+    expect(AssetSchema.safeParse(new Uint8Array()).success).toBe(false)
+    expect(AssetSchema.safeParse('PNG').success).toBe(false)
+    expect(AssetSchema.safeParse([1, 2]).success).toBe(false)
   })
 
   it('knows the menu commands', () => {

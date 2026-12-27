@@ -2,6 +2,7 @@ import type { KeyObject } from 'node:crypto'
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  AssetSchema,
   CredentialsSchema,
   DocRefSchema,
   DocStateSchema,
@@ -34,11 +35,13 @@ import { loopback, pkce } from './oauth'
 import {
   createProjectFile,
   listTree,
+  readProjectAsset,
   readProjectFile,
   type LaunchTarget,
   saveProjectFile,
   trashProjectFile,
   watchProject,
+  writeProjectAsset,
 } from './project'
 import {
   credentialsFile,
@@ -148,10 +151,15 @@ export function registerIpc(deps: IpcDeps): {
     })
   }
 
-  /** The root `path` resolves against, once it is clear the window may touch `path` at all. */
-  const rootFor = (event: IpcMainInvokeEvent, path: string): string => {
+  const projectOf = (event: IpcMainInvokeEvent): ProjectSession => {
     const project = projects.get(event.sender.id)
     if (!project) throw new Error('No project is open')
+    return project
+  }
+
+  /** The root `path` resolves against, once it is clear the window may touch `path` at all. */
+  const rootFor = (event: IpcMainInvokeEvent, path: string): string => {
+    const project = projectOf(event)
     if (project.file !== null && path !== project.file) {
       throw new Error(`Only ${project.file} is open; open its folder first`)
     }
@@ -226,6 +234,21 @@ export function registerIpc(deps: IpcDeps): {
 
   handle(IpcChannel.trashFile, z.tuple([RelativePathSchema]), async (event, [path]) =>
     trashProjectFile(rootFor(event, path), path, deps.trashItem),
+  )
+
+  // Not `rootFor`: a document opened on its own may still show the images around it.
+  handle(IpcChannel.readAsset, z.tuple([RelativePathSchema]), async (event, [path]) =>
+    readProjectAsset(projectOf(event).root, path),
+  )
+
+  handle(
+    IpcChannel.writeAsset,
+    z.tuple([RelativePathSchema, AssetSchema]),
+    async (event, [path, bytes]) => {
+      const { root, file } = projectOf(event)
+      if (file !== null) throw new Error('Open the folder first to add images to it')
+      return writeProjectAsset(root, path, bytes)
+    },
   )
 
   handle(IpcChannel.openExternal, z.tuple([ExternalUrlSchema]), async (_event, [url]) =>

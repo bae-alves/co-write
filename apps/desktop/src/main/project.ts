@@ -3,14 +3,20 @@ import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MAX_FILE_BYTES, type FileNode, type ProjectChange } from '@co-write/shared'
+import {
+  fileKind,
+  isImage,
+  MAX_ASSET_BYTES,
+  MAX_FILE_BYTES,
+  type FileNode,
+  type ProjectChange,
+} from '@co-write/shared'
 import { resolveInsideRoot, toProjectPath } from './paths'
 
-const MARKDOWN = /\.(md|markdown|mdown|mkd)$/i
 const SKIPPED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build'])
 const MAX_ENTRIES = 5_000
 
-export const isMarkdownFile = (name: string): boolean => MARKDOWN.test(name)
+const isMarkdownFile = (name: string): boolean => fileKind(name) === 'markdown'
 
 /**
  * Lists Markdown files below `root`, folders first, both alphabetical. Hidden entries, build
@@ -75,12 +81,34 @@ export async function launchTarget(
   return null
 }
 
-export async function readProjectFile(root: string, path: string): Promise<string> {
-  const absolute = await resolveInsideRoot(root, path)
+async function checkFile(absolute: string, path: string, maxBytes: number): Promise<void> {
   const info = await stat(absolute)
   if (!info.isFile()) throw new Error(`Not a file: ${path}`)
-  if (info.size > MAX_FILE_BYTES) throw new Error(`File too large: ${path}`)
+  if (info.size > maxBytes) throw new Error(`File too large: ${path}`)
+}
+
+export async function readProjectFile(root: string, path: string): Promise<string> {
+  const absolute = await resolveInsideRoot(root, path)
+  await checkFile(absolute, path, MAX_FILE_BYTES)
   return readFile(absolute, 'utf8')
+}
+
+export async function readProjectAsset(root: string, path: string): Promise<Uint8Array> {
+  const absolute = await resolveInsideRoot(root, path)
+  // Of the file itself: a link named .png may point at anything in the project.
+  if (!isImage(fileKind(absolute))) throw new Error(`Not an image: ${path}`)
+  await checkFile(absolute, path, MAX_ASSET_BYTES)
+  return readFile(absolute)
+}
+
+/** Writes a new image, and the folders it goes in. Never replaces a file. */
+export async function writeProjectAsset(
+  root: string,
+  path: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  if (!isImage(fileKind(path))) throw new Error(`Not an image: ${path}`)
+  await writeFile(await newFile(root, path), bytes, { flag: 'wx' })
 }
 
 /** Writes via a temp file + rename so a crash never leaves a half-written document. */
@@ -92,13 +120,17 @@ export async function saveProjectFile(root: string, path: string, content: strin
   await rename(temp, absolute)
 }
 
-export async function createProjectFile(root: string, path: string): Promise<void> {
-  if (!isMarkdownFile(path)) throw new Error(`Only Markdown files can be created: ${path}`)
+/** Where to create `path`, once its folder exists. */
+async function newFile(root: string, path: string): Promise<string> {
   const absolute = await resolveInsideRoot(root, path)
   await mkdir(dirname(absolute), { recursive: true })
   // Re-check: mkdir may have walked through a symlinked folder created in the meantime.
-  await resolveInsideRoot(root, path)
-  const handle = await open(absolute, 'wx')
+  return resolveInsideRoot(root, path)
+}
+
+export async function createProjectFile(root: string, path: string): Promise<void> {
+  if (!isMarkdownFile(path)) throw new Error(`Only Markdown files can be created: ${path}`)
+  const handle = await open(await newFile(root, path), 'wx')
   await handle.close()
 }
 
@@ -119,8 +151,8 @@ export async function trashProjectFile(
 }
 
 /**
- * Watches the project and reports tree changes (debounced) and changes to individual Markdown
- * files. Returns a function that stops watching.
+ * Watches the project and reports tree changes (debounced) and changes to individual documents
+ * and images. Returns a function that stops watching.
  */
 export function watchProject(
   root: string,
@@ -136,7 +168,7 @@ export function watchProject(
       if (filename) {
         const path = filename.toString().split('\\').join('/')
         if (only !== null && path !== only) return
-        if (isMarkdownFile(path) && !path.split('/').some((part) => part.startsWith('.'))) {
+        if (fileKind(path) && !path.split('/').some((part) => part.startsWith('.'))) {
           changedFiles.add(path)
         }
       }
