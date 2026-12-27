@@ -5,6 +5,7 @@ import {
   type CommandSpec,
   type MenuCommand,
   type MenuName,
+  type RecentFolder,
 } from '@co-write/shared'
 import type { MenuItemConstructorOptions } from 'electron'
 
@@ -83,13 +84,32 @@ export function enableFormats(
   }
 }
 
-/** The native menus, built from the command catalog; `send` forwards a command to the renderer. */
-export function menuTemplate({ isDev, send }: { isDev: boolean; send: Send }): Item[] {
+const recentMenu = (recent: readonly RecentFolder[], open: (id: string) => void): Item => ({
+  label: 'Open Recent',
+  submenu:
+    recent.length > 0
+      ? recent.map(({ id, path }) => ({
+          label: path.replaceAll('&', '&&'), // a single one underlines the letter after it
+          click: () => open(id),
+        }))
+      : [{ label: 'No Recent Folders', enabled: false }],
+})
+
+export interface MenuOptions {
+  readonly isDev: boolean
+  /** Forwards a command to the renderer. */
+  readonly send: Send
+  readonly recent: readonly RecentFolder[]
+  readonly openRecent: (id: string) => void
+}
+
+/** The native menus, built from the command catalog. */
+export function menuTemplate({ isDev, send, recent, openRecent }: MenuOptions): Item[] {
   return MENUS.flatMap((menu) => {
     // See `enableFormats`.
     const more = menu === 'format' ? { enabled: false } : {}
     const groups = [...commandGroups(menu, send, more)].flatMap(([name, items]) => [
-      items,
+      menu === 'file' && name === 'open' ? [...items, recentMenu(recent, openRecent)] : items,
       ...(NATIVE[menu]?.[name] ?? []),
     ])
     if (menu === 'window') groups.push(WINDOW)

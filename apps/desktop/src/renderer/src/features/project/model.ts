@@ -1,8 +1,13 @@
-import type { FileNode } from '@co-write/shared'
+import type { FileNode, RecentFolder } from '@co-write/shared'
 import { createDfaModel } from '@/kit/dfa'
 
 export type Project =
-  | { readonly tag: 'none'; readonly error: string | null }
+  | {
+      readonly tag: 'none'
+      readonly error: string | null
+      /** Folders to open again. */
+      readonly recent: readonly RecentFolder[]
+    }
   | { readonly tag: 'opening' }
   | {
       readonly tag: 'open'
@@ -22,7 +27,7 @@ export type Project =
  *    └─────────┘        └─► opening (another folder)
  */
 export const useProject = createDfaModel<Project>(
-  { tag: 'none', error: null },
+  { tag: 'none', error: null, recent: [] },
   {
     none: ['opening', 'none'],
     opening: ['open', 'none'],

@@ -82,6 +82,15 @@ export const loadRemoteImages = async (file: string): Promise<boolean> =>
 export const storeRemoteImages = (file: string, allowed: boolean): Promise<void> =>
   storeJson(file, { allowed })
 
+const RecentFileSchema = z.object({ folders: z.array(z.string()) })
+
+/** Absolute paths, the last opened first. */
+export const loadRecentFolders = async (file: string): Promise<readonly string[]> =>
+  (await loadJson(file, RecentFileSchema))?.folders ?? []
+
+export const storeRecentFolders = (file: string, folders: readonly string[]): Promise<void> =>
+  storeJson(file, { folders })
+
 /** Each server's session lives in its own file, so switching servers never mixes them up. */
 export function credentialsFile(dir: string, server: string): string {
   return join(

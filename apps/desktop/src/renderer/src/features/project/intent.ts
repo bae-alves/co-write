@@ -103,11 +103,21 @@ export function createProjectIntents({
     return null
   }
 
+  async function replaceFolder(ask: () => Promise<ProjectInfo | null>): Promise<void> {
+    const answer = await pick(ask)
+    if (!answer) return
+    await documents.close()
+    assets.clear()
+    show(answer.picked)
+  }
+
   return {
     /** Re-attaches to the folder main already has open (after a reload, or `co-write <path>`). */
     async restore(): Promise<void> {
       const info = await repository.current().catch(() => null)
-      if (!info || model.getState().state.tag !== 'none') return
+      const recent = info ? [] : await repository.recent().catch(() => [])
+      if (model.getState().state.tag !== 'none') return
+      if (!info) return go({ tag: 'none', error: null, recent })
       go({ tag: 'opening' })
       show(info)
       if (info.file) {
@@ -131,13 +141,10 @@ export function createProjectIntents({
       if (info) show(info)
     },
 
-    async openFolder(): Promise<void> {
-      const answer = await pick(() => repository.pickAndOpen())
-      if (!answer) return
-      await documents.close()
-      assets.clear()
-      show(answer.picked)
-    },
+    openFolder: () => replaceFolder(() => repository.pickAndOpen()),
+
+    /** Opens a folder of those listed as `recent`. */
+    openRecent: (id: string) => replaceFolder(() => repository.openRecent(id)),
 
     /** Opens a file the user picks: in the folder that is open if it is in it, or else on its own. */
     async pickFile(): Promise<void> {
@@ -248,9 +255,13 @@ export function createProjectIntents({
       if (after.tag === 'open') go({ ...after, tree: withoutFile(after.tree, path), error: null })
     },
 
-    /** Wires main-process events (file system changes) into intents. Returns a stop function. */
+    /** Wires main-process events (file system changes, the menu) into intents. Returns a stop function. */
     listen(): () => void {
-      return repository.onChange((change) => this.applyChange(change))
+      const stops = [
+        repository.onChange((change) => this.applyChange(change)),
+        repository.onRecentChosen((id) => void this.openRecent(id)),
+      ]
+      return () => stops.forEach((stop) => stop())
     },
   }
 }

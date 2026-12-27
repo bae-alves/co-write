@@ -11,6 +11,7 @@ import {
   IpcChannel,
   NonceSchema,
   ProviderIdSchema,
+  RecentIdSchema,
   RelativePathSchema,
   ServerUrlSchema,
   SpellcheckLanguagesSchema,
@@ -57,6 +58,7 @@ import {
   watchProject,
   writeProjectAsset,
 } from './project'
+import type { RecentFolders } from './recent'
 import {
   credentialsFile,
   docStateFile,
@@ -111,6 +113,7 @@ export interface IpcDeps {
     window: BrowserWindow | null,
     purpose: 'import' | 'export',
   ) => Promise<string | null>
+  readonly recent: RecentFolders
   /** Origin of the renderer page: the dev server, or `app://co-write`. */
   readonly appOrigin: string
   readonly userDataDir: string
@@ -226,6 +229,7 @@ export function registerIpc(deps: IpcDeps): {
       file,
     )
     projects.set(id, { root, file, stopWatching })
+    if (file === null) void deps.recent.add(root)
   }
 
   /** File mode: `absolute` becomes the only file the window may touch. */
@@ -238,6 +242,15 @@ export function registerIpc(deps: IpcDeps): {
   handle(IpcChannel.openProject, NoArgs, async (event) => {
     const root = await deps.pickFolder(deps.windowFor(event.sender))
     if (!root) return null
+    attach(event.sender, root, null)
+    return info({ root, file: null })
+  })
+
+  handle(IpcChannel.recentFolders, NoArgs, async () => deps.recent.list())
+
+  handle(IpcChannel.openRecent, z.tuple([RecentIdSchema]), async (event, [id]) => {
+    const root = await deps.recent.find(id)
+    if (!root) throw new Error('That folder is no longer there')
     attach(event.sender, root, null)
     return info({ root, file: null })
   })

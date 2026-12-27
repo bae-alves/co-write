@@ -12,6 +12,8 @@ export const IpcChannel = {
   openFile: 'project:open-file',
   listProject: 'project:list',
   openFileFolder: 'project:open-file-folder',
+  recentFolders: 'project:recent',
+  openRecent: 'project:open-recent',
   readFile: 'file:read',
   saveFile: 'file:save',
   saveFileAs: 'file:save-as',
@@ -40,6 +42,8 @@ export const IpcChannel = {
   setFormatting: 'menu:set-formatting',
   /** main → renderer: the project tree or a file in it changed on disk. */
   projectChanged: 'project:changed',
+  /** main → renderer: a recent folder was chosen in the native menu. */
+  recentChosen: 'project:recent-chosen',
   /** main → renderer: a native menu item was chosen. */
   menuCommand: 'menu:command',
 } as const

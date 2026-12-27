@@ -136,6 +136,17 @@ export interface ProjectInfo {
   readonly file?: string
 }
 
+/** A folder opened before. */
+export interface RecentFolder {
+  readonly id: string
+  readonly name: string
+  /** To tell it from others of that name; not a path to do anything with. */
+  readonly path: string
+}
+
+/** A `RecentFolder`'s id, all the renderer can open one by. */
+export const RecentIdSchema = z.string().regex(/^[0-9a-f]{16}$/)
+
 /** What a window shows after a file dialog. */
 export interface OpenedFile {
   readonly project: ProjectInfo
@@ -162,6 +173,10 @@ export interface CoWriteApi {
   listProject(): Promise<ProjectInfo | null>
   /** File mode → folder mode: opens the folder that holds the file. */
   openFileFolder(): Promise<ProjectInfo | null>
+  /** The folders opened last that still exist, the latest first. */
+  recentFolders(): Promise<readonly RecentFolder[]>
+  /** Opens one of them. Fails if it is gone. */
+  openRecent(id: string): Promise<ProjectInfo>
   readFile(path: string): Promise<string>
   saveFile(path: string, content: string): Promise<void>
   /**
@@ -219,5 +234,7 @@ export interface CoWriteApi {
   setFormatting(on: boolean): Promise<void>
   /** Returns an unsubscribe function. */
   onProjectChanged(listener: (change: ProjectChange) => void): () => void
+  /** A recent folder was chosen in the menu bar. */
+  onRecentChosen(listener: (id: string) => void): () => void
   onMenuCommand(listener: (command: MenuCommand) => void): () => void
 }

@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -23,6 +24,7 @@ import { registerIpc } from './ipc'
 import { commandItems, enableFormats, menuTemplate } from './menu'
 import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
+import { openRecent } from './recent'
 import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
 import { loadRemoteImages, loadServer, storeRemoteImages, storeServer } from './storage'
 import icon from '../../resources/icon.png?asset'
@@ -147,6 +149,30 @@ void app.whenReady().then(async () => {
     join(app.getPath('userData'), 'Dictionaries'),
   ).catch((error: unknown) => console.error('No spelling dictionaries:', error))
 
+  let menus = 0
+  const showMenu = async () => {
+    const menu = ++menus
+    const folders = await recent.list()
+    if (menu !== menus) return // a newer one is on its way
+    const template = menuTemplate({
+      isDev: Boolean(DEV_URL),
+      send: sendCommand,
+      recent: folders,
+      openRecent: (id) =>
+        BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.recentChosen, id),
+    })
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+    const focused = BrowserWindow.getFocusedWindow()
+    enableFormats(
+      Menu.getApplicationMenu(),
+      focused !== null && formatting.has(focused.webContents),
+    )
+  }
+  const recent = await openRecent(join(app.getPath('userData'), 'recent.json'), {
+    home: homedir(),
+    changed: () => void showMenu(),
+  })
+
   const ipc = registerIpc({
     ipcMain,
     windowFor: (sender) => BrowserWindow.fromWebContents(sender),
@@ -187,6 +213,7 @@ void app.whenReady().then(async () => {
       ),
     revealFile: (path) => shell.showItemInFolder(path),
     copyText: (text) => clipboard.writeText(text),
+    recent,
     trashItem: (path) => shell.trashItem(path),
     setSpellcheckLanguages: (languages) =>
       session.defaultSession.setSpellCheckerLanguages([...languages]),
@@ -223,9 +250,7 @@ void app.whenReady().then(async () => {
       },
     },
   })
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate(menuTemplate({ isDev: Boolean(DEV_URL), send: sendCommand })),
-  )
+  await showMenu()
 
   app.on('browser-window-focus', (_event, window) =>
     enableFormats(Menu.getApplicationMenu(), formatting.has(window.webContents)),

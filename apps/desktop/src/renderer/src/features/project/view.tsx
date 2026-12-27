@@ -5,6 +5,7 @@ import {
   FileImage,
   FilePlus,
   FileText,
+  Folder,
   FolderOpen,
   Trash2,
 } from 'lucide-react'
@@ -200,6 +201,17 @@ export function FilesView() {
               <Button size="sm" variant="outline" onClick={() => void projectIntents.openFolder()}>
                 <FolderOpen className="size-3.5" /> Open folder
               </Button>
+            )}
+            {project.tag === 'none' && project.recent.length > 0 && (
+              <nav aria-label="Recent folders" className="-mx-3 mt-2 self-stretch">
+                <p className="px-3 pb-1 text-xs text-muted-foreground">Recent</p>
+                {project.recent.map(({ id, name, path }) => (
+                  <ListRow key={id} title={path} onClick={() => void projectIntents.openRecent(id)}>
+                    <Folder className="text-muted-foreground" />
+                    <span className="truncate">{name}</span>
+                  </ListRow>
+                ))}
+              </nav>
             )}
             {project.tag === 'none' && project.error && (
               <p role="alert" className="text-xs text-destructive">

@@ -1,4 +1,10 @@
-import { COMMANDS, FORMAT_COMMANDS, type CommandSpec, type MenuCommand } from '@co-write/shared'
+import {
+  COMMANDS,
+  FORMAT_COMMANDS,
+  type CommandSpec,
+  type MenuCommand,
+  type RecentFolder,
+} from '@co-write/shared'
 import type { MenuItemConstructorOptions } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { commandItems, enableFormats, menuTemplate } from './menu'
@@ -6,7 +12,7 @@ import { commandItems, enableFormats, menuTemplate } from './menu'
 const submenu = (item: MenuItemConstructorOptions | undefined) =>
   (item?.submenu ?? []) as MenuItemConstructorOptions[]
 const template = (isDev = false, send: (command: MenuCommand) => void = () => {}) =>
-  menuTemplate({ isDev, send })
+  menuTemplate({ isDev, send, recent: [], openRecent: () => {} })
 const menu = (label: string, isDev = false) =>
   submenu(template(isDev).find((item) => item.label === label))
 /** The items of a menu and of the menus in it. */
@@ -31,6 +37,33 @@ describe('menuTemplate', () => {
     const file = submenu(template(false, send).find((item) => item.label === 'File'))
     click(file.find((item) => item.id === 'save'))
     expect(send).toHaveBeenCalledExactlyOnceWith('save')
+  })
+
+  describe('Open Recent', () => {
+    const openRecent = vi.fn()
+    const recentMenu = (recent: RecentFolder[]) => {
+      const top = menuTemplate({ isDev: false, send: () => {}, recent, openRecent })
+      const items = submenu(top[0])
+      const at = items.findIndex((item) => item.label === 'Open Recent')
+      return { items: submenu(items[at]), before: items[at - 1], after: items[at + 1] }
+    }
+
+    it('lists the folders below the other ways to open something', () => {
+      const { items, before, after } = recentMenu([
+        { id: 'a1', name: 'notes', path: '~/notes' },
+        { id: 'b2', name: 'R&D', path: '~/R&D' },
+      ])
+      expect(before).toMatchObject({ id: 'new-file' })
+      expect(after).toMatchObject({ type: 'separator' })
+      // A single & would underline the next letter.
+      expect(items.map((item) => item.label)).toEqual(['~/notes', '~/R&&D'])
+      click(items[1])
+      expect(openRecent).toHaveBeenCalledExactlyOnceWith('b2')
+    })
+
+    it('says so when there are none', () => {
+      expect(recentMenu([]).items).toEqual([{ label: 'No Recent Folders', enabled: false }])
+    })
   })
 
   it('separates groups, never at the edges or twice in a row', () => {

@@ -70,7 +70,7 @@ describe('ColumnToggles', () => {
   })
 })
 
-const none: Project = { tag: 'none', error: null }
+const none: Project = { tag: 'none', error: null, recent: [] }
 const folder: Project = {
   tag: 'open',
   name: 'notes',

@@ -44,6 +44,17 @@ describe('files column', () => {
     expect(dialog()).toMatchObject({ kind: 'rename', path: 'docs/a.b.md' })
   })
 
+  it('offers the recent folders while nothing is open', () => {
+    const openRecent = vi.spyOn(projectIntents, 'openRecent').mockResolvedValue()
+    vi.spyOn(projectIntents, 'restore').mockResolvedValue()
+    const recent = [{ id: 'a1', name: 'notes', path: '~/work/notes' }]
+    useProject.setState({ state: { tag: 'none', error: null, recent } })
+    render(<FilesView />)
+    fireEvent.click(screen.getByRole('button', { name: 'notes' }))
+    expect(screen.getByTitle('~/work/notes')).toBeTruthy()
+    expect(openRecent).toHaveBeenCalledExactlyOnceWith('a1')
+  })
+
   it('shows the menu of a file, and not the usual one', () => {
     const showFileMenu = vi.spyOn(projectIntents, 'showFileMenu').mockResolvedValue()
     render(<FilesView />)

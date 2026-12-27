@@ -65,6 +65,7 @@ let filePick: string | null
 let savePick: string | null
 let saveSuggestions: string[]
 let opened: string[]
+let recent: string[]
 let menus: MenuItemConstructorOptions[][]
 let menuChoice: string | null
 let revealed: string[]
@@ -101,6 +102,7 @@ beforeEach(async () => {
   savePick = null
   saveSuggestions = []
   opened = []
+  recent = []
   menus = []
   menuChoice = null
   revealed = []
@@ -133,6 +135,11 @@ beforeEach(async () => {
     },
     revealFile: (path: string) => void revealed.push(path),
     copyText: (text: string) => void copied.push(text),
+    recent: {
+      add: async (path: string) => void recent.push(path),
+      list: async () => [{ id: '0123456789abcdef', name: 'project', path: '~/project' }],
+      find: async (id: string) => (id === '0123456789abcdef' ? root : null),
+    },
     trashItem: async (path: string) => {
       trashed.push(path)
       await rm(path)
@@ -393,6 +400,38 @@ describe('registerIpc', () => {
       ],
     })
     expect(await call(IpcChannel.readFile, 'other.md')).toBe('other')
+  })
+
+  describe('recent folders', () => {
+    it('are those opened as a folder, however that was', async () => {
+      const { sender } = fakeEvent()
+      ipc.openLaunchTarget(sender, { root: base, file: 'outside.md' })
+      expect(recent).toEqual([])
+      await call(IpcChannel.openFileFolder)
+      await call(IpcChannel.openProject)
+      ipc.openLaunchTarget(sender, { root, file: null })
+      await call(IpcChannel.openRecent, '0123456789abcdef')
+      expect(recent).toEqual([base, root, root, root])
+    })
+
+    it('are listed for the page, and opened by id', async () => {
+      expect(await call(IpcChannel.recentFolders)).toEqual([
+        { id: '0123456789abcdef', name: 'project', path: '~/project' },
+      ])
+      expect(await call(IpcChannel.openRecent, '0123456789abcdef')).toEqual({
+        name: 'project',
+        tree: [{ name: 'readme.md', path: 'readme.md', kind: 'file' }],
+      })
+      expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
+    })
+
+    it('are the only ones opened that way', async () => {
+      await expect(call(IpcChannel.openRecent, 'fedcba9876543210')).rejects.toThrow('no longer')
+      for (const id of [base, '', '../..', 'g123456789abcdef', 1, null]) {
+        await expect(call(IpcChannel.openRecent, id)).rejects.toThrow()
+      }
+      await expect(call(IpcChannel.readFile, 'readme.md')).rejects.toThrow('No project')
+    })
   })
 
   describe('the menu of a file', () => {

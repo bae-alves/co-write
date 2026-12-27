@@ -31,6 +31,8 @@ const api: CoWriteApi = {
   openFile: () => invoke(IpcChannel.openFile),
   listProject: () => invoke(IpcChannel.listProject),
   openFileFolder: () => invoke(IpcChannel.openFileFolder),
+  recentFolders: () => invoke(IpcChannel.recentFolders),
+  openRecent: (id) => invoke(IpcChannel.openRecent, id),
   readFile: (path) => invoke(IpcChannel.readFile, path),
   saveFile: (path, content) => invoke(IpcChannel.saveFile, path, content),
   saveFileAs: (path, content) => invoke(IpcChannel.saveFileAs, path, content),
@@ -58,6 +60,7 @@ const api: CoWriteApi = {
   setFormatting: (on) => invoke(IpcChannel.setFormatting, on),
   setSpellcheckLanguages: (languages) => invoke(IpcChannel.setSpellcheckLanguages, languages),
   onProjectChanged: (listener) => subscribe<ProjectChange>(IpcChannel.projectChanged, listener),
+  onRecentChosen: (listener) => subscribe<string>(IpcChannel.recentChosen, listener),
   onMenuCommand: (listener) => subscribe<MenuCommand>(IpcChannel.menuCommand, listener),
 }
 

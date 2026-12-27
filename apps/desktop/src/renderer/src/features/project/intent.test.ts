@@ -17,9 +17,14 @@ const info: ProjectInfo = {
   ],
 }
 
+const recent = [{ id: 'a1', name: 'notes', path: '~/notes' }]
+
 function setup(overrides: Partial<ProjectRepository> = {}) {
   const repository: ProjectRepository = {
     pickAndOpen: vi.fn(async () => info),
+    openRecent: vi.fn(async () => info),
+    recent: vi.fn(async () => recent),
+    onRecentChosen: vi.fn(() => () => {}),
     current: vi.fn(async () => null),
     pickFile: vi.fn(async () => null),
     openFileFolder: vi.fn(async () => info),
@@ -136,6 +141,84 @@ describe('project intents', () => {
     })
   })
 
+  describe('recent folders', () => {
+    it('are offered while nothing is open', async () => {
+      const { intents, repository } = setup()
+      await intents.restore()
+      expect(state()).toEqual({ tag: 'none', error: null, recent })
+      vi.mocked(repository.pickAndOpen).mockResolvedValueOnce(null)
+      await intents.openFolder()
+      expect(state()).toEqual({ tag: 'none', error: null, recent })
+    })
+
+    it('are not looked up when something is open, or was opened meanwhile', async () => {
+      const { intents, repository } = setup({ current: async () => info })
+      await intents.restore()
+      expect(repository.recent).not.toHaveBeenCalled()
+
+      useProject.setState(useProject.getInitialState(), true)
+      const answer = Promise.withResolvers<typeof recent>()
+      const slow = setup({ recent: () => answer.promise })
+      const restoring = slow.intents.restore()
+      await slow.intents.openFolder()
+      answer.resolve(recent)
+      await restoring
+      expect(state()).toMatchObject({ tag: 'open' })
+    })
+
+    it('are none if main can’t say', async () => {
+      const { intents } = setup({ recent: () => Promise.reject(new Error('no')) })
+      await intents.restore()
+      expect(state()).toEqual({ tag: 'none', error: null, recent: [] })
+    })
+
+    it('open like a picked one: after the draft is written, in place of what was open', async () => {
+      const order: string[] = []
+      const kit = setup({
+        openRecent: vi.fn(async () => {
+          order.push('open')
+          return info
+        }),
+      })
+      kit.documents.flush.mockImplementation(async () => void order.push('flush'))
+      kit.documents.close.mockImplementation(async () => void order.push('close'))
+      await kit.intents.openRecent('a1')
+      expect(kit.repository.openRecent).toHaveBeenCalledExactlyOnceWith('a1')
+      expect(order).toEqual(['flush', 'open', 'close'])
+      expect(kit.assets.clear).toHaveBeenCalledOnce()
+      expect(state()).toMatchObject({ tag: 'open', name: 'notes' })
+    })
+
+    it('that are gone leave everything as it was, and say so', async () => {
+      const kit = setup()
+      await kit.intents.openFolder()
+      const before = state()
+      vi.mocked(kit.repository.openRecent).mockRejectedValueOnce(new Error('no longer there'))
+      await kit.intents.openRecent('a1')
+      expect(state()).toEqual({ ...before, error: 'no longer there' })
+    })
+
+    it('are opened when chosen in the menu bar, until told to stop', async () => {
+      let choose: (id: string) => void = () => {}
+      const stopChanges = vi.fn()
+      const stopChoices = vi.fn()
+      const { intents, repository } = setup({
+        onChange: () => stopChanges,
+        onRecentChosen: (listener) => {
+          choose = listener
+          return stopChoices
+        },
+      })
+      const stop = intents.listen()
+      choose('a1')
+      expect(repository.openRecent).not.toHaveBeenCalled() // the draft goes first
+      await vi.waitFor(() => expect(repository.openRecent).toHaveBeenCalledWith('a1'))
+      stop()
+      expect(stopChanges).toHaveBeenCalledOnce()
+      expect(stopChoices).toHaveBeenCalledOnce()
+    })
+  })
+
   it('writes the draft before another folder or file is picked, as it belongs to this one', async () => {
     const order: string[] = []
     const picked = async () => {
@@ -187,7 +270,7 @@ describe('project intents', () => {
       },
     })
     await intents.openFolder()
-    expect(state()).toEqual({ tag: 'none', error: 'nope' })
+    expect(state()).toEqual({ tag: 'none', error: 'nope', recent: [] })
   })
 
   it('restores the folder main already has open', async () => {
