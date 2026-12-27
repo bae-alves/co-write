@@ -24,6 +24,7 @@ export const IpcChannel = {
   searchProject: 'project:search',
   readAsset: 'asset:read',
   writeAsset: 'asset:write',
+  exportDocument: 'document:export',
   openExternal: 'link:open-external',
   loadDocState: 'doc-state:load',
   storeDocState: 'doc-state:store',

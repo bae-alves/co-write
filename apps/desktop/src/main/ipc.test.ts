@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import {
+  MAX_EXPORT_LENGTH,
   IpcChannel,
   type FileNode,
   MAX_ASSET_BYTES,
@@ -25,7 +26,7 @@ import {
   type SignedLogin,
 } from '@co-write/shared'
 import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isTrustedSender, registerIpc, UntrustedSenderError } from './ipc'
 import { searchFiles, type SearchJob } from './search'
 import { credentialsFile } from './storage'
@@ -66,6 +67,9 @@ let server: string | null
 let keyFilePick: string | null
 let filePick: string | null
 let savePick: string | null
+let exportPick: string | null
+let exportSuggestions: [format: string, suggestion: string][]
+let paper: { made: string[]; answer: () => Promise<boolean> }
 let saveSuggestions: string[]
 let opened: string[]
 let recent: string[]
@@ -106,6 +110,9 @@ beforeEach(async () => {
   filePick = null
   savePick = null
   saveSuggestions = []
+  exportPick = null
+  exportSuggestions = []
+  paper = { made: [], answer: async () => true }
   opened = []
   recent = []
   searches = []
@@ -126,6 +133,21 @@ beforeEach(async () => {
     pickSaveTarget: async (_window: unknown, suggestion: string) => {
       saveSuggestions.push(suggestion)
       return savePick
+    },
+    pickExportTarget: async (_window: unknown, format: string, suggestion: string) => {
+      exportSuggestions.push([format, suggestion])
+      return exportPick
+    },
+    paper: {
+      pdf: async (html: string) => {
+        paper.made.push(html)
+        await paper.answer()
+        return new TextEncoder().encode(`%PDF ${html}`)
+      },
+      print: async (html: string) => {
+        paper.made.push(html)
+        return paper.answer()
+      },
     },
     pickKeyFile: async () => keyFilePick,
     // Plays the browser: the server would send it back to the desktop's port with a code.
@@ -229,6 +251,69 @@ describe('registerIpc', () => {
     expect(await call(IpcChannel.listProject)).toMatchObject({ tree: [] })
     expect(await save('# three', null)).toBe(true)
     expect(await readFile(file, 'utf8')).toBe('# three')
+  })
+
+  describe('exporting', () => {
+    const page = '<!doctype html><p>Olá</p>'
+    const inBase = async () => (await readdir(base)).sort()
+
+    it('writes the page where the user says, starting in the open folder', async () => {
+      await call(IpcChannel.openProject)
+      exportPick = join(base, 'Notes.html')
+      expect(await call(IpcChannel.exportDocument, 'html', page, 'Notes')).toBe(true)
+      expect(exportSuggestions).toEqual([['html', join(root, 'Notes.html')]])
+      expect(await readFile(exportPick, 'utf8')).toBe(page)
+      expect(paper.made).toEqual([])
+    })
+
+    it('makes a PDF of it once there is a place for it', async () => {
+      expect(await call(IpcChannel.exportDocument, 'pdf', page, 'a/b')).toBe(false)
+      expect(paper.made).toEqual([])
+      exportPick = join(base, 'b.pdf')
+      expect(await call(IpcChannel.exportDocument, 'pdf', page, 'a/b')).toBe(true)
+      expect(exportSuggestions.at(-1)).toEqual(['pdf', 'a-b.pdf']) // no folder is open
+      expect(await readFile(exportPick, 'utf8')).toBe(`%PDF ${page}`)
+    })
+
+    it('prints without asking for a place', async () => {
+      expect(await call(IpcChannel.exportDocument, 'print', page, 'x')).toBe(true)
+      paper.answer = async () => false
+      expect(await call(IpcChannel.exportDocument, 'print', page, 'x')).toBe(false)
+      expect(paper.made).toEqual([page, page])
+      expect(exportSuggestions).toEqual([])
+    })
+
+    it('writes nothing if the page can’t be made', async () => {
+      const before = await inBase()
+      exportPick = join(base, 'b.pdf')
+      paper.answer = async () => Promise.reject(new Error('no paper'))
+      await expect(call(IpcChannel.exportDocument, 'pdf', page, 'x')).rejects.toThrow('no paper')
+      expect(await inBase()).toEqual(before)
+    })
+
+    it('goes on when the app quits', async () => {
+      exportPick = join(base, 'b.pdf')
+      let made = () => {}
+      paper.answer = () => new Promise((resolve) => (made = () => resolve(true)))
+      const exporting = call(IpcChannel.exportDocument, 'pdf', page, 'x')
+      await vi.waitFor(() => expect(paper.made).toHaveLength(1))
+      const pending = ipc.pendingWrites()
+      expect(pending).not.toBeNull()
+      made()
+      await pending
+      expect(await readFile(exportPick, 'utf8')).toContain('%PDF')
+      await exporting
+    })
+
+    it('refuses other formats, and what is no page', async () => {
+      exportPick = join(base, 'x.exe')
+      await expect(call(IpcChannel.exportDocument, 'exe', page, 'x')).rejects.toThrow()
+      await expect(call(IpcChannel.exportDocument, 'html', { page }, 'x')).rejects.toThrow()
+      await expect(call(IpcChannel.exportDocument, 'html', page, null)).rejects.toThrow()
+      const huge = 'x'.repeat(MAX_EXPORT_LENGTH + 1)
+      await expect(call(IpcChannel.exportDocument, 'html', huge, 'x')).rejects.toThrow()
+      expect(exportSuggestions).toEqual([])
+    })
   })
 
   it('checks spelling in the languages chosen, and only in bundled ones', async () => {

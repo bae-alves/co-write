@@ -8,6 +8,18 @@ export const MAX_DOC_STATE_BYTES = 64 * 1024 * 1024
 /** Of an image file, read or written. */
 export const MAX_ASSET_BYTES = 20 * 1024 * 1024
 
+/** Of an exported page, in characters. Nearly all of a large one are its images, in ASCII. */
+export const MAX_EXPORT_LENGTH = 50 * 1024 * 1024
+
+export const ExportFormatSchema = z.enum(['html', 'pdf', 'print'])
+export type ExportFormat = z.infer<typeof ExportFormatSchema>
+export const ExportPageSchema = z.string().min(1).max(MAX_EXPORT_LENGTH)
+/** What the document is called, for a file name to be made of. */
+export const ExportTitleSchema = z.string().max(500)
+
+/** Of exported pages, which hold all they need. Whoever opens one runs nothing and tells nobody. */
+export const EXPORT_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+
 /** A path relative to the project root, `/`-separated. Main still resolves and confines it. */
 export const RelativePathSchema = z
   .string()
@@ -250,6 +262,11 @@ export interface CoWriteApi {
   readAsset(path: string): Promise<Uint8Array>
   /** Stores a new image in the open folder. Fails if the file exists. */
   writeAsset(path: string, bytes: Uint8Array): Promise<void>
+  /**
+   * Saves a page that stands on its own where the user picks, as it is or as a PDF, or shows the
+   * print dialog for it. False if cancelled.
+   */
+  exportDocument(format: ExportFormat, html: string, title: string): Promise<boolean>
   /** Opens a web or mail address in the system's default program. */
   openExternal(url: string): Promise<void>
   loadDocState(ref: DocRef): Promise<Uint8Array | null>

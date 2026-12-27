@@ -20,6 +20,7 @@ import {
 import { extensionsOf, IpcChannel, isTextKind, type MenuCommand } from '@co-write/shared'
 import { contextMenuTemplate, type ContextMenuActions } from './context-menu'
 import { buildCsp } from './csp'
+import { createPaper } from './export'
 import { registerIpc } from './ipc'
 import { commandItems, enableFormats, menuTemplate } from './menu'
 import { launchTarget } from './project'
@@ -40,6 +41,9 @@ if (!app.requestSingleInstanceLock()) app.exit()
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
+
+/** Where paper isn't A4. */
+const LETTER_COUNTRIES: ReadonlySet<string> = new Set(['US', 'CA', 'MX', 'PH', 'CL', 'CO', 'VE'])
 
 /** Menu items that act on the document are forwarded to the focused window's renderer. */
 const sendCommand = (command: MenuCommand): void =>
@@ -192,6 +196,17 @@ void app.whenReady().then(async () => {
         defaultPath: suggestion,
         properties: ['showOverwriteConfirmation'],
       }),
+    pickExportTarget: (window, format, suggestion) =>
+      askWhereToSave(window, {
+        title: `Export as ${format.toUpperCase()}`,
+        filters: [{ name: format.toUpperCase(), extensions: [format] }],
+        defaultPath: suggestion,
+        properties: ['showOverwriteConfirmation'],
+      }),
+    paper: createPaper(
+      { BrowserWindow, session },
+      LETTER_COUNTRIES.has(app.getLocaleCountryCode()) ? 'Letter' : 'A4',
+    ),
     pickKeyFile: async (window, purpose) => {
       const filters = [{ name: 'PEM key', extensions: ['pem'] }]
       if (purpose === 'import') {

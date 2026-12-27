@@ -44,6 +44,7 @@ const api: CoWriteApi = {
   setRemoteImages: (allowed) => invoke(IpcChannel.setRemoteImages, allowed),
   readAsset: (path) => invoke(IpcChannel.readAsset, path),
   writeAsset: (path, bytes) => invoke(IpcChannel.writeAsset, path, bytes),
+  exportDocument: (format, html, title) => invoke(IpcChannel.exportDocument, format, html, title),
   openExternal: (url) => invoke(IpcChannel.openExternal, url),
   loadDocState: (ref) => invoke(IpcChannel.loadDocState, ref),
   storeDocState: (ref, state) => invoke(IpcChannel.storeDocState, ref, state),

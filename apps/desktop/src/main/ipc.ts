@@ -6,6 +6,9 @@ import {
   CredentialsSchema,
   DocRefSchema,
   DocStateSchema,
+  ExportFormatSchema,
+  ExportPageSchema,
+  ExportTitleSchema,
   ExternalUrlSchema,
   FileContentSchema,
   IpcChannel,
@@ -16,6 +19,7 @@ import {
   ServerUrlSchema,
   SpellcheckLanguagesSchema,
   type DocRef,
+  type ExportFormat,
   type FileMenuChoice,
   type OpenedFile,
   type ProjectChange,
@@ -33,6 +37,7 @@ import type {
 } from 'electron'
 import type { Worker } from 'node:worker_threads'
 import { z } from 'zod'
+import { exportName, writeExport, type Paper } from './export'
 import { fileMenuTemplate } from './file-menu'
 import {
   exportPrivateKey,
@@ -113,6 +118,13 @@ export interface IpcDeps {
     window: BrowserWindow | null,
     suggestion: string,
   ) => Promise<string | null>
+  /** Asks where to put an exported page, starting from `suggestion`; null if cancelled. */
+  readonly pickExportTarget: (
+    window: BrowserWindow | null,
+    format: Exclude<ExportFormat, 'print'>,
+    suggestion: string,
+  ) => Promise<string | null>
+  readonly paper: Paper
   /** Asks where to read a key from, or where to write one; null if cancelled. */
   readonly pickKeyFile: (
     window: BrowserWindow | null,
@@ -391,6 +403,24 @@ export function registerIpc(deps: IpcDeps): {
       const { root, file } = projectOf(event)
       if (file !== null) throw new Error('Open the folder first to add images to it')
       return writeProjectAsset(root, path, bytes)
+    },
+  )
+
+  handle(
+    IpcChannel.exportDocument,
+    z.tuple([ExportFormatSchema, ExportPageSchema, ExportTitleSchema]),
+    async (event, [format, html, title]) => {
+      if (format === 'print') return deps.paper.print(html)
+      const picked = await deps.pickExportTarget(
+        deps.windowFor(event.sender),
+        format,
+        join(projects.get(event.sender.id)?.root ?? '', exportName(title, format)),
+      )
+      if (!picked) return false
+      const write = async () =>
+        writeExport(picked, format, format === 'pdf' ? await deps.paper.pdf(html) : html)
+      await finish(write())
+      return true
     },
   )
 
