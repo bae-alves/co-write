@@ -79,6 +79,11 @@ export function createEditorIntents({ model, countWords, showSource, schedule }:
       withEditor((editor) => editor.revealLine(line, match))
     },
 
+    /** Keeps the source next to the preview. Does not show it if it is hidden. */
+    scrollToLine(line: number): void {
+      current?.scrollToLine(line)
+    },
+
     focus(): void {
       withEditor((editor) => editor.focus())
     },

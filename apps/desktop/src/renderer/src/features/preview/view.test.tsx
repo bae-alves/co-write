@@ -44,6 +44,96 @@ describe('PreviewView', () => {
     expect(scrolledInto).toEqual(['user-content-hello'])
   })
 
+  describe('scrolling with the source', () => {
+    // jsdom has no layout: every line of source is 100 px tall here.
+    const top = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop')
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return Number(this.dataset['line'] ?? 1) * 100 - 100 + 16
+        },
+      })
+    })
+    afterEach(() => {
+      if (top) Object.defineProperty(HTMLElement.prototype, 'offsetTop', top)
+    })
+
+    const markdown = 'one\n\nthree\n\nfive\n\nseven\n'
+    const page = () => screen.getByRole('document', { name: 'Preview' })
+    const scrollTo = (position: number) => {
+      page().scrollTop = position
+      fireEvent.scroll(page())
+    }
+
+    it('shows the line at the top of the source, also between blocks', () => {
+      act(() => previewIntents.textChanged(markdown))
+      act(() => previewIntents.followSource(5))
+      expect(page().scrollTop).toBe(400)
+      act(() => previewIntents.followSource(5.5))
+      expect(page().scrollTop).toBe(450)
+    })
+
+    it('moves the source when it is scrolled itself, and never its own page', () => {
+      const scrollSource = vi.spyOn(editorIntents, 'scrollToLine').mockReturnValue()
+      act(() => previewIntents.textChanged(markdown))
+      fireEvent.wheel(page())
+      const moved = vi.spyOn(page(), 'scrollTop', 'set')
+      moved.mockClear()
+      act(() => scrollTo(250))
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(3.5)
+      expect(moved).toHaveBeenCalledExactlyOnceWith(250) // by this test
+    })
+
+    it('does not jump back when only the leader changes', () => {
+      act(() => previewIntents.textChanged(markdown))
+      act(() => previewIntents.revealAnchor('x'))
+      page().scrollTop = 500 // the anchor, not reported yet
+      act(() => previewIntents.lead('source'))
+      expect(page().scrollTop).toBe(500)
+    })
+
+    it('stays at a followed anchor when the page is rendered right after', () => {
+      vi.useFakeTimers()
+      const scrollSource = vi.spyOn(editorIntents, 'scrollToLine').mockReturnValue()
+      Element.prototype.scrollIntoView = () => (page().scrollTop = 400)
+      act(() => previewIntents.textChanged(markdown + '\n# x'))
+      act(() => previewIntents.revealAnchor('x'))
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(5) // without waiting for a scroll event
+      act(() => {
+        previewIntents.textChanged(markdown + '\n# x\n')
+        vi.runAllTimers()
+      })
+      expect(page().scrollTop).toBe(400)
+      vi.useRealTimers()
+    })
+
+    it.each(['wheel', 'pointerDown', 'keyDown'] as const)('takes the lead on %s', (event) => {
+      const scrollSource = vi.spyOn(editorIntents, 'scrollToLine').mockReturnValue()
+      act(() => previewIntents.textChanged(markdown))
+      act(() => scrollTo(200))
+      expect(scrollSource).not.toHaveBeenCalled()
+      fireEvent[event](page())
+      act(() => scrollTo(300))
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(4)
+    })
+
+    it('stays at the same place when the page is rendered again', () => {
+      vi.useFakeTimers()
+      vi.spyOn(editorIntents, 'scrollToLine').mockReturnValue()
+      act(() => previewIntents.textChanged(markdown))
+      fireEvent.wheel(page())
+      act(() => scrollTo(400))
+      page().scrollTop = 0 // as if the new page were laid out differently
+      act(() => {
+        previewIntents.textChanged(markdown + '\nnine')
+        vi.runAllTimers()
+      })
+      expect(page().scrollTop).toBe(400)
+      vi.useRealTimers()
+    })
+  })
+
   describe('double-click', () => {
     const markdown = '# Hello\n\n- one\n- two\n\n[a link](b.md)\n\n$$\nx\n$$\n'
     const setup = () => {

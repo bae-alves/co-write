@@ -9,6 +9,7 @@ import { useSettings } from '@/features/settings/model'
 import { applyEditorSettings, markdownEditorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
 import { linkAt } from '@/kit/source-links'
+import { topLine } from '@/kit/source-scroll'
 import { documentIntents } from './intent'
 import { isOpen, isRemoteOpen, useDocument } from './model'
 
@@ -19,8 +20,7 @@ function followScroll() {
     scroll(_event, view) {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop)
-        previewIntents.followSource(view.state.doc.lineAt(block.from).number)
+        previewIntents.followSource(topLine(view))
       })
     },
   })
@@ -38,6 +38,8 @@ const followLinks = CodeMirror.domEventHandlers({
     return true
   },
 })
+
+const lead = () => previewIntents.lead('source')
 
 /** The source column: CodeMirror bound to the open document's Y.Text. */
 export function SourceView() {
@@ -66,6 +68,7 @@ export function SourceView() {
           followScroll(),
           followLinks,
           CodeMirror.updateListener.of((update) => {
+            if (update.selectionSet) lead()
             if (update.docChanged || update.selectionSet) {
               editorIntents.changed({ text: update.docChanged })
             }
@@ -76,6 +79,7 @@ export function SourceView() {
     view.current = editor
     editor.focus()
     const detach = editorIntents.attach(createEditorHandle(editor))
+    previewIntents.sourceOpened()
     return () => {
       detach()
       view.current = null
@@ -104,7 +108,16 @@ export function SourceView() {
       </Placeholder>
     )
   }
-  return <div ref={host} className="min-h-0 flex-1 overflow-hidden" aria-label="Source" />
+  return (
+    <div
+      ref={host}
+      className="min-h-0 flex-1 overflow-hidden"
+      aria-label="Source"
+      onWheelCapture={lead}
+      onPointerDownCapture={lead}
+      onKeyDownCapture={lead}
+    />
+  )
 }
 
 function Placeholder({ children }: { children: ReactNode }) {

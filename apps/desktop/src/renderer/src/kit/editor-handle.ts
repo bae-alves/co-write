@@ -2,6 +2,7 @@ import type { MenuCommand } from '@co-write/shared'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, type Command } from '@codemirror/view'
 import { openReplacePanel } from './codemirror'
+import { scrollToLine } from './source-scroll'
 
 /** Commands from the catalog that act on the editor itself. */
 export type EditorCommand = Extract<MenuCommand, 'find' | 'replace' | 'go-to-line'>
@@ -26,6 +27,8 @@ export interface EditorHandle {
   run(command: EditorCommand): void
   /** Moves the cursor to `line` and scrolls it into view; with `match`, selects it. */
   revealLine(line: number, match?: { readonly col: number; readonly length: number }): void
+  /** Scrolls `line` (12.5: halfway down line 12) to the top, leaving cursor and focus alone. */
+  scrollToLine(line: number): void
   focus(): void
   position(): EditorPosition
   text(): string
@@ -48,6 +51,7 @@ export function createEditorHandle(view: EditorView): EditorHandle {
       })
       view.focus()
     },
+    scrollToLine: (line) => scrollToLine(view, line),
     focus: () => view.focus(),
     position() {
       const { doc, selection } = view.state

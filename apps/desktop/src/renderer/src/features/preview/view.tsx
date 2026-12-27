@@ -1,8 +1,10 @@
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
-import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
+import { lineAt, topOf, type Anchor } from '@/kit/scroll-map'
+import { previewIntents } from './intent'
 import { usePreview } from './model'
 
 /** Links never navigate the app window; the ones that lead somewhere are followed. */
@@ -20,6 +22,20 @@ function goToSource(event: MouseEvent) {
   if (line && !clicked.closest('a')) editorIntents.revealLine(Number(line))
 }
 
+/** Space left above a block that is scrolled to the top. */
+const MARGIN_PX = 16
+
+/** Where the page shows each line that starts a block, and the end of the last of `lines`. */
+function anchorsOf(page: HTMLElement, lines: number): Anchor[] {
+  const blocks = [...page.querySelectorAll<HTMLElement>('[data-line]')].map((block) => ({
+    line: Number(block.dataset['line']),
+    top: Math.max(0, block.offsetTop - MARGIN_PX),
+  }))
+  return [{ line: 1, top: 0 }, ...blocks, { line: lines + 1, top: page.scrollHeight }]
+}
+
+const lead = () => previewIntents.lead('preview')
+
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
@@ -28,23 +44,35 @@ export function PreviewView() {
   const tree = state.tag === 'rendered' ? state.tree : null
   const content = useMemo(() => tree && toJsxRuntime(tree, { Fragment, jsx, jsxs }), [tree])
 
-  const anchorLine = state.tag === 'rendered' ? state.anchorLine : 1
-  useEffect(() => {
-    const container = scroller.current
-    if (!container) return
-    if (anchorLine <= 1) {
-      container.scrollTo({ top: 0 })
-      return
+  const lines = tree?.position?.end.line ?? 1
+  const { anchorLine, leader } =
+    state.tag === 'rendered' ? state : { anchorLine: 1, leader: 'source' }
+  const shown = useRef<{ content: typeof content; line: number } | null>(null)
+  useLayoutEffect(() => {
+    const page = scroller.current
+    const { current } = shown
+    shown.current = { content, line: anchorLine }
+    if (!page) return
+    if (current && current.content === content) {
+      // The reader scrolled this page here, or it is here already.
+      if (leader === 'preview' || current.line === anchorLine) return
     }
-    const blocks = [...container.querySelectorAll<HTMLElement>('[data-line]')]
-    const target = blocks.filter((el) => Number(el.dataset['line']) <= anchorLine).pop()
-    if (target) container.scrollTo({ top: target.offsetTop - 16 })
-  }, [anchorLine, content])
+    page.scrollTop = topOf(anchorsOf(page, lines), anchorLine)
+  }, [anchorLine, leader, content, lines])
+
+  // At once, not in the next frame: the page may be rendered again before that.
+  const report = () => {
+    const page = scroller.current
+    if (page) previewIntents.followPreview(lineAt(anchorsOf(page, lines), page.scrollTop))
+  }
 
   const target = state.tag === 'rendered' ? state.target : null
+  const reveal = useEffectEvent((id: string) => {
+    scroller.current?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView()
+    report()
+  })
   useEffect(() => {
-    if (!target) return
-    scroller.current?.querySelector(`#${CSS.escape(target.id)}`)?.scrollIntoView()
+    if (target) reveal(target.id)
   }, [target])
 
   if (state.tag === 'empty') {
@@ -61,10 +89,14 @@ export function PreviewView() {
       className="relative min-h-0 flex-1 overflow-y-auto"
       onClick={followLink}
       onDoubleClick={goToSource}
+      onScroll={report}
+      onWheelCapture={lead}
+      onPointerDownCapture={lead}
+      onKeyDownCapture={lead}
       aria-label="Preview"
       role="document"
     >
-      <article className="prose-wolfrose">{content}</article>
+      <article className="prose-wolfrose pb-[40vh]">{content}</article>
     </div>
   )
 }

@@ -6,17 +6,19 @@ import { usePreview } from './model'
 function setup({ loadGrammars = async () => false } = {}) {
   const pending: (() => void)[] = []
   const render = vi.fn(renderMarkdown)
+  const scrollSource = vi.fn()
   const intents = createPreviewIntents({
     model: usePreview,
     render,
     loadGrammars,
+    scrollSource,
     schedule: (task) => {
       pending.push(task)
       return () => pending.splice(pending.indexOf(task), 1)
     },
   })
   const flush = () => pending.splice(0).forEach((task) => task())
-  return { intents, flush, pending, render, state: () => usePreview.getState().state }
+  return { intents, flush, pending, render, scrollSource, state: () => usePreview.getState().state }
 }
 
 beforeEach(() => {
@@ -51,6 +53,103 @@ describe('preview intents', () => {
     intents.textChanged('b')
     flush()
     expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 12 })
+  })
+
+  describe('scrolling together', () => {
+    it('ignores the preview while the source leads', () => {
+      const { intents, scrollSource, state } = setup()
+      intents.textChanged('a')
+      intents.followSource(12)
+      intents.followPreview(11.8) // the preview scrolling to line 12 reports back
+      expect(scrollSource).not.toHaveBeenCalled()
+      expect(state()).toMatchObject({ anchorLine: 12, leader: 'source' })
+    })
+
+    it('ignores the source once the preview leads', () => {
+      const { intents, scrollSource, state } = setup()
+      intents.textChanged('a')
+      intents.lead('preview')
+      intents.followPreview(30)
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(30)
+      intents.followSource(29.7)
+      expect(state()).toMatchObject({ anchorLine: 30, leader: 'preview' })
+    })
+
+    it('hands the lead back when the source is used again', () => {
+      const { intents, scrollSource, state } = setup()
+      intents.textChanged('a')
+      intents.lead('preview')
+      intents.followPreview(30)
+      intents.lead('source')
+      intents.followSource(5)
+      intents.followPreview(5.1)
+      expect(scrollSource).toHaveBeenCalledOnce()
+      expect(state()).toMatchObject({ anchorLine: 5, leader: 'source' })
+    })
+
+    it('settles when both sides answer every scroll, wherever they really end up', () => {
+      const { intents, scrollSource, state } = setup()
+      intents.textChanged('a')
+      scrollSource.mockImplementation((line: number) => intents.followSource(line - 3))
+      const stop = usePreview.subscribe(() => intents.followPreview(99))
+      intents.followSource(12)
+      expect(state()).toMatchObject({ anchorLine: 12 })
+      stop()
+      intents.lead('preview')
+      intents.followPreview(40)
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(40)
+      expect(state()).toMatchObject({ anchorLine: 40 })
+    })
+
+    it('keeps the leader and the place when the text changes', () => {
+      const { intents, flush, state } = setup()
+      intents.textChanged('a')
+      intents.lead('preview')
+      intents.followPreview(30)
+      intents.textChanged('b')
+      flush()
+      expect(state()).toMatchObject({ anchorLine: 30, leader: 'preview' })
+    })
+
+    it('lets a followed anchor move the source too', () => {
+      const { intents, scrollSource } = setup()
+      intents.textChanged('# a')
+      intents.revealAnchor('a')
+      intents.followPreview(8)
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(8)
+    })
+
+    it('brings a source that opens later to where the preview already is', () => {
+      const { intents, scrollSource } = setup()
+      intents.sourceOpened()
+      intents.textChanged('# a')
+      intents.sourceOpened()
+      expect(scrollSource).not.toHaveBeenCalled()
+      intents.revealAnchor('a')
+      intents.followPreview(8)
+      scrollSource.mockClear()
+      intents.sourceOpened()
+      expect(scrollSource).toHaveBeenCalledExactlyOnceWith(8)
+    })
+
+    it('starts each document at the top with the source leading', () => {
+      const { intents, state } = setup()
+      intents.textChanged('a')
+      intents.lead('preview')
+      intents.followPreview(30)
+      intents.clear()
+      intents.textChanged('b')
+      expect(state()).toMatchObject({ anchorLine: 1, leader: 'source' })
+    })
+
+    it('has nothing to scroll without a document', () => {
+      const { intents, scrollSource, state } = setup()
+      intents.lead('preview')
+      intents.followPreview(3)
+      intents.followSource(3)
+      expect(scrollSource).not.toHaveBeenCalled()
+      expect(state()).toEqual({ tag: 'empty' })
+    })
   })
 
   it('jumps to an anchor, again each time it is asked to', () => {

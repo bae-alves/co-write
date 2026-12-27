@@ -1,32 +1,49 @@
+import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
-import { usePreview } from './model'
+import { usePreview, type Side } from './model'
 
 export interface PreviewDeps {
   readonly model: typeof usePreview
   readonly render: typeof renderMarkdown
   readonly loadGrammars: typeof loadGrammars
+  /** Scrolls the source so that `line` is at its top. */
+  readonly scrollSource: (line: number) => void
   /** Runs `task` after `ms`; returns a cancel function. */
   readonly schedule: (task: () => void, ms: number) => () => void
 }
 
 const RENDER_DELAY_MS = 120
 
-export function createPreviewIntents({ model, render, loadGrammars, schedule }: PreviewDeps) {
+export function createPreviewIntents({
+  model,
+  render,
+  loadGrammars,
+  scrollSource,
+  schedule,
+}: PreviewDeps) {
   let cancelPending: (() => void) | null = null
   let latest = ''
 
   const renderNow = () => {
     cancelPending = null
     const state = model.getState().state
-    const { anchorLine, target } =
-      state.tag === 'rendered' ? state : { anchorLine: 1, target: null }
+    const kept =
+      state.tag === 'rendered' ? state : { anchorLine: 1, leader: 'source' as const, target: null }
     const tree = render(latest)
-    model.getState().go({ tag: 'rendered', tree, anchorLine, target })
+    model.getState().go({ ...kept, tag: 'rendered', tree })
     // Code shows plain until its grammar is there. A render that is already waiting will do.
     void loadGrammars(tree).then((loaded) => {
       if (loaded && !cancelPending && model.getState().state.tag === 'rendered') renderNow()
     })
+  }
+
+  /** Takes `line` as the place to show, if `side` leads. */
+  const follow = (side: Side, line: number): boolean => {
+    const state = model.getState().state
+    if (state.tag !== 'rendered' || state.leader !== side || state.anchorLine === line) return false
+    model.getState().go({ ...state, anchorLine: line })
+    return true
   }
 
   return {
@@ -37,18 +54,37 @@ export function createPreviewIntents({ model, render, loadGrammars, schedule }: 
       cancelPending ??= schedule(renderNow, RENDER_DELAY_MS)
     },
 
-    /** The editor scrolled; keep the matching part of the preview in view. */
-    followSource(line: number): void {
+    /**
+     * The reader turned to this column (wheel, pointer, key or cursor), so the other one follows it.
+     * Scroll events alone can't tell: following causes them too, as does a change of the text.
+     */
+    lead(leader: Side): void {
       const state = model.getState().state
-      if (state.tag !== 'rendered' || state.anchorLine === line) return
-      model.getState().go({ ...state, anchorLine: line })
+      if (state.tag !== 'rendered' || state.leader === leader) return
+      model.getState().go({ ...state, leader })
+    },
+
+    /** The source scrolled; the preview follows if the source leads. */
+    followSource(line: number): void {
+      follow('source', line)
+    },
+
+    /** The preview scrolled; the source follows if the preview leads. */
+    followPreview(line: number): void {
+      if (follow('preview', line)) scrollSource(line)
+    },
+
+    /** The source editor is there now. The preview may have moved on without it, to an anchor. */
+    sourceOpened(): void {
+      const state = model.getState().state
+      if (state.tag === 'rendered' && state.leader === 'preview') scrollSource(state.anchorLine)
     },
 
     /** Scrolls to the heading or footnote with this id (as links write it, unprefixed). */
     revealAnchor(id: string): void {
       const state = model.getState().state
       if (state.tag !== 'rendered') return
-      model.getState().go({ ...state, target: { id: `${ID_PREFIX}${id}` } })
+      model.getState().go({ ...state, leader: 'preview', target: { id: `${ID_PREFIX}${id}` } })
     },
 
     clear(): void {
@@ -64,6 +100,7 @@ export const previewIntents = createPreviewIntents({
   model: usePreview,
   render: renderMarkdown,
   loadGrammars,
+  scrollSource: (line) => editorIntents.scrollToLine(line),
   schedule: (task, ms) => {
     const timer = setTimeout(task, ms)
     return () => clearTimeout(timer)
