@@ -1,14 +1,6 @@
+import type { DiagramKind, Drawing } from '@/kit/diagrams'
 import { plantUmlError } from '@/kit/plantuml'
 import { svgDataUrl } from '@/kit/svg'
-
-export type DiagramKind = 'mermaid' | 'plantuml'
-
-/** A diagram as an image. */
-export interface Drawing {
-  readonly url: string
-  readonly width: number
-  readonly height: number
-}
 
 export interface DiagramRepository {
   /** Draws a diagram. Rejects with what is wrong with it, for its author to read. */
