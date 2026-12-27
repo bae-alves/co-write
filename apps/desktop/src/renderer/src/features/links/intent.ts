@@ -3,6 +3,7 @@ import { useDocument } from '@/features/document/model'
 import { previewIntents } from '@/features/preview/intent'
 import { projectIntents } from '@/features/project/intent'
 import { useProject } from '@/features/project/model'
+import { hasFile } from '@/kit/file-tree'
 import { resolveLink } from '@/kit/links'
 import { linksRepository, type LinksRepository } from './repository'
 
@@ -15,11 +16,6 @@ export interface LinksDeps {
   readonly revealAnchor: (id: string) => void
 }
 
-const lists = (nodes: readonly FileNode[], path: string): boolean =>
-  nodes.some((node) =>
-    node.kind === 'file' ? node.path === path : lists(node.children ?? [], path),
-  )
-
 /** Follows links in the open document, from the preview or the source. No state of its own. */
 export function createLinkIntents(deps: LinksDeps) {
   return {
@@ -30,7 +26,7 @@ export function createLinkIntents(deps: LinksDeps) {
         case 'anchor':
           return deps.revealAnchor(target.id)
         case 'file':
-          if (!lists(deps.files(), target.path)) return
+          if (!hasFile(deps.files(), target.path)) return
           await deps.openFile(target.path)
           if (target.id) deps.revealAnchor(target.id)
           return

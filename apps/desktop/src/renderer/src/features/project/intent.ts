@@ -2,6 +2,7 @@ import type { FileNode, ProjectChange, ProjectInfo } from '@co-write/shared'
 import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
+import { hasFile } from '@/kit/file-tree'
 import { useProject, type Project } from './model'
 import { projectRepository, type ProjectRepository } from './repository'
 
@@ -75,8 +76,15 @@ export function createProjectIntents({
       show(info)
       if (info.file) {
         hideFiles()
-        await this.openFile(info.file)
+        return this.openFile(info.file)
       }
+      const file = repository.rememberedFile()
+      if (file && hasFile(info.tree, file)) await documents.openLocal(file)
+    },
+
+    /** The window is about to reload or close: `restore` opens this file again after a reload. */
+    rememberOpenFile(): void {
+      repository.rememberFile(openPath())
     },
 
     /** File mode → folder mode: the folder around the open file, keeping the file open. */

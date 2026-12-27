@@ -12,7 +12,13 @@ export interface ProjectRepository {
   /** Moves the file to the system trash. */
   trashFile(path: string): Promise<void>
   onChange(listener: (change: ProjectChange) => void): () => void
+  /** The file to open again if this window reloads. */
+  rememberFile(path: string | null): void
+  rememberedFile(): string | null
 }
+
+/** In sessionStorage: it belongs to this window and is gone once that closes. */
+const OPEN_FILE_KEY = 'co-write.open-file'
 
 const noop = () => {}
 
@@ -29,6 +35,11 @@ export function createProjectRepository(): ProjectRepository {
     createFile: (path) => api().createFile(path),
     trashFile: (path) => api().trashFile(path),
     onChange: (listener) => desktopApi()?.onProjectChanged(listener) ?? noop,
+    rememberFile(path) {
+      if (path === null) sessionStorage.removeItem(OPEN_FILE_KEY)
+      else sessionStorage.setItem(OPEN_FILE_KEY, path)
+    },
+    rememberedFile: () => sessionStorage.getItem(OPEN_FILE_KEY),
   }
 }
 

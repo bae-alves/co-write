@@ -6,6 +6,7 @@ import { SourceView } from '@/features/document/view'
 import { PreviewView } from '@/features/preview/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
 import { settingsIntents } from '@/features/settings/intent'
+import { projectIntents } from '@/features/project/intent'
 import { FilesView } from '@/features/project/view'
 import { SharedDocsView } from '@/features/shared-docs/view'
 import { WindowTitle, Workbench } from '@/features/workbench/view'
@@ -19,7 +20,10 @@ export function App() {
     // The account needs to know how the server signs people in, so it waits for the first check.
     void serverStatusIntents.start().then(() => accountIntents.restore())
     // The window is going away: write the open document's draft now, not after the persist delay.
-    const flush = () => void documentIntents.close()
+    const flush = () => {
+      projectIntents.rememberOpenFile()
+      void documentIntents.close()
+    }
     window.addEventListener('beforeunload', flush)
     const stopCommands = commandIntents.listen()
     const stopSettings = settingsIntents.start()

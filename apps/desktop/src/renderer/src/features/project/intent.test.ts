@@ -25,6 +25,8 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     createFile: vi.fn(async () => {}),
     trashFile: vi.fn(async () => {}),
     onChange: vi.fn(() => () => {}),
+    rememberFile: vi.fn(),
+    rememberedFile: vi.fn(() => null),
     ...overrides,
   }
   const documents = {
@@ -91,6 +93,36 @@ describe('project intents', () => {
     const { intents } = setup({ current: async () => info })
     await intents.restore()
     expect(state()).toMatchObject({ tag: 'open', name: 'notes' })
+  })
+
+  it('opens the file again that was open before a reload, leaving the columns as they are', async () => {
+    const { intents, documents, revealSource } = setup({
+      current: async () => info,
+      rememberedFile: () => 'docs/a.md',
+    })
+    await intents.restore()
+    expect(documents.openLocal).toHaveBeenCalledExactlyOnceWith('docs/a.md')
+    expect(revealSource).not.toHaveBeenCalled()
+  })
+
+  it('does not open a remembered file that is gone, or without a folder', async () => {
+    const gone = setup({ current: async () => info, rememberedFile: () => 'docs/gone.md' })
+    await gone.intents.restore()
+    expect(gone.documents.openLocal).not.toHaveBeenCalled()
+    useProject.setState(useProject.getInitialState(), true)
+    const none = setup({ rememberedFile: () => 'docs/a.md' })
+    await none.intents.restore()
+    expect(none.documents.openLocal).not.toHaveBeenCalled()
+  })
+
+  it('remembers the open local file, or that there is none', () => {
+    const { intents, repository, openPath } = setup()
+    openPath.mockReturnValue('docs/a.md')
+    intents.rememberOpenFile()
+    expect(repository.rememberFile).toHaveBeenLastCalledWith('docs/a.md')
+    openPath.mockReturnValue(null)
+    intents.rememberOpenFile()
+    expect(repository.rememberFile).toHaveBeenLastCalledWith(null)
   })
 
   it('file mode: shows only the file, with the files column hidden', async () => {
