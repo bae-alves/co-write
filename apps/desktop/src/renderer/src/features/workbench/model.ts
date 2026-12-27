@@ -4,6 +4,7 @@ export type Column = 'files' | 'source' | 'preview'
 
 export type DialogKind =
   | 'new-file'
+  | 'settings'
   | 'new-shared'
   | 'share'
   | 'sign-in'

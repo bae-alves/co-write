@@ -26,6 +26,7 @@ export const COMMANDS = [
   },
   { id: 'new-file', label: 'New File…', menu: 'file', group: 'open', accelerator: 'Ctrl+N' },
   { id: 'save', label: 'Save', menu: 'file', group: 'save', accelerator: 'Ctrl+S' },
+  { id: 'settings', label: 'Settings…', menu: 'file', group: 'settings', accelerator: 'Ctrl+,' },
   { id: 'close-file', label: 'Close File', menu: 'file', group: 'close', accelerator: 'Ctrl+W' },
   {
     id: 'undo',
@@ -65,6 +66,13 @@ export const COMMANDS = [
     menu: 'view',
     group: 'columns',
     accelerator: 'Ctrl+Shift+V',
+  },
+  {
+    id: 'toggle-wrap',
+    label: 'Wrap Long Lines',
+    menu: 'view',
+    group: 'editor',
+    accelerator: 'Alt+Z',
   },
   { id: 'go-to-line', label: 'Go to Line…', menu: 'go', group: 'line', accelerator: 'Ctrl+G' },
 ] as const satisfies readonly CommandSpec[]

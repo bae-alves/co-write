@@ -4,7 +4,8 @@ import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { editorIntents } from '@/features/editor/intent'
 import { previewIntents } from '@/features/preview/intent'
-import { DEFAULT_EDITOR_SETTINGS, markdownEditorExtensions } from '@/kit/codemirror'
+import { useSettings } from '@/features/settings/model'
+import { applyEditorSettings, markdownEditorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
 import { documentIntents } from './intent'
 import { isOpen, isRemoteOpen, useDocument } from './model'
@@ -32,6 +33,7 @@ export function SourceView() {
 
   const session = isOpen(state) ? state.session : null
   const readOnly = isRemoteOpen(state) && state.role === 'viewer'
+  const settings = useSettings((s) => s.state.settings)
 
   useEffect(() => {
     const binding = session === null ? null : documentIntents.binding()
@@ -41,7 +43,7 @@ export function SourceView() {
       state: EditorState.create({
         doc: binding.ytext.toString(),
         extensions: [
-          markdownEditorExtensions(DEFAULT_EDITOR_SETTINGS),
+          markdownEditorExtensions(useSettings.getState().state.settings),
           yCollab(binding.ytext, binding.awareness, { undoManager: binding.undoManager }),
           // yCollab only handles native historyUndo/Redo input events, which Chromium never fires for CodeMirror.
           keymap.of(yUndoManagerKeymap),
@@ -70,6 +72,10 @@ export function SourceView() {
       effects: editable.current.reconfigure(EditorState.readOnly.of(readOnly)),
     })
   }, [readOnly, session])
+
+  useEffect(() => {
+    if (view.current) applyEditorSettings(view.current, settings)
+  }, [settings])
 
   if (state.tag === 'empty') {
     return <Placeholder>Open a file on the left, or create one.</Placeholder>

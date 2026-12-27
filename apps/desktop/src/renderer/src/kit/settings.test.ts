@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS, readSettings, withChange } from './settings'
+
+describe('readSettings', () => {
+  it.each([null, undefined, 42, 'x', [], {}])('falls back to the defaults for %j', (raw) => {
+    expect(readSettings(raw)).toEqual(DEFAULT_SETTINGS)
+  })
+
+  it('keeps every good value and replaces only the bad ones', () => {
+    expect(readSettings({ fontSize: 20, tabSize: 'wide', wrap: false, unknown: 1 })).toEqual({
+      ...DEFAULT_SETTINGS,
+      fontSize: 20,
+      wrap: false,
+    })
+  })
+
+  it.each([7, 33, 14.5, Number.NaN])('refuses a font size of %s', (fontSize) => {
+    expect(readSettings({ fontSize }).fontSize).toBe(DEFAULT_SETTINGS.fontSize)
+  })
+})
+
+describe('withChange', () => {
+  it('applies a valid change', () => {
+    expect(withChange(DEFAULT_SETTINGS, { tabSize: 4 })).toEqual({
+      ...DEFAULT_SETTINGS,
+      tabSize: 4,
+    })
+  })
+
+  it('refuses an invalid one as a whole', () => {
+    expect(withChange(DEFAULT_SETTINGS, { tabSize: 0, wrap: false })).toBeNull()
+  })
+})

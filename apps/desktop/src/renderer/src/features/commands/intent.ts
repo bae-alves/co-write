@@ -3,6 +3,7 @@ import { documentIntents } from '@/features/document/intent'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { projectIntents } from '@/features/project/intent'
+import { settingsIntents } from '@/features/settings/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { commandsRepository, type CommandsRepository } from './repository'
 
@@ -47,6 +48,7 @@ export const commandIntents = createCommandIntents({
     'open-folder': () => void projectIntents.openFolder(),
     'new-file': () => workbenchIntents.openDialog('new-file'),
     save: () => void documentIntents.save(),
+    settings: () => workbenchIntents.openDialog('settings'),
     'close-file': () =>
       void closeFile({
         somethingOpen: () => useDocument.getState().state.tag !== 'empty',
@@ -61,5 +63,6 @@ export const commandIntents = createCommandIntents({
     'toggle-files': () => workbenchIntents.toggle('files'),
     'toggle-source': () => workbenchIntents.toggle('source'),
     'toggle-preview': () => workbenchIntents.toggle('preview'),
+    'toggle-wrap': () => settingsIntents.toggle('wrap'),
   },
 })

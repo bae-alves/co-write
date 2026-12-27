@@ -4,24 +4,20 @@ import { searchPanelOpen } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  applyEditorSettings,
-  DEFAULT_EDITOR_SETTINGS,
-  markdownEditorExtensions,
-  type EditorSettings,
-} from './codemirror'
+import { applyEditorSettings, markdownEditorExtensions } from './codemirror'
+import { DEFAULT_SETTINGS, type Settings } from './settings'
 
 let view: EditorView
 
 /** An editor holding `text`, where each `|` marks a cursor. */
-function open(text: string, settings: Partial<EditorSettings> = {}) {
+function open(text: string, settings: Partial<Settings> = {}) {
   const parts = text.split('|')
   const cursors = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('').length)
   view = new EditorView({
     parent: document.body,
     state: EditorState.create({
       doc: parts.join(''),
-      extensions: markdownEditorExtensions({ ...DEFAULT_EDITOR_SETTINGS, ...settings }),
+      extensions: markdownEditorExtensions({ ...DEFAULT_SETTINGS, ...settings }),
     }),
   })
   if (cursors.length > 0) {
@@ -178,10 +174,7 @@ describe('search', () => {
       parent: document.body,
       state: EditorState.create({
         doc: 'a',
-        extensions: [
-          markdownEditorExtensions(DEFAULT_EDITOR_SETTINGS),
-          EditorState.readOnly.of(true),
-        ],
+        extensions: [markdownEditorExtensions(DEFAULT_SETTINGS), EditorState.readOnly.of(true)],
       }),
     })
     press('h', 72, { ctrlKey: true })
@@ -209,7 +202,7 @@ describe('settings', () => {
     expect(lineNumbers()).not.toBeNull()
     expect(view.contentDOM.getAttribute('spellcheck')).toBe('true')
     applyEditorSettings(view, {
-      ...DEFAULT_EDITOR_SETTINGS,
+      ...DEFAULT_SETTINGS,
       fontSize: 18,
       wrap: false,
       lineNumbers: false,

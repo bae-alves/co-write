@@ -5,6 +5,7 @@ import { documentIntents } from '@/features/document/intent'
 import { SourceView } from '@/features/document/view'
 import { PreviewView } from '@/features/preview/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
+import { settingsIntents } from '@/features/settings/intent'
 import { FilesView } from '@/features/project/view'
 import { SharedDocsView } from '@/features/shared-docs/view'
 import { Workbench } from '@/features/workbench/view'
@@ -21,9 +22,11 @@ export function App() {
     const flush = () => void documentIntents.close()
     window.addEventListener('beforeunload', flush)
     const stopCommands = commandIntents.listen()
+    const stopSettings = settingsIntents.start()
     return () => {
       window.removeEventListener('beforeunload', flush)
       stopCommands()
+      stopSettings()
     }
   }, [])
 

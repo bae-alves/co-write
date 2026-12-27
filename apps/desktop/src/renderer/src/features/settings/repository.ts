@@ -1,0 +1,44 @@
+import type { Settings } from '@/kit/settings'
+
+export interface SettingsRepository {
+  /** Whatever was stored last, unchecked; null if nothing (readable) was. */
+  load(): unknown
+  store(settings: Settings): void
+  /** Another window stored settings. Returns an unsubscribe function. */
+  onChange(listener: (raw: unknown) => void): () => void
+}
+
+const KEY = 'co-write.settings'
+
+/** Settings are per machine; they live in the renderer's localStorage, shared by all windows. */
+export function createSettingsRepository(storage: Storage | undefined): SettingsRepository {
+  const load = (): unknown => {
+    try {
+      return JSON.parse(storage?.getItem(KEY) ?? 'null')
+    } catch {
+      return null
+    }
+  }
+  return {
+    load,
+    store(settings) {
+      try {
+        storage?.setItem(KEY, JSON.stringify(settings))
+      } catch {
+        // They still apply until the window closes.
+      }
+    },
+    onChange(listener) {
+      // Fires only in the windows that did not write; a null key means everything was cleared.
+      const onStorage = ({ key }: StorageEvent) => {
+        if (key === KEY || key === null) listener(load())
+      }
+      window.addEventListener('storage', onStorage)
+      return () => window.removeEventListener('storage', onStorage)
+    },
+  }
+}
+
+export const settingsRepository = createSettingsRepository(
+  typeof localStorage === 'undefined' ? undefined : localStorage,
+)

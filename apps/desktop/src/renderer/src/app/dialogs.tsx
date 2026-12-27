@@ -8,6 +8,7 @@ import { isRemoteOpen, useDocument } from '@/features/document/model'
 import { projectIntents } from '@/features/project/intent'
 import { serverStatusIntents } from '@/features/server-status/intent'
 import { instanceOf, useServerStatus } from '@/features/server-status/model'
+import { SettingsFields } from '@/features/settings/view'
 import { sharedDocsIntents } from '@/features/shared-docs/intent'
 import { useSharedDocs, useTrash } from '@/features/shared-docs/model'
 import { workbenchIntents } from '@/features/workbench/intent'
@@ -47,6 +48,23 @@ export function Dialogs() {
           }
         >
           <Field label="File name" name="name" placeholder="notes/idea.md" autoFocus required />
+        </Dialog>
+      )
+
+    case 'settings':
+      return (
+        <Dialog
+          {...common}
+          title="Settings"
+          description="They apply at once, on this machine only."
+          onSubmit={close}
+          actions={
+            <Button size="sm" type="submit">
+              Done
+            </Button>
+          }
+        >
+          <SettingsFields />
         </Dialog>
       )
 

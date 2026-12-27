@@ -32,6 +32,7 @@ import {
   rectangularSelection,
 } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
+import type { Settings } from './settings'
 
 /** WolfRose Dark, from the VS Code theme's `colors`. */
 const palette = {
@@ -175,30 +176,9 @@ const wolfRoseHighlight = HighlightStyle.define([
   },
 ])
 
-/** What the user can change about the editor. */
-export interface EditorSettings {
-  /** Pixels. */
-  readonly fontSize: number
-  readonly tabSize: number
-  /** Indent with spaces rather than a tab. */
-  readonly insertSpaces: boolean
-  readonly wrap: boolean
-  readonly lineNumbers: boolean
-  readonly spellcheck: boolean
-}
-
-export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
-  fontSize: 14,
-  tabSize: 2,
-  insertSpaces: true,
-  wrap: true,
-  lineNumbers: true,
-  spellcheck: true,
-}
-
 const settingsCompartment = new Compartment()
 
-function settingsExtensions(settings: EditorSettings): Extension[] {
+function settingsExtensions(settings: Settings): Extension[] {
   return [
     EditorView.editorAttributes.of({ style: `font-size: ${settings.fontSize}px` }),
     // CodeMirror turns the browser's spellcheck off by default.
@@ -211,7 +191,7 @@ function settingsExtensions(settings: EditorSettings): Extension[] {
 }
 
 /** Applies changed settings to an open editor; text, cursors and history stay as they are. */
-export function applyEditorSettings(view: EditorView, settings: EditorSettings): void {
+export function applyEditorSettings(view: EditorView, settings: Settings): void {
   view.dispatch({ effects: settingsCompartment.reconfigure(settingsExtensions(settings)) })
 }
 
@@ -260,7 +240,7 @@ const dropUnusedCloser = EditorView.inputHandler.of((view, _from, _to, text) => 
 })
 
 /** Everything the Markdown editor needs except the Yjs binding (added per document). */
-export function markdownEditorExtensions(settings: EditorSettings): Extension[] {
+export function markdownEditorExtensions(settings: Settings): Extension[] {
   return [
     settingsCompartment.of(settingsExtensions(settings)),
     foldGutter(),

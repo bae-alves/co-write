@@ -88,6 +88,8 @@ describe('commandItems', () => {
       'toggle-files',
       'toggle-source',
       'toggle-preview',
+      'separator',
+      'toggle-wrap',
     ])
   })
 })

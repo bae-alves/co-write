@@ -42,6 +42,8 @@ describe('command catalog', () => {
     ['find', 'edit', 'Ctrl+F'],
     ['replace', 'edit', 'Ctrl+H'],
     ['go-to-line', 'go', 'Ctrl+G'],
+    ['settings', 'file', 'Ctrl+,'],
+    ['toggle-wrap', 'view', 'Alt+Z'],
   ] as const)('puts %s in the %s menu', (id, menu, accelerator) => {
     expect(commandById(id)).toMatchObject({ menu, accelerator })
   })
