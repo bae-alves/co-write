@@ -33,6 +33,7 @@ describe('fileKind', () => {
     ['a.bmp', 'raster'],
     ['favicon.ico', 'raster'],
     ['a.txt', 'text'],
+    ['letter.RTF', 'rtf'],
     ['data.JSON', 'text'],
     ['a.json5', 'text'],
     ['conf/app.yaml', 'text'],
@@ -109,6 +110,7 @@ describe('columnsOf', () => {
     ['markdown', true, true],
     ['mermaid', true, true],
     ['svg', true, true],
+    ['rtf', true, true],
     ['raster', true, true], // facts about the image stand in for its source
     ['text', true, false],
     [null, true, true],
@@ -126,6 +128,7 @@ describe('what a kind allows', () => {
     ['svg', { text: true, image: true, diagram: false }],
     ['raster', { text: false, image: true, diagram: false }],
     ['text', { text: true, image: false, diagram: false }],
+    ['rtf', { text: true, image: false, diagram: false }],
     [null, { text: false, image: false, diagram: false }],
   ] as const)('%s', (kind, { text, image, diagram }) => {
     expect(isTextKind(kind)).toBe(text)

@@ -12,6 +12,7 @@ const LANGUAGES: Readonly<Record<Exclude<TextKind, 'text'>, string>> = {
   mermaid: 'Mermaid',
   plantuml: 'PlantUML',
   svg: 'SVG',
+  rtf: 'RTF',
 }
 
 const languageOf = (kind: TextKind, name: string): string =>

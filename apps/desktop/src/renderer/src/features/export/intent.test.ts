@@ -144,7 +144,7 @@ describe('exporting', () => {
     await intents.start('html')
     expect(repository.write).not.toHaveBeenCalled()
     expect(state()).toMatchObject({
-      notice: 'Not exported: Only Markdown documents can be exported',
+      notice: 'Not exported: Only Markdown and RTF documents can be exported',
       failed: true,
     })
   })

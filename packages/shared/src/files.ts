@@ -4,6 +4,7 @@ const EXTENSIONS = {
   mermaid: ['mmd', 'mermaid'],
   plantuml: ['puml', 'plantuml', 'pu', 'iuml'],
   svg: ['svg'],
+  rtf: ['rtf'],
   // prettier-ignore
   text: [
     'txt', 'text', 'log', 'nfo', 'srt', 'vtt', 'diff', 'patch',

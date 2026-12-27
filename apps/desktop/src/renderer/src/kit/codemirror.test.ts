@@ -293,3 +293,11 @@ describe('a text file', () => {
     expect(shown()).toBe('*|')
   })
 })
+
+it('tells the control words of RTF from the text', () => {
+  open("{\\rtf1 caf\\'e9 \\b bold\\par}", { spellcheck: true }, 'rtf')
+  const names = new Set<string>()
+  syntaxTree(view.state).iterate({ enter: ({ name }) => void names.add(name) })
+  expect([...names].sort()).toEqual(['Document', 'bracket', 'keyword', 'string'])
+  expect(view.contentDOM.getAttribute('spellcheck')).toBe('false')
+})

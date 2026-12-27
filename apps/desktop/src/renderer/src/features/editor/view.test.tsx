@@ -58,6 +58,7 @@ describe('EditorStatusView', () => {
     ['a.mmd', 'mermaid', 'Mermaid'],
     ['a.puml', 'plantuml', 'PlantUML'],
     ['a.json', 'text', 'JSON'],
+    ['a.rtf', 'rtf', 'RTF'],
     ['x/Dockerfile', 'text', 'Dockerfile'],
     ['notes.txt', 'text', 'Plain text'],
     ['notes.text', 'text', 'Plain text'],

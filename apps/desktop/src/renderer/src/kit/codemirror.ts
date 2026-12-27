@@ -35,6 +35,7 @@ import type { TextKind } from '@co-write/shared'
 import { tags as t } from '@lezer/highlight'
 import { formulaSyntax } from './formula-syntax'
 import { grammarFor, grammarOfFile } from './highlight'
+import { rtfSyntax } from './rtf-syntax'
 import type { Settings } from './settings'
 
 /** WolfRose Dark, from the VS Code theme's `colors`. */
@@ -273,6 +274,7 @@ const languages: Record<TextKind, Extension[]> = {
   mermaid: [neverSpellchecked],
   plantuml: [neverSpellchecked],
   svg: [xml(), neverSpellchecked],
+  rtf: [rtfSyntax, neverSpellchecked],
   text: [fileLanguage.of([])],
 }
 

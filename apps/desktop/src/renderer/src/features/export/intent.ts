@@ -27,7 +27,7 @@ export interface ExportDeps {
   readonly repository: ExportRepository
   readonly css: string
   readonly open: () => Open | null
-  /** The open document, rendered; null if it isn't Markdown. */
+  /** The open document, rendered; null if it has no pages. */
   readonly page: () => Promise<Root | null>
   readonly draw: typeof diagramIntents.draw
   readonly embed: typeof assetIntents.embed
@@ -73,7 +73,7 @@ export function createExportIntents(deps: ExportDeps) {
   const build = async (format: ExportFormat): Promise<{ html: string; title: string }> => {
     const open = deps.open()
     const tree = await deps.page()
-    if (!open || !tree) throw new Error('Only Markdown documents can be exported')
+    if (!open || !tree) throw new Error('Only Markdown and RTF documents can be exported')
     const parts = partsOf(tree)
     const images = await embedAll(parts.images, open.path)
     if (deps.open()?.session !== open.session) throw new Error('Another document was opened')

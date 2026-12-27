@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { textOf } from '@/kit/hast'
 import { blockLines, renderMarkdown } from '@/kit/markdown'
+import { renderRtf } from '@/kit/rtf'
 import { createPreviewIntents } from './intent'
 import { usePreview } from './model'
 
@@ -11,7 +13,7 @@ function setup({ loadGrammars = async () => false } = {}) {
   const toggleInSource = vi.fn<(line: number, text: string) => boolean>(() => true)
   const intents = createPreviewIntents({
     model: usePreview,
-    render,
+    render: { markdown: render, rtf: renderRtf },
     loadGrammars,
     scrollSource,
     placeCursor,
@@ -64,6 +66,26 @@ describe('page', () => {
     expect(await intents.page()).toBeNull()
     intents.imageOpened('a.png')
     expect(await intents.page()).toBeNull()
+  })
+})
+
+describe('an RTF file', () => {
+  it('is rendered like a page, by its own rules', async () => {
+    const { intents, state, flush, render } = setup()
+    intents.opened('rtf', '{\\rtf1 # one\\par}')
+    expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 1, leader: 'source' })
+    const text = () => {
+      const now = state()
+      return now.tag === 'rendered' ? textOf(now.tree) : null
+    }
+    expect(text()).toBe('# one')
+    intents.textChanged('{\\rtf1 two\\par}')
+    flush()
+    expect(text()).toBe('two')
+    expect(textOf((await intents.page())!)).toBe('two')
+    expect(render).not.toHaveBeenCalled()
+    intents.opened('markdown', '# three')
+    expect(text()).toBe('three')
   })
 })
 

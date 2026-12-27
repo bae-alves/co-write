@@ -3,13 +3,15 @@ import type { Root } from 'hast'
 import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, lineOfId, renderMarkdown } from '@/kit/markdown'
+import { renderRtf } from '@/kit/rtf'
 import { drawSvg } from '@/kit/svg'
 import { schedule, type Schedule } from '@/kit/schedule'
 import { usePreview, type Side } from './model'
 
 export interface PreviewDeps {
   readonly model: typeof usePreview
-  readonly render: typeof renderMarkdown
+  /** Makes a page of the text of a document. */
+  readonly render: Readonly<Record<'markdown' | 'rtf', (text: string) => Root>>
   readonly loadGrammars: typeof loadGrammars
   readonly draw: typeof drawSvg
   /** Scrolls the source so that `line` is at its top. */
@@ -38,6 +40,8 @@ export function createPreviewIntents({
   /** The text on screen; behind `latest` while a render is waiting. */
   let rendered = ''
 
+  const toPage = () => render[kind === 'rtf' ? 'rtf' : 'markdown']
+
   const renderDrawing = () => {
     if (latest.trim() === '') return model.getState().go({ tag: 'drawing', url: null, error: null })
     const drawing = draw(latest)
@@ -57,7 +61,7 @@ export function createPreviewIntents({
     const state = model.getState().state
     const kept =
       state.tag === 'rendered' ? state : { anchorLine: 1, leader: 'source' as const, target: null }
-    const tree = render(latest)
+    const tree = toPage()(latest)
     model.getState().go({ ...kept, tag: 'rendered', tree })
     // Code shows plain until its grammar is there. A render that is already waiting will do.
     void loadGrammars(tree).then((loaded) => {
@@ -96,12 +100,12 @@ export function createPreviewIntents({
       model.getState().go({ tag: 'image', path })
     },
 
-    /** The open document as it is now, all of its code highlighted; null if it isn't Markdown. */
+    /** The open document as it is now, all of its code highlighted; null if it has no pages. */
     async page(): Promise<Root | null> {
       if (model.getState().state.tag !== 'rendered') return null
-      const text = latest
-      const tree = render(text)
-      return (await loadGrammars(tree)) ? render(text) : tree
+      const [text, page] = [latest, toPage()]
+      const tree = page(text)
+      return (await loadGrammars(tree)) ? page(text) : tree
     },
 
     /** The document text changed. Renders right away the first time, then at most every 120 ms. */
@@ -175,7 +179,7 @@ export function createPreviewIntents({
 
 export const previewIntents = createPreviewIntents({
   model: usePreview,
-  render: renderMarkdown,
+  render: { markdown: renderMarkdown, rtf: renderRtf },
   loadGrammars,
   draw: drawSvg,
   scrollSource: (line) => editorIntents.scrollToLine(line),

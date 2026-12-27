@@ -1,10 +1,12 @@
-import type { Element, ElementContent, Root } from 'hast'
+import type { Element, ElementContent, Root, RootContent } from 'hast'
 
 export const classesOf = (node: ElementContent | undefined): string[] =>
   node?.type === 'element' ? [node.properties['className']].flat().map(String) : []
 
-export const textOf = (node: ElementContent): string =>
-  node.type === 'text' ? node.value : 'children' in node ? node.children.map(textOf).join('') : ''
+export function textOf(node: Root | RootContent): string {
+  if (node.type === 'text') return node.value
+  return 'children' in node ? node.children.map(textOf).join('') : ''
+}
 
 /** Calls `visit` for every element, parents first. */
 export function eachElement(parent: Root | Element, visit: (element: Element) => void): void {
