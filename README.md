@@ -68,7 +68,8 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+O`       | Open folder                |
 | `Ctrl+N`       | New file in the folder     |
 | `Ctrl+S`       | Save the local file        |
-| `Ctrl+B`       | Toggle the files column    |
+| `Ctrl+W`       | Close the file             |
+| `Ctrl+Shift+B` | Toggle the files column    |
 | `Ctrl+Shift+E` | Toggle the source column   |
 | `Ctrl+Shift+V` | Toggle the preview column  |
 | `Ctrl+F`       | Find / replace in the file |

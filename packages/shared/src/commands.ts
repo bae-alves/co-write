@@ -48,7 +48,7 @@ export const COMMANDS = [
     label: 'Toggle Files',
     menu: 'view',
     group: 'columns',
-    accelerator: 'Ctrl+B',
+    accelerator: 'Ctrl+Shift+B',
   },
   {
     id: 'toggle-source',

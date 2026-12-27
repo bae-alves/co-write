@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { commandById } from '@co-write/shared'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -32,6 +33,20 @@ describe('ColumnToggles', () => {
     expect(
       screen.getByRole('button', { name: 'Toggle Preview' }).getAttribute('aria-pressed'),
     ).toBe('true')
+  })
+
+  it('shows the shortcut the command catalog gives each toggle', () => {
+    show(true, true, true)
+    render(<ColumnToggles />)
+    for (const [name, id] of [
+      ['Toggle Files', 'toggle-files'],
+      ['Toggle Source', 'toggle-source'],
+      ['Toggle Preview', 'toggle-preview'],
+    ] as const) {
+      expect(screen.getByRole('button', { name }).title).toBe(
+        `${name} (${commandById(id).accelerator})`,
+      )
+    }
   })
 
   it('turns clicks into toggle intents', () => {

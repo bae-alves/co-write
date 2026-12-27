@@ -1,3 +1,4 @@
+import { commandById } from '@co-write/shared'
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   Group,
@@ -12,10 +13,10 @@ import { cn } from '@/lib/utils'
 import { canHide, workbenchIntents } from './intent'
 import { useWorkbench, type Column, type Columns } from './model'
 
-const COLUMNS: readonly { column: Column; label: string; shortcut: string }[] = [
-  { column: 'files', label: 'Files', shortcut: 'Ctrl+B' },
-  { column: 'source', label: 'Source', shortcut: 'Ctrl+Shift+E' },
-  { column: 'preview', label: 'Preview', shortcut: 'Ctrl+Shift+V' },
+const COLUMNS: readonly { column: Column; label: string }[] = [
+  { column: 'files', label: 'Files' },
+  { column: 'source', label: 'Source' },
+  { column: 'preview', label: 'Preview' },
 ]
 
 /** A window split in three; the column the button controls is filled while it is visible. */
@@ -37,7 +38,8 @@ export function ColumnToggles() {
   if (state.tag !== 'ready') return null
   return (
     <div className="flex items-center gap-0.5" role="toolbar" aria-label="Columns">
-      {COLUMNS.map(({ column, label, shortcut }) => {
+      {COLUMNS.map(({ column, label }) => {
+        const shortcut = commandById(`toggle-${column}`).accelerator
         const visible = state.columns[column]
         const locked = visible && !canHide(state.columns, column)
         return (

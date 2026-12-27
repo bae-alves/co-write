@@ -34,6 +34,10 @@ describe('command catalog', () => {
     expect(commandById('save')).toMatchObject({ label: 'Save', accelerator: 'Ctrl+S' })
   })
 
+  it('leaves Ctrl+B to bold: the files column toggles with Ctrl+Shift+B', () => {
+    expect(commandById('toggle-files').accelerator).toBe('Ctrl+Shift+B')
+  })
+
   it('closes the file with Ctrl+W, leaving the window to Ctrl+Shift+W', () => {
     expect(commandById('close-file').accelerator).toBe('Ctrl+W')
   })
