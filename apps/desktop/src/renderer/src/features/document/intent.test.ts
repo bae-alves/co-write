@@ -11,6 +11,7 @@ import type {
   LocalSession,
   Peer,
   RemoteSession,
+  SharedFile,
 } from './repository'
 
 function emitter<T extends unknown[]>() {
@@ -90,6 +91,8 @@ function fakeRemote(docId: string, initial = '') {
   const closed = emitter<[number, string]>()
   const peers = emitter<[readonly Peer[]]>()
   const role = emitter<[Role]>()
+  const named = emitter<[]>()
+  let name: string | null = null
   const session = {
     ...base,
     kind: 'remote' as const,
@@ -99,6 +102,13 @@ function fakeRemote(docId: string, initial = '') {
     onClosed: closed.on,
     onPeers: peers.on,
     onRole: role.on,
+    fileName: () => name,
+    onFileName: named.on,
+    fill(file: SharedFile) {
+      base.replaceText(file.text)
+      name = file.name
+      if (name !== null) named.emit()
+    },
     role,
     status,
     synced,
@@ -1550,10 +1560,11 @@ describe('remote documents', () => {
   it('seeds an empty document once, after the first sync', async () => {
     const session = fakeRemote('d1')
     const { intents } = setup({ repository: { openRemote: async () => session } })
-    await intents.openRemote('d1', 'Doc', 'owner', '# from file')
+    await intents.openRemote('d1', 'Doc', 'owner', { text: '# from file', name: null })
     expect(session.text()).toBe('')
     session.synced.emit()
     expect(session.text()).toBe('# from file')
+    expect(state()).toMatchObject({ kind: 'markdown' })
     session.replaceText('edited')
     session.synced.emit()
     expect(session.text()).toBe('edited')
@@ -1562,9 +1573,49 @@ describe('remote documents', () => {
   it('does not seed a document that turned out to have content', async () => {
     const session = fakeRemote('d1', 'existing')
     const { intents } = setup({ repository: { openRemote: async () => session } })
-    await intents.openRemote('d1', 'Doc', 'owner', 'seed')
+    await intents.openRemote('d1', 'Doc', 'owner', { text: 'seed', name: 'a.json' })
     session.synced.emit()
     expect(session.text()).toBe('existing')
+    expect(state()).toMatchObject({ kind: 'markdown' })
+  })
+
+  it('is Markdown whatever its title looks like, unless it was made of another file', async () => {
+    const session = fakeRemote('d1')
+    const { intents, preview } = setup({ repository: { openRemote: async () => session } })
+    await intents.openRemote('d1', 'Node.js', 'owner', { text: '<svg/>', name: 'logo.svg' })
+    expect(state()).toMatchObject({ tag: 'connecting', kind: 'markdown' })
+    expect(preview.opened).toHaveBeenLastCalledWith('markdown', '', 1)
+    session.synced.emit()
+    expect(state()).toMatchObject({ tag: 'synced', kind: 'svg' })
+    expect(preview.opened).toHaveBeenLastCalledWith('svg', '<svg/>', 1)
+    expect(useTabs.getState().state).toMatchObject({ tabs: [{ kind: 'svg' }] })
+  })
+
+  it.each([
+    ['main.py', 'text'],
+    ['letter.rtf', 'rtf'],
+    ['README', 'text'],
+    ['of a kind yet to come.xyz', 'text'],
+    ['photo.png', 'text'],
+  ])('made of %s is %s to those who open it, too', async (name, kind) => {
+    const session = fakeRemote('d1')
+    session.fill({ text: 'x', name })
+    const { intents, preview } = setup({ repository: { openRemote: async () => session } })
+    await intents.openRemote('d1', 'Doc', 'viewer')
+    expect(state()).toMatchObject({ tag: 'connecting', kind })
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith(kind, 'x', 1)
+  })
+
+  it('learns in the background what it was made of', async () => {
+    const session = fakeRemote('d1')
+    const { intents, preview } = setup({ repository: { openRemote: async () => session } })
+    await intents.openRemote('d1', 'Doc', 'viewer')
+    await intents.openLocal('a.md')
+    preview.opened.mockClear()
+    session.fill({ text: '{}', name: 'a.json' })
+    expect(preview.opened).not.toHaveBeenCalled()
+    intents.activate(keyOf('Doc'))
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('text', '{}', 1)
   })
 
   it('stops for good when the server rejects the session', async () => {

@@ -20,9 +20,7 @@ export function Toolbar() {
   const canShare =
     online &&
     account.tag === 'signedIn' &&
-    // The server only stores Markdown.
-    ((document.tag === 'local' && document.kind === 'markdown') ||
-      (isRemoteOpen(document) && document.role === 'owner'))
+    (document.tag === 'local' || (isRemoteOpen(document) && document.role === 'owner'))
   const location =
     'ref' in document
       ? document.ref.kind === 'local'

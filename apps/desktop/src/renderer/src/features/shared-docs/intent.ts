@@ -1,7 +1,7 @@
 import type { DocRef, DocumentSummary, MemberRequest, Role } from '@co-write/shared'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
-import { documentIntents } from '@/features/document/intent'
+import { documentIntents, type SharedFile } from '@/features/document/intent'
 import { isRemoteOpen, useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { ApiError } from '@/server/repository'
@@ -15,7 +15,7 @@ export interface SharedDocsDeps {
   readonly account: typeof useAccount
   readonly document: typeof useDocument
   readonly documents: {
-    openRemote(docId: string, title: string, role: Role, seed?: string): Promise<void>
+    openRemote(docId: string, title: string, role: Role, seed?: SharedFile): Promise<void>
     text(): string | null
     closeDocument(ref: DocRef): Promise<boolean>
     /** Closes all documents of the server. */
@@ -56,7 +56,7 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
     }
   }
 
-  async function openSummary(doc: DocumentSummary, seed?: string): Promise<void> {
+  async function openSummary(doc: DocumentSummary, seed?: SharedFile): Promise<void> {
     deps.revealSource()
     await deps.documents.openRemote(doc.id, doc.title, doc.role, seed)
   }
@@ -99,10 +99,12 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
       const document = deps.document.getState().state
       const text = deps.documents.text()
       if (document.tag !== 'local' || text === null) return 'Open a local file to share it.'
-      const title = document.title.replace(/\.(md|markdown|mdown|mkd)$/i, '')
+      // Shared documents are Markdown, unless they say that they were made of another file.
+      const name = document.kind === 'markdown' ? null : document.title
+      const title = name ?? document.title.replace(/\.(md|markdown|mdown|mkd)$/i, '')
       const result = await call((t) => repository.create(t, title))
       if ('error' in result) return result.error
-      await openSummary(result.ok, text)
+      await openSummary(result.ok, { text, name })
       void this.refresh()
       return null
     },

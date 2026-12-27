@@ -1,6 +1,6 @@
 import type { TextKind } from '@co-write/shared'
 import type { ReactNode } from 'react'
-import { useDocument } from '@/features/document/model'
+import { isOpen, useDocument } from '@/features/document/model'
 import { useSettings } from '@/features/settings/model'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { grammarOfFile } from '@/kit/highlight'
@@ -45,7 +45,7 @@ function StatusButton({
 export function EditorStatusView() {
   const editor = useEditor((s) => s.state)
   const language = useDocument(({ state }) =>
-    state.tag === 'local' ? languageOf(state.kind, state.title) : LANGUAGES.markdown,
+    isOpen(state) ? languageOf(state.kind, state.title) : LANGUAGES.markdown,
   )
   const { insertSpaces, tabSize } = useSettings((s) => s.state.settings)
   if (editor.tag === 'detached') return null

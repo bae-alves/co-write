@@ -154,6 +154,7 @@ const shared: DocumentState = {
   ref: { kind: 'remote', docId: 'd1' },
   title: 'Meeting',
   role: 'editor',
+  kind: 'markdown',
   peers: [],
 }
 

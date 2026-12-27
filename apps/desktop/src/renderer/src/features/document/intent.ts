@@ -32,7 +32,6 @@ import {
   type DocumentState,
   type OpenFiles,
   type LocalDocument,
-  type RemoteDocument,
   type RemoteOpen,
   type Tab,
 } from './model'
@@ -42,6 +41,7 @@ import {
   type DocumentRepository,
   type LocalSession,
   type RemoteSession,
+  type SharedFile,
   type UserInfo,
 } from './repository'
 
@@ -144,7 +144,7 @@ const tabOf = ({ key, state }: Entry): Tab => ({
   key,
   ref: state.ref,
   title: state.title,
-  kind: isOpen(state) ? (state.tag === 'local' ? state.kind : 'markdown') : null,
+  kind: isOpen(state) ? state.kind : null,
   session: isOpen(state) ? state.session : null,
   dirty: state.tag === 'local' && state.dirty,
   readOnly: isReadOnly(state),
@@ -152,6 +152,13 @@ const tabOf = ({ key, state }: Entry): Tab => ({
 
 const sameTab = (a: Tab, b: Tab): boolean =>
   (Object.keys(a) as (keyof Tab)[]).every((name) => a[name] === b[name])
+
+/** What a shared document holds that was made of the file `name`. A newer app may know more kinds. */
+function sharedKind(name: string | null): TextKind {
+  if (name === null) return 'markdown'
+  const kind = fileKind(name)
+  return isTextKind(kind) ? kind : 'text'
+}
 
 const localRef = (path: string) => ({ kind: 'local', path }) as const
 
@@ -208,9 +215,8 @@ export function createDocumentIntents(deps: DocumentDeps) {
   }
 
   const showPreview = ({ state, session, top }: Entry): void => {
-    if (session) {
-      preview.opened(state.tag === 'local' ? state.kind : 'markdown', session.text(), top)
-    } else if (state.tag === 'viewed') preview.fileOpened(state.ref.path)
+    if (session && isOpen(state)) preview.opened(state.kind, session.text(), top)
+    else if (state.tag === 'viewed') preview.fileOpened(state.ref.path)
     // While something loads, the preview of what was there before is less of a flicker than none.
     else if (state.tag !== 'loading') preview.clear()
   }
@@ -451,7 +457,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
     docId: string,
     title: string,
     role: Role,
-    { seed, at }: { seed?: string | undefined; at?: Place } = {},
+    { seed, at }: { seed?: SharedFile | undefined; at?: Place } = {},
   ): Promise<void> {
     const ref = { kind: 'remote', docId } as const
     const entry = take(ref, title, at)
@@ -462,7 +468,8 @@ export function createDocumentIntents(deps: DocumentDeps) {
       return repository.openRemote(docId, identity.token, user())
     })
     if (!session) return
-    const doc: RemoteDocument = { session: entry.load, ref, title, role, peers: [] }
+    const kind = () => sharedKind(session.fileName())
+    const doc = { session: entry.load, ref, title, kind: kind(), role, peers: [] }
     set(entry, { tag: 'connecting', ...doc })
     if (entry === active) showPreview(entry)
     let seedPending = seed !== undefined && role !== 'viewer'
@@ -474,9 +481,13 @@ export function createDocumentIntents(deps: DocumentDeps) {
       session.onSynced(() => {
         if (seedPending) {
           seedPending = false
-          if (session.text() === '') session.replaceText(seed!)
+          if (session.text() === '') session.fill(seed!)
         }
         updateRemote(entry, (now) => (now.tag === 'synced' ? null : { ...now, tag: 'synced' }))
+      }),
+      session.onFileName(() => {
+        updateRemote(entry, (now) => ({ ...now, kind: kind() }))
+        if (entry === active) showPreview(entry)
       }),
       session.onStatus((status) => {
         if (status === 'disconnected') {
@@ -559,10 +570,10 @@ export function createDocumentIntents(deps: DocumentDeps) {
     },
 
     /**
-     * Opens a server document. With `seed`, an empty document is filled with that text once
+     * Opens a server document. With `seed`, an empty document is made out of that file once
      * the first sync has shown it really is empty (used to publish a local file).
      */
-    async openRemote(docId: string, title: string, role: Role, seed?: string): Promise<void> {
+    async openRemote(docId: string, title: string, role: Role, seed?: SharedFile): Promise<void> {
       if (!isShown({ kind: 'remote', docId })) leavePlace()
       await showRemote(docId, title, role, { seed })
     },
@@ -791,6 +802,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
   }
 }
 
+export type { SharedFile }
 export type DocumentIntents = ReturnType<typeof createDocumentIntents>
 
 export const documentIntents = createDocumentIntents({

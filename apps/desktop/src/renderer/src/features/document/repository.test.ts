@@ -4,6 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { createDocumentRepository } from './repository'
 
+/** A server that is not there: what these tests are about happens in the document itself. */
+vi.mock('y-websocket', () => ({
+  WebsocketProvider: class {
+    on = vi.fn()
+    off = vi.fn()
+    destroy = vi.fn()
+  },
+}))
+
 const user = { name: 'ana', color: '#FFB0CB' }
 
 let files: Map<string, string>
@@ -205,6 +214,52 @@ describe('local sessions', () => {
     expect(session.binding.undoManager.undoStack).toHaveLength(0)
     expect(session.text()).toBe('from disk again')
     expect(session.baseText()).toBe('from disk again')
+    await session.close()
+  })
+})
+
+describe('remote sessions', () => {
+  it('know what file they were made of, which syncs with the text', async () => {
+    const [owner, reader] = [
+      await repository.openRemote('d1', null, user),
+      await repository.openRemote('d1', null, user),
+    ]
+    const named = vi.fn()
+    reader.onFileName(named)
+    expect(owner.fileName()).toBeNull()
+    owner.fill({ text: 'print()', name: 'main.py' })
+    expect(owner.text()).toBe('print()')
+    expect(owner.fileName()).toBe('main.py')
+
+    const update = Y.encodeStateAsUpdate(owner.binding.ytext.doc!)
+    Y.applyUpdate(reader.binding.ytext.doc!, update)
+    expect(named).toHaveBeenCalledOnce()
+    expect(reader.text()).toBe('print()')
+    expect(reader.fileName()).toBe('main.py')
+    owner.binding.undoManager.undo()
+    expect(owner.text()).toBe('print()')
+    await owner.close()
+    await reader.close()
+
+    const offline = await repository.openRemote('d1', null, user)
+    expect(offline.fileName()).toBe('main.py')
+    await offline.close()
+  })
+
+  it('leave Markdown unmarked, and believe nothing that is no name', async () => {
+    const session = await repository.openRemote('d2', null, user)
+    const { doc } = session.binding.ytext
+    const named = vi.fn()
+    const stop = session.onFileName(named)
+    session.fill({ text: '# a', name: null })
+    expect(session.fileName()).toBeNull()
+    expect(named).not.toHaveBeenCalled()
+    doc!.getMap('meta').set('file', { evil: true })
+    expect(session.fileName()).toBeNull()
+    stop()
+    named.mockClear()
+    doc!.getMap('meta').set('file', 'a.json')
+    expect(named).not.toHaveBeenCalled()
     await session.close()
   })
 })

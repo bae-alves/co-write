@@ -62,11 +62,23 @@ export interface LocalSession extends BaseSession {
   revert(text: string): void
 }
 
+/** What a shared document is made of. */
+export interface SharedFile {
+  readonly text: string
+  /** With its extension, which tells what it is. Null for Markdown, as any other document is. */
+  readonly name: string | null
+}
+
 export interface RemoteSession extends BaseSession {
   readonly kind: 'remote'
   readonly docId: string
   onStatus(listener: (status: ConnectionStatus) => void): () => void
   onSynced(listener: () => void): () => void
+  /** The name of the file it was made of, if that was not Markdown. Syncs along with the text. */
+  fileName(): string | null
+  onFileName(listener: () => void): () => void
+  /** Makes this document, which is empty, out of a file. */
+  fill(file: SharedFile): void
   /** The server ended the session for good (4401/4403/4404); no reconnect follows. */
   onClosed(listener: (code: number, reason: string) => void): () => void
   onPeers(listener: (peers: readonly Peer[]) => void): () => void
@@ -86,7 +98,10 @@ const REVERT = Symbol('revert')
 const PERSISTENCE = Symbol('persistence')
 const PERSIST_DELAY_MS = 400
 
-/** The document text and, for local files, the on-disk base the draft was started from. */
+/**
+ * The document text and what else there is to know: for local files `base`, the content on disk that
+ * the draft was started from; for shared documents `file`, the name of the file they were made of.
+ */
 const TEXT = 'content'
 const META = 'meta'
 
@@ -309,6 +324,7 @@ export function createDocumentRepository(server: () => string | null): DocumentR
         maxBackoffTime: 10_000,
       })
       const base = baseSession(doc, binding, persistence)
+      const meta = doc.getMap(META)
 
       const peers = (): Peer[] =>
         [...binding.awareness.getStates()]
@@ -333,6 +349,20 @@ export function createDocumentRepository(server: () => string | null): DocumentR
           const handler = (synced: boolean) => synced && listener()
           provider.on('sync', handler)
           return () => provider.off('sync', handler)
+        },
+        fileName() {
+          const name = meta.get('file') // from someone else, so it could be anything
+          return typeof name === 'string' ? name : null
+        },
+        onFileName(listener) {
+          meta.observe(listener)
+          return () => meta.unobserve(listener)
+        },
+        fill({ text, name }) {
+          doc.transact(() => {
+            base.replaceText(text)
+            if (name !== null) meta.set('file', name)
+          }, DISK)
         },
         onClosed(listener) {
           const handler = ({ code, reason }: { code: number; reason: string }) =>

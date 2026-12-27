@@ -50,6 +50,7 @@ const remote = (docId: string): RemoteSession => ({
   ...base('shared'),
   ...{ kind: 'remote', docId, onStatus: () => () => {}, onSynced: () => () => {} },
   ...{ onClosed: () => () => {}, onPeers: () => () => {}, onRole: () => () => {} },
+  ...{ fileName: () => null, onFileName: () => () => {}, fill: () => {} },
 })
 
 vi.mock('./repository', () => ({

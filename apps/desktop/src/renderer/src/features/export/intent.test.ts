@@ -43,6 +43,13 @@ const state = () => useExport.getState().state
 beforeEach(() => useExport.setState(useExport.getInitialState(), true))
 
 describe('exporting', () => {
+  it('keeps the title of a shared document, which has no extension', async () => {
+    const { intents, written, open } = setup('# Hi')
+    Object.assign(open, { path: null, title: 'Release 2.0' })
+    await intents.start('html')
+    expect(written()).toMatchObject({ title: 'Release 2.0' })
+  })
+
   it('hands over the open document as a page, named after it', async () => {
     const { intents, written, pending } = setup('# Hi')
     await intents.start('html')
@@ -216,7 +223,7 @@ describe('what is open', () => {
     const { go } = useDocument.getState()
     const shared = { ref: { kind: 'remote', docId: 'x' }, title: 'Shared' } as const
     go({ tag: 'loading', ...shared })
-    go({ tag: 'connecting', ...shared, session: 3, role: 'viewer', peers: [] })
+    go({ tag: 'connecting', ...shared, kind: 'markdown', session: 3, role: 'viewer', peers: [] })
     expect(openDocument()).toEqual({ title: 'Shared', path: null, session: 3 })
   })
 })

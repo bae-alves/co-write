@@ -90,7 +90,7 @@ export function createExportIntents(deps: ExportDeps) {
       ),
     )
 
-    const title = open.title.replace(/\.\w+$/, '')
+    const title = open.path === null ? open.title : open.title.replace(/\.\w+$/, '')
     const html = exportPage(tree, {
       title,
       css: deps.css,

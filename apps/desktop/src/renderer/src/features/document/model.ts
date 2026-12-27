@@ -11,11 +11,11 @@ interface Opened {
   /** Changes whenever a different document (or a fresh copy of the same one) is opened. */
   readonly session: number
   readonly title: string
+  readonly kind: TextKind
 }
 
 export interface LocalDocument extends Opened {
   readonly ref: Extract<DocRef, { kind: 'local' }>
-  readonly kind: TextKind
   readonly dirty: boolean
   readonly saving: boolean
   /** The file changed on disk while there were unsaved edits. */
@@ -70,9 +70,10 @@ export const isOpen = (state: DocumentState): state is OpenDocument =>
 export const localPath = (state: DocumentState): string | null =>
   'ref' in state && state.ref.kind === 'local' ? state.ref.path : null
 
-/** What kind of file is open or opening; null if there is none. */
+/** What kind of file is open or opening; null if there is none. A shared one says so once it is open. */
 export function kindOf(state: DocumentState): FileKind | null {
   if (!('ref' in state)) return null
+  if (isRemoteOpen(state)) return state.kind
   return (state.ref.kind === 'local' && fileKind(state.ref.path)) || 'markdown'
 }
 
@@ -82,7 +83,7 @@ export const isReadOnly = (state: DocumentState): boolean =>
 
 /** Whether the open document is Markdown that may be edited. */
 export const canFormat = (state: DocumentState): boolean =>
-  isOpen(state) && !isReadOnly(state) && (state.tag !== 'local' || state.kind === 'markdown')
+  isOpen(state) && !isReadOnly(state) && state.kind === 'markdown'
 
 const leave = ['loading', 'empty'] as const
 

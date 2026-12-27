@@ -98,6 +98,7 @@ describe('which commands apply', () => {
     tag: 'synced',
     session: 1,
     title: 'Shared',
+    kind: 'markdown',
     ref: { kind: 'remote', docId: 'x' },
     role: 'editor',
     peers: [],

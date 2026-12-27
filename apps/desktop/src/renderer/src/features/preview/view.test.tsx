@@ -202,6 +202,7 @@ describe('PreviewView', () => {
           ref: { kind: 'remote', docId: 'd1' },
           title: 'Shared',
           role,
+          kind: 'markdown',
           peers: [],
         },
       })
@@ -280,6 +281,7 @@ describe('PreviewView', () => {
         ref: { kind: 'remote', docId: `d${session}` },
         title: 'Shared',
         role: 'editor',
+        kind: 'markdown',
         peers: [],
       },
     })

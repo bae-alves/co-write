@@ -149,17 +149,22 @@ describe('shared docs', () => {
     expect(await intents.create(' ')).toBe('Give the document a title.')
   })
 
-  it('publishes the open local file with its content as seed', async () => {
+  it.each([
+    ['plan.md', 'markdown', 'plan', null],
+    ['main.py', 'text', 'main.py', 'main.py'],
+    ['logo.svg', 'svg', 'logo.svg', 'logo.svg'],
+    ['README', 'text', 'README', 'README'],
+  ] as const)('publishes the open file %s with its content', async (file, kind, title, name) => {
     signIn()
     useDocument
       .getState()
-      .go({ tag: 'loading', ref: { kind: 'local', path: 'n/plan.md' }, title: 'plan.md' })
+      .go({ tag: 'loading', ref: { kind: 'local', path: `n/${file}` }, title: file })
     useDocument.getState().go({
       tag: 'local',
       session: 1,
-      ref: { kind: 'local', path: 'n/plan.md' },
-      title: 'plan.md',
-      kind: 'markdown',
+      ref: { kind: 'local', path: `n/${file}` },
+      title: file,
+      kind,
       dirty: false,
       saving: false,
       diskChanged: false,
@@ -167,8 +172,11 @@ describe('shared docs', () => {
     })
     const { intents, repository, documents } = setup()
     expect(await intents.publish()).toBeNull()
-    expect(repository.create).toHaveBeenCalledWith('tok', 'plan')
-    expect(documents.openRemote).toHaveBeenCalledWith('new', 'plan', 'owner', '# local text')
+    expect(repository.create).toHaveBeenCalledWith('tok', title)
+    expect(documents.openRemote).toHaveBeenCalledWith('new', title, 'owner', {
+      text: '# local text',
+      name,
+    })
   })
 
   it('invites collaborators only as owner of the open document', async () => {
@@ -177,9 +185,15 @@ describe('shared docs', () => {
     expect(await intents.invite('bo', 'editor')).toBe('Open a shared document first.')
     const ref = { kind: 'remote' as const, docId: 'd1' }
     useDocument.getState().go({ tag: 'loading', ref, title: 'D' })
-    useDocument
-      .getState()
-      .go({ tag: 'connecting', session: 1, ref, title: 'D', role: 'owner', peers: [] })
+    useDocument.getState().go({
+      tag: 'connecting',
+      kind: 'markdown',
+      session: 1,
+      ref,
+      title: 'D',
+      role: 'owner',
+      peers: [],
+    })
     expect(await intents.invite(' bo ', 'viewer')).toBeNull()
     expect(repository.addMember).toHaveBeenCalledWith('tok', 'd1', {
       username: 'bo',
@@ -209,9 +223,15 @@ describe('shared docs', () => {
     expect(await intents.remove('D')).toBe('Open a shared document first.')
     const ref = { kind: 'remote' as const, docId: 'd1' }
     useDocument.getState().go({ tag: 'loading', ref, title: 'Plan' })
-    useDocument
-      .getState()
-      .go({ tag: 'connecting', session: 1, ref, title: 'Plan', role: 'owner', peers: [] })
+    useDocument.getState().go({
+      tag: 'connecting',
+      kind: 'markdown',
+      session: 1,
+      ref,
+      title: 'Plan',
+      role: 'owner',
+      peers: [],
+    })
     expect(await intents.remove('plan')).toBe('Type the title exactly as shown.')
     expect(repository.trash).not.toHaveBeenCalled()
 
@@ -230,9 +250,15 @@ describe('shared docs', () => {
     })
     const ref = { kind: 'remote' as const, docId: 'd1' }
     useDocument.getState().go({ tag: 'loading', ref, title: 'Plan' })
-    useDocument
-      .getState()
-      .go({ tag: 'connecting', session: 1, ref, title: 'Plan', role: 'owner', peers: [] })
+    useDocument.getState().go({
+      tag: 'connecting',
+      kind: 'markdown',
+      session: 1,
+      ref,
+      title: 'Plan',
+      role: 'owner',
+      peers: [],
+    })
     expect(await intents.remove('Plan')).toBe('Only the owner can delete this document.')
     expect(documents.closeDocument).not.toHaveBeenCalled()
   })
