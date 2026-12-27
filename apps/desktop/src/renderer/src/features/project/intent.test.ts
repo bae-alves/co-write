@@ -511,6 +511,12 @@ describe('normalizeFileName', () => {
     ['img/logo.svg', 'img/logo.svg'],
     ['photo.png', 'photo.png.md'], // images can't be written by hand
     ['v1.2', 'v1.2.md'],
+    ['data.json', 'data.json'],
+    ['docker/Dockerfile', 'docker/Dockerfile'],
+    ['Makefile', 'Makefile'],
+    ['.env', '.env'],
+    ['readme', 'readme.md'], // of a Markdown editor
+    ['docs/CHANGELOG', 'docs/CHANGELOG.md'],
   ])('%j → %j', (input, expected) => {
     expect(normalizeFileName(input)).toBe(expected)
   })
@@ -521,6 +527,9 @@ describe('normalizeFileName', () => {
     ['cat.md', 'photo.PNG', 'cat.md.PNG'], // a picture stays one
     ['flow', 'docs/a.mmd', 'flow.mmd'],
     ['flow.svg', 'docs/a.mmd', 'flow.svg'],
+    ['LICENSE', 'license.txt', 'LICENSE'],
+    ['build', 'v1.2/Makefile', 'build.txt'],
+    ['prod', 'x/.env', 'prod.txt'],
   ])('%j for %s → %j', (input, original, expected) => {
     expect(normalizeFileName(input, original)).toBe(expected)
   })

@@ -16,6 +16,7 @@ import { quickOpenIntents } from '@/features/quick-open/intent'
 import { searchIntents } from '@/features/search/intent'
 import { settingsIntents } from '@/features/settings/intent'
 import { workbenchIntents } from '@/features/workbench/intent'
+import type { Column } from '@/features/workbench/model'
 import { commandsRepository, type CommandsRepository } from './repository'
 
 /** Undoes the open document, unless a text field (search, dialog) has focus. */
@@ -44,13 +45,15 @@ export interface Situation {
   readonly page: boolean
   /** Whether there is anywhere to go back or forward to. */
   readonly places: { readonly back: boolean; readonly forward: boolean }
+  /** Whether a column has to stay as it is. */
+  readonly locked: (column: Column) => boolean
 }
 
 const FORMATS: ReadonlySet<MenuCommand> = new Set(FORMAT_COMMANDS.map(({ id }) => id))
 
 /** Whether `command` would do anything now. */
 export function applies(command: MenuCommand, situation: Situation): boolean {
-  const { document, project, page, places } = situation
+  const { document, project, page, places, locked } = situation
   if (FORMATS.has(command)) return canFormat(document)
   switch (command) {
     case 'new-file':
@@ -77,6 +80,10 @@ export function applies(command: MenuCommand, situation: Situation): boolean {
       return places.back
     case 'go-forward':
       return places.forward
+    case 'toggle-source':
+      return !locked('source')
+    case 'toggle-preview':
+      return !locked('preview')
     default:
       return true
   }
@@ -115,6 +122,7 @@ export const commandIntents = createCommandIntents({
     project: useProject.getState().state,
     page: usePreview.getState().state.tag === 'rendered',
     places: documentIntents.places(),
+    locked: (column) => workbenchIntents.locked(column),
   }),
   run: {
     'open-folder': () => void projectIntents.openFolder(),

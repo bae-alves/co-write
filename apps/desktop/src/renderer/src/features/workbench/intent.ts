@@ -1,3 +1,5 @@
+import { columnsOf, type ContentColumns } from '@co-write/shared'
+import { kindOf, useDocument } from '@/features/document/model'
 import {
   DEFAULT_COLUMNS,
   useWorkbench,
@@ -15,15 +17,40 @@ export function canHide(columns: Columns, column: Column): boolean {
   return column === 'source' ? columns.preview : columns.source
 }
 
+/**
+ * The columns that show: those the user wants, if the open file has something for them. All that it
+ * has if that leaves none.
+ */
+export function shownColumns(wanted: Columns, has: ContentColumns): Columns {
+  const source = wanted.source && has.source
+  const preview = wanted.preview && has.preview
+  return { files: wanted.files, ...(source || preview ? { source, preview } : has) }
+}
+
+/** Why a column can't be toggled: the open file has nothing for it, or for no other, or no other shows. */
+export function lockOf(
+  wanted: Columns,
+  has: ContentColumns,
+  column: Column,
+): 'missing' | 'only' | 'last' | null {
+  if (column === 'files') return null
+  if (!has[column]) return 'missing'
+  if (!has[column === 'source' ? 'preview' : 'source']) return 'only'
+  const shown = shownColumns(wanted, has)
+  return shown[column] && !canHide(shown, column) ? 'last' : null
+}
+
 const sane = (columns: Columns): Columns =>
   columns.source || columns.preview ? columns : { ...columns, source: true }
 
 export interface WorkbenchDeps {
   readonly model: typeof useWorkbench
   readonly repository: WorkbenchRepository
+  /** What the open file has something to show in. */
+  readonly openColumns: () => ContentColumns
 }
 
-export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
+export function createWorkbenchIntents({ model, repository, openColumns }: WorkbenchDeps) {
   /** The layout to restore next time: excludes changes made with `remember: false`. */
   let remembered = DEFAULT_COLUMNS
   const ready = (): Extract<Workbench, { tag: 'ready' }> => {
@@ -46,14 +73,20 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
       ready()
     },
 
+    /** Whether the column is on screen. */
+    shows: (column: Column): boolean => shownColumns(ready().columns, openColumns())[column],
+
+    /** Whether the column has to stay as it is. */
+    locked: (column: Column): boolean => lockOf(ready().columns, openColumns(), column) !== null,
+
     toggle(column: Column): void {
-      this.setVisible(column, !ready().columns[column])
+      if (!this.locked(column)) this.setVisible(column, !this.shows(column))
     },
 
     setVisible(column: Column, visible: boolean, { remember = true } = {}): void {
       const state = ready()
-      if (state.columns[column] === visible) return
-      if (!visible && !canHide(state.columns, column)) {
+      if (visible ? state.columns[column] : !this.shows(column)) return
+      if (!visible && this.locked(column)) {
         // Re-issue the current state so a column dragged shut springs back open.
         return model.getState().go({ ...state, columns: { ...state.columns } })
       }
@@ -110,4 +143,5 @@ export function createWorkbenchIntents({ model, repository }: WorkbenchDeps) {
 export const workbenchIntents = createWorkbenchIntents({
   model: useWorkbench,
   repository: workbenchRepository,
+  openColumns: () => columnsOf(kindOf(useDocument.getState().state)),
 })

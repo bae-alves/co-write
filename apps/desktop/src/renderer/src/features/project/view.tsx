@@ -1,4 +1,4 @@
-import { fileKind, isImage, type FileNode } from '@co-write/shared'
+import { extensionOf, fileKind, isImage, type FileNode } from '@co-write/shared'
 import {
   ChevronDown,
   ChevronRight,
@@ -126,7 +126,7 @@ export function RenameDialog({
         onFocus={({ currentTarget }) =>
           currentTarget.setSelectionRange(
             path.length - fileName(path).length,
-            path.lastIndexOf('.'),
+            path.length - extensionOf(path).length,
           )
         }
       />

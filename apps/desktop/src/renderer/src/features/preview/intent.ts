@@ -50,6 +50,7 @@ export function createPreviewIntents({
   const renderNow = () => {
     cancelPending?.()
     cancelPending = null
+    if (kind === 'text') return
     if (kind === 'svg') return renderDrawing()
     if (isDiagram(kind)) return model.getState().go({ tag: 'diagram', kind, source: latest })
     rendered = latest

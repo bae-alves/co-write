@@ -34,7 +34,7 @@ import {
 import type { TextKind } from '@co-write/shared'
 import { tags as t } from '@lezer/highlight'
 import { formulaSyntax } from './formula-syntax'
-import { grammarFor } from './highlight'
+import { grammarFor, grammarOfFile } from './highlight'
 import type { Settings } from './settings'
 
 /** WolfRose Dark, from the VS Code theme's `colors`. */
@@ -245,6 +245,19 @@ const dropUnusedCloser = EditorView.inputHandler.of((view, _from, _to, text) => 
 /** Whatever the settings say. */
 const neverSpellchecked = Prec.highest(EditorView.contentAttributes.of({ spellcheck: 'false' }))
 
+/** Of files of kind `text`, which come with all sorts. */
+const fileLanguage = new Compartment()
+
+/** Colours a file of kind `text` by what its name says, once the grammar for that is loaded. */
+export async function colorFile(view: EditorView, path: string): Promise<void> {
+  const support = await grammarOfFile(path)
+    ?.load()
+    .catch(() => null)
+  if (support) {
+    view.dispatch({ effects: fileLanguage.reconfigure([support, neverSpellchecked]) })
+  }
+}
+
 const languages: Record<TextKind, Extension[]> = {
   markdown: [
     dropUnusedCloser,
@@ -260,6 +273,7 @@ const languages: Record<TextKind, Extension[]> = {
   mermaid: [neverSpellchecked],
   plantuml: [neverSpellchecked],
   svg: [xml(), neverSpellchecked],
+  text: [fileLanguage.of([])],
 }
 
 /** Everything the editor needs except the Yjs binding (added per document). */

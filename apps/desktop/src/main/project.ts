@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import {
+  chmod,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   fileKind,
@@ -8,6 +18,7 @@ import {
   isTextKind,
   MAX_ASSET_BYTES,
   MAX_FILE_BYTES,
+  namedAfter,
   type FileNode,
   type ProjectChange,
 } from '@co-write/shared'
@@ -99,10 +110,16 @@ async function checkFile(absolute: string, path: string, maxBytes: number): Prom
   if (info.size > maxBytes) throw new Error(`File too large: ${path}`)
 }
 
+/** Only what can be written back as it was: other encodings would be replaced by `\ufffd`. */
 export async function readProjectFile(root: string, path: string): Promise<string> {
   const absolute = await resolveInsideRoot(root, path)
   await checkFile(absolute, path, MAX_FILE_BYTES)
-  return readFile(absolute, 'utf8')
+  const bytes = await readFile(absolute)
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch {
+    throw new Error(`${path} is not UTF-8 text, so it can’t be edited without damage`)
+  }
 }
 
 export async function readProjectAsset(root: string, path: string): Promise<Uint8Array> {
@@ -138,6 +155,9 @@ export async function saveProjectFile(
   if (base !== null && (await readFile(absolute, 'utf8').catch(() => null)) !== base) return false
   const temp = join(dirname(absolute), `.${basename(absolute)}.co-write-${randomUUID()}.tmp`)
   await writeFile(temp, content, { encoding: 'utf8', flag: 'wx' })
+  // A script stays executable, a private file private.
+  const old = await stat(absolute).catch(() => null)
+  if (old) await chmod(temp, old.mode)
   await rename(temp, absolute)
   return true
 }
@@ -160,10 +180,10 @@ export async function saveProjectFileAs(
   picked: string,
   content: string,
 ): Promise<string> {
-  const named = isTextFile(picked)
-  const path = await pickedPath(root, named ? picked : picked + extname(from))
+  const target = namedAfter(from, picked)
+  const path = await pickedPath(root, target)
   if (path === null) throw new Error('Choose a place inside the open folder')
-  if (named) await saveProjectFile(root, path, content)
+  if (target === picked) await saveProjectFile(root, path, content)
   else {
     await writeFile(await resolveInsideRoot(root, path), content, { flag: 'wx' }).catch(
       (error: NodeJS.ErrnoException) => {

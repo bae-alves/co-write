@@ -186,7 +186,10 @@ void app.whenReady().then(async () => {
     pickFile: (window) =>
       askForFile(window, {
         title: 'Open File',
-        filters: [{ name: 'Documents and images', extensions: extensionsOf(() => true) }],
+        filters: [
+          { name: 'Documents and images', extensions: extensionsOf(() => true) },
+          { name: 'All files', extensions: ['*'] }, // also those without an extension
+        ],
         properties: ['openFile'],
       }),
     pickSaveTarget: (window, suggestion) =>

@@ -78,6 +78,23 @@ describe('ColumnToggles', () => {
   })
 })
 
+describe('with a text file open', () => {
+  beforeEach(() => {
+    const ref = { kind: 'local', path: 'a.json' } as const
+    useDocument.getState().go({ tag: 'loading', ref, title: 'a.json' })
+  })
+  afterEach(() => useDocument.setState(useDocument.getInitialState(), true))
+
+  it('says that there is no preview', () => {
+    show(true, true, true)
+    render(<ColumnToggles />)
+    const preview = screen.getByRole('button', { name: 'Toggle Preview' })
+    expect(preview.getAttribute('aria-pressed')).toBe('false')
+    expect(preview.getAttribute('aria-disabled')).toBe('true')
+    expect(preview.title).toBe('Preview (this kind of file has none)')
+  })
+})
+
 describe('Sidebar', () => {
   const views = {
     files: <button>a.md</button>,

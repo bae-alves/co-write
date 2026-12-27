@@ -1,5 +1,4 @@
 import { workbenchIntents } from '@/features/workbench/intent'
-import { useWorkbench } from '@/features/workbench/model'
 import type { EditorCommand, EditorHandle, Place } from '@/kit/editor-handle'
 import { countWords } from '@/kit/words'
 import { schedule, type Schedule } from '@/kit/schedule'
@@ -111,8 +110,7 @@ export const editorIntents = createEditorIntents({
   model: useEditor,
   countWords,
   showSource: () => {
-    const state = useWorkbench.getState().state
-    const hidden = state.tag === 'ready' && !state.columns.source
+    const hidden = !workbenchIntents.shows('source')
     if (hidden) workbenchIntents.reveal('source')
     return hidden
   },

@@ -1,4 +1,4 @@
-import type { DocRef, Role, TextKind } from '@co-write/shared'
+import { fileKind, type DocRef, type FileKind, type Role, type TextKind } from '@co-write/shared'
 import { createDfaModel } from '@/kit/dfa'
 
 export interface PeerInfo {
@@ -69,6 +69,12 @@ export const isOpen = (state: DocumentState): state is OpenDocument =>
 /** The project file that is open or opening; null for shared documents and when there is none. */
 export const localPath = (state: DocumentState): string | null =>
   'ref' in state && state.ref.kind === 'local' ? state.ref.path : null
+
+/** What kind of file is open or opening; null if there is none. */
+export function kindOf(state: DocumentState): FileKind | null {
+  if (!('ref' in state)) return null
+  return (state.ref.kind === 'local' && fileKind(state.ref.path)) || 'markdown'
+}
 
 /** Whether the open document may only be read: it is shared with this user as a viewer. */
 export const isReadOnly = (state: DocumentState): boolean =>

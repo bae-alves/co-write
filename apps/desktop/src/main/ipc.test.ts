@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { createHash, generateKeyPairSync, verify } from 'node:crypto'
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -374,10 +375,10 @@ describe('registerIpc', () => {
 
   it('only writes documents', async () => {
     await call(IpcChannel.openProject)
-    await expect(call(IpcChannel.saveFile, 'run.sh', 'rm -rf /', null)).rejects.toThrow(
+    await expect(call(IpcChannel.saveFile, 'run.bin', 'rm -rf /', null)).rejects.toThrow(
       'Not a document',
     )
-    await expect(call(IpcChannel.createFile, 'run.sh')).rejects.toThrow('Not a document')
+    await expect(call(IpcChannel.createFile, 'run.bin')).rejects.toThrow('Not a document')
   })
 
   it('creates new files once', async () => {
@@ -387,14 +388,44 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.createFile, 'notes/new.md')).rejects.toThrow()
   })
 
+  it('reads only text it can write back as it was', async () => {
+    await call(IpcChannel.openProject)
+    await writeFile(join(root, 'old.csv'), Buffer.from('caf\xe9;1', 'latin1'))
+    await expect(call(IpcChannel.readFile, 'old.csv')).rejects.toThrow('old.csv is not UTF-8 text')
+    const text = '\ufeffcafé \ufffd\r\n'
+    await writeFile(join(root, 'new.csv'), text)
+    expect(await call(IpcChannel.readFile, 'new.csv')).toBe(text)
+  })
+
+  it('lists and writes text files of all kinds, also without an extension', async () => {
+    for (const name of ['data.json', 'Makefile', 'run.sh']) await writeFile(join(root, name), '')
+    const { tree } = (await call(IpcChannel.openProject)) as ProjectInfo
+    expect(tree.map(({ name }) => name)).toEqual(['data.json', 'Makefile', 'readme.md', 'run.sh'])
+    await call(IpcChannel.saveFile, 'Makefile', 'all:', null)
+    expect(await readFile(join(root, 'Makefile'), 'utf8')).toBe('all:')
+    await call(IpcChannel.renameFile, 'run.sh', 'LICENSE')
+    expect(await readdir(root)).toContain('LICENSE')
+  })
+
+  it('keeps a script executable when it is saved', async () => {
+    await call(IpcChannel.openProject)
+    await writeFile(join(root, 'run.sh'), 'ls')
+    await chmod(join(root, 'run.sh'), 0o751)
+    expect(await call(IpcChannel.saveFile, 'run.sh', 'ls -l', 'ls')).toBe(true)
+    expect(await readFile(join(root, 'run.sh'), 'utf8')).toBe('ls -l')
+    expect((await stat(join(root, 'run.sh'))).mode & 0o777).toBe(0o751)
+    await call(IpcChannel.saveFile, 'new.sh', '', null)
+    expect((await stat(join(root, 'new.sh'))).mode & 0o111).toBe(0)
+  })
+
   it('moves documents inside the project to the trash, nothing else', async () => {
     await call(IpcChannel.openProject)
     await mkdir(join(root, 'folder.md'))
-    await writeFile(join(root, 'run.sh'), '')
-    await writeFile(join(root, 'notes.txt'), 'not markdown')
-    await symlink(join(root, 'notes.txt'), join(root, 'link.md'))
+    await writeFile(join(root, 'run.bin'), '')
+    await writeFile(join(root, 'notes.zip'), 'not markdown')
+    await symlink(join(root, 'notes.zip'), join(root, 'link.md'))
     await expect(call(IpcChannel.trashFile, '../outside.md')).rejects.toThrow('outside the project')
-    await expect(call(IpcChannel.trashFile, 'run.sh')).rejects.toThrow('Not a document')
+    await expect(call(IpcChannel.trashFile, 'run.bin')).rejects.toThrow('Not a document')
     await expect(call(IpcChannel.trashFile, 'folder.md')).rejects.toThrow('Not a file')
     await expect(call(IpcChannel.trashFile, 'link.md')).rejects.toThrow('Not a file in the project')
     expect(trashed).toEqual([])
@@ -406,7 +437,7 @@ describe('registerIpc', () => {
 
   it('SVG files are listed, written, created and deleted like Markdown, images not written as text', async () => {
     await writeFile(join(root, 'logo.svg'), '<svg/>')
-    await writeFile(join(root, 'secret.txt'), 'secret')
+    await writeFile(join(root, 'secret.zip'), 'secret')
     const { tree } = (await call(IpcChannel.openProject)) as ProjectInfo
     await mkdir(join(root, 'photos'))
     await writeFile(join(root, 'photos/a.PNG'), 'x')
@@ -423,12 +454,12 @@ describe('registerIpc', () => {
     expect(await readFile(join(root, 'img/new.svg'), 'utf8')).toBe('')
     await call(IpcChannel.trashFile, 'logo.svg')
     expect(trashed).toContain(join(root, 'logo.svg'))
-    for (const path of ['secret.txt', 'photo.png']) {
+    for (const path of ['secret.zip', 'photo.png']) {
       await expect(call(IpcChannel.saveFile, path, 'x', null)).rejects.toThrow()
       await expect(call(IpcChannel.createFile, path)).rejects.toThrow()
     }
-    await expect(call(IpcChannel.trashFile, 'secret.txt')).rejects.toThrow()
-    expect(await readFile(join(root, 'secret.txt'), 'utf8')).toBe('secret')
+    await expect(call(IpcChannel.trashFile, 'secret.zip')).rejects.toThrow()
+    expect(await readFile(join(root, 'secret.zip'), 'utf8')).toBe('secret')
   })
 
   describe('image files', () => {
@@ -451,11 +482,11 @@ describe('registerIpc', () => {
 
     it('are the only files read that way', async () => {
       await call(IpcChannel.openProject)
-      await writeFile(join(root, 'secret.txt'), 'secret')
-      await symlink(join(root, 'secret.txt'), join(root, 'img/link.png'))
+      await writeFile(join(root, 'secret.zip'), 'secret')
+      await symlink(join(root, 'secret.zip'), join(root, 'img/link.png'))
       await symlink(join(base, 'outside.png'), join(root, 'img/out.png'))
       await mkdir(join(root, 'folder.png'))
-      for (const path of ['readme.md', 'secret.txt', 'img/link.png', 'img/out.png', 'folder.png']) {
+      for (const path of ['readme.md', 'secret.zip', 'img/link.png', 'img/out.png', 'folder.png']) {
         await expect(call(IpcChannel.readAsset, path)).rejects.toThrow()
       }
     })
@@ -720,20 +751,20 @@ describe('registerIpc', () => {
 
     it('keeps text text and pictures pictures', async () => {
       await writeFile(join(root, 'pic.png'), 'png')
-      await writeFile(join(root, 'run.sh'), 'sh')
+      await writeFile(join(root, 'run.bin'), 'sh')
       await call(IpcChannel.openProject)
       for (const [from, to] of [
         ['readme.md', 'readme.png'],
-        ['readme.md', 'readme'],
-        ['readme.md', 'readme.sh'],
+        ['readme.md', 'other'],
+        ['readme.md', 'readme.bin'],
         ['pic.png', 'pic.svg'],
         ['pic.png', 'pic.txt'],
-        ['run.sh', 'run.md'],
+        ['run.bin', 'run.md'],
       ]) {
         await expect(call(IpcChannel.renameFile, from, to), `${from} → ${to}`).rejects.toThrow()
       }
       await call(IpcChannel.renameFile, 'readme.md', 'readme.svg')
-      expect((await readdir(root)).sort()).toEqual(['pic.png', 'readme.svg', 'run.sh'])
+      expect((await readdir(root)).sort()).toEqual(['pic.png', 'readme.svg', 'run.bin'])
     })
 
     it('stays inside the folder, and leaves links and folders alone', async () => {
@@ -803,7 +834,7 @@ describe('registerIpc', () => {
     it('changes nothing if cancelled, or for a file the app can’t open', async () => {
       await call(IpcChannel.openProject)
       expect(await call(IpcChannel.openFile)).toBeNull()
-      filePick = join(root, 'script.sh')
+      filePick = join(root, 'script.bin')
       await writeFile(filePick, '')
       await expect(call(IpcChannel.openFile)).rejects.toThrow('can’t open')
       expect(await call(IpcChannel.readFile, 'readme.md')).toBe('# hi')
@@ -847,6 +878,19 @@ describe('registerIpc', () => {
       )
       expect(await readFile(join(root, 'readme.md'), 'utf8')).toBe('# hi')
       expect(await files()).toEqual(['readme.md', 'v1.2.md'])
+    })
+
+    it('makes a text file of a name without an extension, if the original has none', async () => {
+      await writeFile(join(root, 'Makefile'), 'all:')
+      await call(IpcChannel.openProject)
+      savePick = join(root, 'Dockerfile')
+      expect(await call(IpcChannel.saveFileAs, 'Makefile', 'x')).toMatchObject({
+        path: 'Dockerfile',
+      })
+      savePick = join(root, 'other')
+      expect(await call(IpcChannel.saveFileAs, 'Makefile', 'x')).toMatchObject({
+        path: 'other.txt',
+      })
     })
 
     it('stays inside the folder, also through links', async () => {

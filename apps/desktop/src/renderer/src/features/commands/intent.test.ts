@@ -31,6 +31,7 @@ function setup() {
       project: { tag: 'none', error: null, recent: [] },
       page: false,
       places: { back: false, forward: false },
+      locked: () => false,
     }),
   })
   return {
@@ -113,6 +114,7 @@ describe('which commands apply', () => {
     project: { tag: 'none', error: null, recent: [] },
     page: false,
     places: { back: false, forward: false },
+    locked: () => false,
   }
   /** Those of `commands` that apply. */
   const of = (commands: MenuCommand[], situation: Partial<Situation>) =>
@@ -154,6 +156,15 @@ describe('which commands apply', () => {
     expect(of(commands, {})).toEqual([])
     expect(of(commands, { project: folder })).toEqual(commands)
     expect(of(commands, { project: { ...folder, file: 'a.md' } })).toEqual(['find-in-files'])
+  })
+
+  it('a column that has to stay, or that the file lacks, is not toggled', () => {
+    const commands: MenuCommand[] = ['toggle-files', 'toggle-source', 'toggle-preview']
+    expect(of(commands, {})).toEqual(commands)
+    expect(of(commands, { locked: (column) => column === 'source' })).toEqual([
+      'toggle-files',
+      'toggle-preview',
+    ])
   })
 
   it('there has to be a place to go to', () => {

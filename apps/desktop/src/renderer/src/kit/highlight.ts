@@ -3,6 +3,7 @@ import { languages } from '@codemirror/language-data'
 import { classHighlighter, highlightCode, tagHighlighter, tags as t } from '@lezer/highlight'
 import type { Element, ElementContent, Root } from 'hast'
 import { classesOf, eachElement, replaceElements, textOf } from './hast'
+import { fileName } from './links'
 
 /**
  * The grammar for the language a code fence names: by name, alias or file extension (`py`).
@@ -16,6 +17,10 @@ export function grammarFor(info: string): LanguageDescription | null {
     LanguageDescription.matchFilename(languages, `.${name.toLowerCase()}`)
   )
 }
+
+/** The grammar for a file by its name; null for plain text (CodeMirror takes `.text` for LaTeX). */
+export const grammarOfFile = (path: string): LanguageDescription | null =>
+  /\.text$/i.test(path) ? null : LanguageDescription.matchFilename(languages, fileName(path))
 
 /** Every name `grammarFor` knows a language by, with that of the language: `py`, `Python`. */
 export const languageNames: readonly { readonly name: string; readonly language: string }[] =

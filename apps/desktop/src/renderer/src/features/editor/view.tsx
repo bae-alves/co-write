@@ -3,15 +3,19 @@ import type { ReactNode } from 'react'
 import { useDocument } from '@/features/document/model'
 import { useSettings } from '@/features/settings/model'
 import { workbenchIntents } from '@/features/workbench/intent'
+import { grammarOfFile } from '@/kit/highlight'
 import { editorIntents } from './intent'
 import { useEditor } from './model'
 
-const LANGUAGES: Readonly<Record<TextKind, string>> = {
+const LANGUAGES: Readonly<Record<Exclude<TextKind, 'text'>, string>> = {
   markdown: 'Markdown',
   mermaid: 'Mermaid',
   plantuml: 'PlantUML',
   svg: 'SVG',
 }
+
+const languageOf = (kind: TextKind, name: string): string =>
+  kind === 'text' ? (grammarOfFile(name)?.name ?? 'Plain text') : LANGUAGES[kind]
 
 const WORDS_PER_MINUTE = 200
 
@@ -39,7 +43,9 @@ function StatusButton({
 /** Status bar: where the cursor is, how long the text is, and how the editor is set up. */
 export function EditorStatusView() {
   const editor = useEditor((s) => s.state)
-  const kind = useDocument((s) => (s.state.tag === 'local' ? s.state.kind : 'markdown'))
+  const language = useDocument(({ state }) =>
+    state.tag === 'local' ? languageOf(state.kind, state.title) : LANGUAGES.markdown,
+  )
   const { insertSpaces, tabSize } = useSettings((s) => s.state.settings)
   if (editor.tag === 'detached') return null
   const selection = [
@@ -56,7 +62,7 @@ export function EditorStatusView() {
         {count(editor.words, 'word')}
         {editor.words > 0 && ` · ~${readingMinutes(editor.words)} min`}
       </span>
-      <span>{LANGUAGES[kind]}</span>
+      <span>{language}</span>
       <StatusButton
         title="Change the indentation"
         onClick={() => workbenchIntents.openDialog('settings')}

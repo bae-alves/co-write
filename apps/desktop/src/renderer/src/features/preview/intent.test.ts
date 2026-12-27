@@ -67,6 +67,21 @@ describe('page', () => {
   })
 })
 
+describe('a text file', () => {
+  it('has no preview, whatever is typed', () => {
+    const { intents, state, flush, pending } = setup()
+    intents.opened('markdown', '# a')
+    intents.opened('text', '{}')
+    expect(state()).toEqual({ tag: 'empty' })
+    intents.textChanged('{"a": 1}')
+    expect(pending).toHaveLength(0)
+    flush()
+    expect(state()).toEqual({ tag: 'empty' })
+    intents.opened('markdown', '# b')
+    expect(state().tag).toBe('rendered')
+  })
+})
+
 describe('preview intents', () => {
   it('renders the first text immediately', () => {
     const { intents, state } = setup()

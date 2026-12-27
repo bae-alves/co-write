@@ -1,10 +1,4 @@
-import {
-  fileKind,
-  isTextKind,
-  type FileNode,
-  type ProjectChange,
-  type ProjectInfo,
-} from '@co-write/shared'
+import { namedAfter, type FileNode, type ProjectChange, type ProjectInfo } from '@co-write/shared'
 import { assetIntents } from '@/features/assets/intent'
 import { documentIntents } from '@/features/document/intent'
 import { localPath, useDocument } from '@/features/document/model'
@@ -51,20 +45,14 @@ function withoutFile(tree: readonly FileNode[], path: string): FileNode[] {
   })
 }
 
-/**
- * `name` → a safe relative path: no leading slashes, no `..`. A name that is not of the same class as
- * `original` (text or image) gets its extension.
- */
+/** `name` → a safe relative path for a file made of `original`: no leading slashes, no `..`. */
 export function normalizeFileName(name: string, original = 'new.md'): string | null {
   const parts = name
     .trim()
     .split(/[\\/]+/)
     .filter((part) => part !== '' && part !== '.')
   if (parts.length === 0 || parts.some((part) => part === '..')) return null
-  const path = parts.join('/')
-  const kind = fileKind(path)
-  const fits = kind !== null && isTextKind(kind) === isTextKind(fileKind(original))
-  return fits ? path : path + original.slice(original.lastIndexOf('.'))
+  return namedAfter(original, parts.join('/'))
 }
 
 export function createProjectIntents({

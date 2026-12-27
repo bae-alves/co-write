@@ -57,6 +57,10 @@ describe('EditorStatusView', () => {
     ['a.svg', 'svg', 'SVG'],
     ['a.mmd', 'mermaid', 'Mermaid'],
     ['a.puml', 'plantuml', 'PlantUML'],
+    ['a.json', 'text', 'JSON'],
+    ['x/Dockerfile', 'text', 'Dockerfile'],
+    ['notes.txt', 'text', 'Plain text'],
+    ['notes.text', 'text', 'Plain text'],
   ] as const)('names the language of %s', (path, kind, language) => {
     const { go } = useDocument.getState()
     const ref = { kind: 'local', path } as const

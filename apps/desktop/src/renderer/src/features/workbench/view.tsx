@@ -1,6 +1,6 @@
-import { commandById } from '@co-write/shared'
+import { columnsOf, commandById } from '@co-write/shared'
 import { Files, ListTree, Search } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import {
   Group,
   Panel,
@@ -10,11 +10,11 @@ import {
   type LayoutChangedMeta,
   type PanelProps,
 } from 'react-resizable-panels'
-import { useDocument, type DocumentState } from '@/features/document/model'
+import { kindOf, useDocument, type DocumentState } from '@/features/document/model'
 import { useProject, type Project } from '@/features/project/model'
 import { IconButton } from '@/components/ui/section'
 import { cn } from '@/lib/utils'
-import { canHide, workbenchIntents } from './intent'
+import { lockOf, shownColumns, workbenchIntents } from './intent'
 import { useWorkbench, type Column, type Columns, type SidebarView } from './model'
 
 const COLUMNS: readonly { column: Column; label: string }[] = [
@@ -36,33 +36,47 @@ function ColumnIcon({ column, visible }: { column: Column; visible: boolean }) {
   )
 }
 
+/** What the open file has something to show in. */
+const useOpenColumns = () => useDocument((s) => columnsOf(kindOf(s.state)))
+
+/** The columns that are on screen; null while the layout is being loaded. */
+export function useShownColumns(): Columns | null {
+  const wanted = useWorkbench((s) => (s.state.tag === 'ready' ? s.state.columns : null))
+  const has = useOpenColumns()
+  return useMemo(() => wanted && shownColumns(wanted, has), [wanted, has])
+}
+
+const LOCKS: Readonly<Record<NonNullable<ReturnType<typeof lockOf>>, string>> = {
+  missing: 'this kind of file has none',
+  only: 'this kind of file has nothing else to show',
+  last: 'show Source or Preview to hide this',
+}
+
 /** VS Code–style layout toggles for the top-left of the toolbar. */
 export function ColumnToggles() {
   const state = useWorkbench((s) => s.state)
-  if (state.tag !== 'ready') return null
+  const has = useOpenColumns()
+  const shown = useShownColumns()
+  if (state.tag !== 'ready' || !shown) return null
   return (
     <div className="flex items-center gap-0.5" role="toolbar" aria-label="Columns">
       {COLUMNS.map(({ column, label }) => {
         const shortcut = commandById(`toggle-${column}`).accelerator
-        const visible = state.columns[column]
-        const locked = visible && !canHide(state.columns, column)
+        const visible = shown[column]
+        const lock = lockOf(state.columns, has, column)
         return (
           <button
             key={column}
             type="button"
             aria-pressed={visible}
-            aria-disabled={locked}
+            aria-disabled={lock !== null}
             aria-label={`Toggle ${label}`}
-            title={
-              locked
-                ? `${label} (show Source or Preview to hide this)`
-                : `Toggle ${label} (${shortcut})`
-            }
+            title={lock ? `${label} (${LOCKS[lock]})` : `Toggle ${label} (${shortcut})`}
             onClick={() => workbenchIntents.toggle(column)}
             className={cn(
               'grid size-7 place-items-center rounded-md transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               visible ? 'text-primary' : 'text-muted-foreground hover:text-subtle-foreground',
-              locked && 'cursor-default hover:bg-transparent',
+              lock && 'cursor-default hover:bg-transparent',
             )}
           >
             <ColumnIcon column={column} visible={visible} />
@@ -184,7 +198,7 @@ function layoutFor(
 
 /** The three columns: files, source, preview. */
 export function Workbench(props: Record<Column, ReactNode>) {
-  const state = useWorkbench((s) => s.state)
+  const columns = useShownColumns()
   const group = useGroupRef()
   const element = useRef<HTMLDivElement>(null)
   const filesPx = useRef(FILES_WIDTH_PX)
@@ -194,7 +208,6 @@ export function Workbench(props: Record<Column, ReactNode>) {
     workbenchIntents.load()
   }, [])
 
-  const columns = state.tag === 'ready' ? state.columns : null
   useLayoutEffect(() => {
     if (!columns || !group.current || !element.current) return
     group.current.setLayout(

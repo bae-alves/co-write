@@ -1,15 +1,20 @@
+import { columnsOf } from '@co-write/shared'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createWorkbenchIntents } from './intent'
-import { useWorkbench } from './model'
+import { createWorkbenchIntents, lockOf, shownColumns } from './intent'
+import { useWorkbench, type Column } from './model'
 import type { ColumnPrefs, WorkbenchRepository } from './repository'
 
-function setup(saved: Partial<ColumnPrefs> | null = null) {
+function setup(saved: Partial<ColumnPrefs> | null = null, has = columnsOf(null)) {
   const stored: ColumnPrefs[] = []
   const repository: WorkbenchRepository = {
     loadColumns: () => saved,
     storeColumns: (columns) => stored.push(columns),
   }
-  const intents = createWorkbenchIntents({ model: useWorkbench, repository })
+  const intents = createWorkbenchIntents({
+    model: useWorkbench,
+    repository,
+    openColumns: () => has,
+  })
   return { intents, stored, state: () => useWorkbench.getState().state }
 }
 
@@ -145,5 +150,46 @@ describe('workbench intents', () => {
       throw new Error('boom')
     })
     expect(state()).toMatchObject({ dialog: { error: 'boom' } })
+  })
+})
+
+describe('a file without a preview', () => {
+  const text = columnsOf('text')
+  const columns = (files: boolean, source: boolean, preview: boolean) => ({
+    files,
+    source,
+    preview,
+  })
+
+  it.each([
+    [columns(true, true, true), columns(true, true, false)],
+    [columns(false, true, false), columns(false, true, false)],
+    // All it has, if it has nothing of what the user wants.
+    [columns(false, false, true), columns(false, true, false)],
+  ])('shows of %j only %j', (wanted, shown) => {
+    expect(shownColumns(wanted, text)).toEqual(shown)
+    expect(shownColumns(wanted, columnsOf('markdown'))).toEqual(wanted)
+  })
+
+  it.each<[Column, ReturnType<typeof lockOf>]>([
+    ['files', null],
+    ['source', 'only'],
+    ['preview', 'missing'],
+  ])('%s: %s', (column, lock) => {
+    expect(lockOf(columns(true, true, true), text, column)).toBe(lock)
+    expect(lockOf(columns(true, true, true), columnsOf('markdown'), column)).toBeNull()
+  })
+
+  it('leaves the layout of other files as it was', () => {
+    const { intents, state, stored } = setup({ source: false }, text)
+    intents.load()
+    expect(intents.shows('source')).toBe(true)
+    expect(intents.shows('preview')).toBe(false)
+    intents.toggle('preview')
+    intents.toggle('source')
+    expect(state()).toMatchObject({ columns: { source: false, preview: true } })
+    expect(stored).toEqual([])
+    intents.toggle('files')
+    expect(state()).toMatchObject({ columns: { files: false, source: false, preview: true } })
   })
 })

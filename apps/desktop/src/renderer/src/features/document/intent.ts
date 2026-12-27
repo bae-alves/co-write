@@ -15,7 +15,7 @@ import { useEditor } from '@/features/editor/model'
 import { previewIntents } from '@/features/preview/intent'
 import { useProject } from '@/features/project/model'
 import { useSettings } from '@/features/settings/model'
-import { useWorkbench } from '@/features/workbench/model'
+import { workbenchIntents } from '@/features/workbench/intent'
 import type { Place } from '@/kit/editor-handle'
 import { message } from '@/kit/errors'
 import { createHistory } from '@/kit/history'
@@ -552,10 +552,7 @@ export const documentIntents = createDocumentIntents({
       const state = useEditor.getState().state
       return state.tag === 'attached' ? state.line : null
     },
-    shows: () => {
-      const { state } = useWorkbench.getState()
-      return state.tag === 'ready' && state.columns.source
-    },
+    shows: () => workbenchIntents.shows('source'),
     placeCursor: (line) => editorIntents.placeCursor(line),
     reveal: ({ line, match }) => editorIntents.revealLine(line, match),
     keepLine: (change) => editorIntents.keepLine(change),

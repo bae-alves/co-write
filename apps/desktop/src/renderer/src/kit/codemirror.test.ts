@@ -5,7 +5,7 @@ import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
 import type { TextKind } from '@co-write/shared'
 import { afterEach, describe, expect, it } from 'vitest'
-import { applyEditorSettings, editorExtensions } from './codemirror'
+import { applyEditorSettings, colorFile, editorExtensions } from './codemirror'
 import { DEFAULT_SETTINGS, type Settings } from './settings'
 
 let view: EditorView
@@ -266,5 +266,30 @@ describe('an SVG file', () => {
     expect(view.contentDOM.getAttribute('spellcheck')).toBe('false')
     applyEditorSettings(view, { ...DEFAULT_SETTINGS, spellcheck: true })
     expect(view.contentDOM.getAttribute('spellcheck')).toBe('false')
+  })
+})
+
+describe('a text file', () => {
+  const spellcheck = () => view.contentDOM.getAttribute('spellcheck')
+
+  it('gets the language its name says, which is not checked for spelling', async () => {
+    open('{"a": [1]}', { spellcheck: true }, 'text')
+    expect(view.state.facet(language)).toBeNull()
+    await colorFile(view, 'data.json')
+    expect(view.state.facet(language)?.name).toBe('json')
+    expect(spellcheck()).toBe('false')
+  })
+
+  it.each(['notes.txt', 'notes.text', 'LICENSE'])('is plain if its name is %s', async (name) => {
+    open('Hello', { spellcheck: true }, 'text')
+    await colorFile(view, name)
+    expect(view.state.facet(language)).toBeNull()
+    expect(spellcheck()).toBe('true')
+  })
+
+  it('does not write Markdown', () => {
+    open('|', {}, 'text')
+    type('*')
+    expect(shown()).toBe('*|')
   })
 })

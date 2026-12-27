@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { extensionsOf, fileKind, isDiagram, isImage, isTextKind } from './files'
+import {
+  columnsOf,
+  extensionOf,
+  extensionsOf,
+  fileKind,
+  isDiagram,
+  isImage,
+  isTextKind,
+  namedAfter,
+  type FileKind,
+} from './files'
 
 describe('fileKind', () => {
   it.each([
@@ -22,13 +32,31 @@ describe('fileKind', () => {
     ['a.avif', 'raster'],
     ['a.bmp', 'raster'],
     ['favicon.ico', 'raster'],
+    ['a.txt', 'text'],
+    ['data.JSON', 'text'],
+    ['a.json5', 'text'],
+    ['conf/app.yaml', 'text'],
+    ['src/main.kt', 'text'],
+    ['a.ps1', 'text'],
+    ['.env', 'text'],
+    ['x/.editorconfig', 'text'],
+    ['prod.env', 'text'],
+    ['Makefile', 'text'],
+    ['docker/Dockerfile', 'text'],
+    ['LICENSE', 'text'],
+    ['readme', 'text'],
   ])('%s is %s', (path, kind) => {
     expect(fileKind(path)).toBe(kind)
   })
 
   it.each([
-    'a.txt',
     'a',
+    'a.exe',
+    'a.zip',
+    'Makefile/a',
+    '.gitignore',
+    '.txt',
+    'constructor',
     'md',
     '.md',
     'docs/.svg',
@@ -49,6 +77,47 @@ it('lists the extensions of the kinds that fit, for file dialogs', () => {
   expect(extensionsOf(isTextKind)).not.toContain('png')
 })
 
+it.each([
+  ['docs/a.md', '.md'],
+  ['a.tar.gz', '.gz'],
+  ['v1.2/Makefile', ''],
+  ['x/.env', ''],
+  ['a.', ''],
+])('the extension of %s is %j', (path, extension) => {
+  expect(extensionOf(path)).toBe(extension)
+})
+
+describe('namedAfter', () => {
+  it.each([
+    ['a.md', 'b', 'b.md'],
+    ['a.md', 'b.json', 'b.json'],
+    ['a.md', 'docs/README', 'docs/README.md'],
+    ['a.md', 'Makefile', 'Makefile'],
+    ['a.md', 'b.png', 'b.png.md'],
+    ['a.json', 'README', 'README'],
+    ['x.y/Makefile', 'b', 'b.txt'],
+    ['a.PNG', 'b', 'b.PNG'],
+    ['a.png', 'b.md', 'b.md.png'],
+    ['a.png', 'LICENSE', 'LICENSE.png'],
+  ])('%s → %s: %s', (original, path, name) => {
+    expect(namedAfter(original, path)).toBe(name)
+  })
+})
+
+describe('columnsOf', () => {
+  it.each<[FileKind | null, boolean, boolean]>([
+    ['markdown', true, true],
+    ['mermaid', true, true],
+    ['svg', true, true],
+    ['raster', true, true], // facts about the image stand in for its source
+    ['text', true, false],
+    [null, true, true],
+  ])('%s', (kind, source, preview) => {
+    expect(columnsOf(kind)).toEqual({ source, preview })
+    expect(columnsOf(kind)).toBe(columnsOf(kind))
+  })
+})
+
 describe('what a kind allows', () => {
   it.each([
     ['markdown', { text: true, image: false, diagram: false }],
@@ -56,6 +125,7 @@ describe('what a kind allows', () => {
     ['plantuml', { text: true, image: false, diagram: true }],
     ['svg', { text: true, image: true, diagram: false }],
     ['raster', { text: false, image: true, diagram: false }],
+    ['text', { text: true, image: false, diagram: false }],
     [null, { text: false, image: false, diagram: false }],
   ] as const)('%s', (kind, { text, image, diagram }) => {
     expect(isTextKind(kind)).toBe(text)

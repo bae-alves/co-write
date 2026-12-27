@@ -13,7 +13,7 @@ beforeEach(async () => {
   base = await realpath(await mkdtemp(join(tmpdir(), 'co-write-launch-')))
   await mkdir(join(base, 'notes'))
   await writeFile(join(base, 'notes', 'a.md'), '# a')
-  await writeFile(join(base, 'notes', 'b.txt'), 'b')
+  await writeFile(join(base, 'notes', 'b.zip'), 'b')
 })
 
 afterEach(async () => {
@@ -42,7 +42,11 @@ describe('launchTarget', () => {
       root: join(base, 'notes'),
       file: 'c.png',
     })
-    expect(await launchTarget([join(base, 'notes', 'b.txt')], '/')).toBeNull()
+    expect(await launchTarget([join(base, 'notes', 'b.zip')], '/')).toBeNull()
+    await writeFile(join(base, 'notes', 'Makefile'), 'all:')
+    expect(await launchTarget([join(base, 'notes', 'Makefile')], '/')).toMatchObject({
+      file: 'Makefile',
+    })
   })
 
   it('follows symlinks to the folder that really holds the file', async () => {
@@ -54,7 +58,7 @@ describe('launchTarget', () => {
   })
 
   it('skips switches, missing paths and non-Markdown files', async () => {
-    const args = ['--no-sandbox', join(base, 'missing.md'), join(base, 'notes', 'b.txt')]
+    const args = ['--no-sandbox', join(base, 'missing.md'), join(base, 'notes', 'b.zip')]
     expect(await launchTarget(args, base)).toBeNull()
     expect(await launchTarget([], base)).toBeNull()
   })
@@ -92,7 +96,7 @@ describe('watchProject', () => {
 
   it('reports documents and images, not other or hidden files', async () => {
     await start()
-    for (const path of ['a.md', 'c.svg', 'notes/b.png', 'd.txt', '.hidden.png']) await write(path)
+    for (const path of ['a.md', 'c.svg', 'notes/b.png', 'd.zip', '.hidden.png']) await write(path)
     await reported('a.md', 'c.svg', 'notes/b.png')
   })
 

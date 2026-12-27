@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canFormat, type DocumentState } from './model'
+import { canFormat, kindOf, type DocumentState } from './model'
 
 const local = (kind: 'markdown' | 'svg') =>
   ({ tag: 'local', kind, ref: { kind: 'local', path: 'a' } }) as unknown as DocumentState
@@ -16,5 +16,19 @@ describe('canFormat', () => {
     ['nothing', { tag: 'empty' } as DocumentState, false],
   ])('%s: %s', (_name, state, expected) => {
     expect(canFormat(state)).toBe(expected)
+  })
+})
+
+describe('kindOf', () => {
+  const at = (path: string) =>
+    ({ tag: 'loading', ref: { kind: 'local', path }, title: 'x' }) satisfies DocumentState
+  it.each<[string, DocumentState, string | null]>([
+    ['nothing', { tag: 'empty' }, null],
+    ['a file on its way', at('docs/a.json'), 'text'],
+    ['a picture', at('a.png'), 'raster'],
+    ['a file of no known kind', at('a.xyz'), 'markdown'],
+    ['a shared document', shared('synced', 'viewer'), 'markdown'],
+  ])('%s: %s', (_name, state, kind) => {
+    expect(kindOf(state)).toBe(kind)
   })
 })

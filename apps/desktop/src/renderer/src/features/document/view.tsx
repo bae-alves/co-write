@@ -9,8 +9,8 @@ import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from '@/features/preview/intent'
 import { useSettings } from '@/features/settings/model'
-import { useWorkbench } from '@/features/workbench/model'
-import { applyEditorSettings, editorExtensions } from '@/kit/codemirror'
+import { useShownColumns } from '@/features/workbench/view'
+import { applyEditorSettings, colorFile, editorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
 import { formatKeys } from '@/kit/format-commands'
 import { imageInput } from '@/kit/image-input'
@@ -57,10 +57,11 @@ export function SourceView() {
 
   const session = isOpen(state) ? state.session : null
   const kind = state.tag === 'local' ? state.kind : 'markdown'
+  const title = isOpen(state) ? state.title : ''
   const readOnly = isReadOnly(state)
   const formats = canFormat(state)
   const settings = useSettings((s) => s.state.settings)
-  const shows = useWorkbench((s) => s.state.tag === 'ready' && s.state.columns.source)
+  const shows = useShownColumns()?.source ?? false
 
   useEffect(() => {
     const binding = session === null ? null : documentIntents.binding()
@@ -95,6 +96,7 @@ export function SourceView() {
       }),
     })
     view.current = editor
+    if (kind === 'text') void colorFile(editor, title)
     editor.focus()
     const detach = editorIntents.attach(
       createEditorHandle(editor, () => binding.undoManager.stopCapturing()),
@@ -106,7 +108,7 @@ export function SourceView() {
       view.current = null
       editor.destroy()
     }
-  }, [session, kind])
+  }, [session, kind, title])
 
   useEffect(() => {
     if (!shows) return previewIntents.sourceShows(false)
