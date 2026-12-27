@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { CoWriteApi, DocRef } from '@co-write/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as Y from 'yjs'
 import { createDocumentRepository } from './repository'
 
 const user = { name: 'ana', color: '#FFB0CB' }
@@ -132,6 +133,61 @@ describe('local sessions', () => {
     undoManager.undo()
     expect(session.text()).toBe('# disk')
     await session.close()
+  })
+
+  describe('of a file with Windows line endings', () => {
+    const windows = '# one\r\ntwo\r\n'
+    beforeEach(() => void files.set('a.md', windows))
+
+    it('has plain ones for the editor, and is not changed by that', async () => {
+      const session = await repository.openLocal('a.md', user)
+      expect(session.text()).toBe('# one\ntwo\n')
+      expect(session.isDirty()).toBe(false)
+      expect(session.baseText()).toBe(windows)
+      await session.close()
+    })
+
+    it('saves with those of the file', async () => {
+      const session = await repository.openLocal('a.md', user)
+      session.binding.ytext.insert(6, 'and ')
+      expect(session.isDirty()).toBe(true)
+      expect(await session.saveUnchanged()).toBe(true)
+      expect(files.get('a.md')).toBe('# one\r\nand two\r\n')
+      expect(session.isDirty()).toBe(false)
+      session.binding.ytext.insert(6, 'x\n')
+      await session.save()
+      expect(files.get('a.md')).toBe('# one\r\nx\r\nand two\r\n')
+      await session.close()
+    })
+
+    it('saves a copy with them, too', async () => {
+      const session = await repository.openLocal('a.md', user)
+      saveFileAs.mockResolvedValueOnce(null)
+      await session.saveAs()
+      expect(saveFileAs).toHaveBeenLastCalledWith('a.md', windows)
+      await session.close()
+    })
+
+    it('has plain ones after reloading and reverting', async () => {
+      const session = await repository.openLocal('a.md', user)
+      session.reload('three\r\nfour')
+      expect([session.text(), session.isDirty()]).toEqual(['three\nfour', false])
+      session.revert('five\r\nsix')
+      expect([session.text(), session.isDirty()]).toEqual(['five\nsix', false])
+      expect(session.baseText()).toBe('five\r\nsix')
+      await session.close()
+    })
+
+    it('has plain ones in a draft that was kept with others', async () => {
+      const doc = new Y.Doc()
+      doc.getText('content').insert(0, '# one\r\ntwo\r\ndraft')
+      doc.getMap('meta').set('base', windows)
+      states.set('l:a.md', Y.encodeStateAsUpdate(doc))
+      const session = await repository.openLocal('a.md', user)
+      expect([session.text(), session.isDirty()]).toEqual(['# one\ntwo\ndraft', true])
+      expect(session.binding.undoManager.undoStack).toHaveLength(0)
+      await session.close()
+    })
   })
 
   it('persists in the background, debounced', async () => {

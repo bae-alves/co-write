@@ -9,6 +9,7 @@ import {
 import { Awareness } from 'y-protocols/awareness'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
+import { endedAs, withPlainEndings } from '@/kit/line-endings'
 import { ApiError, apiRequest, desktopApi, requireApi, serverUrl } from '@/server/repository'
 
 /** What CodeMirror binds to. The Y.Doc itself never leaves this file. */
@@ -45,8 +46,10 @@ interface BaseSession {
 export interface LocalSession extends BaseSession {
   readonly kind: 'local'
   readonly path: string
-  /** The file content as last read from or written to disk. */
+  /** The file content as last read from or written to disk, with the line endings it has there. */
   baseText(): string
+  /** Whether saving would change the file. */
+  isDirty(): boolean
   save(): Promise<void>
   /** Saves only if the file still reads `baseText`; false if it does not. */
   saveUnchanged(): Promise<boolean>
@@ -229,38 +232,42 @@ export function createDocumentRepository(server: () => string | null): DocumentR
       const persistence = persistDoc(doc, { kind: 'local', path })
       await persistence.load()
       const meta = doc.getMap<string>(META)
-      // A saved draft only applies to the file content it was started from.
-      if (meta.get('base') !== disk) {
-        doc.transact(() => {
-          const ytext = doc.getText(TEXT)
-          ytext.delete(0, ytext.length)
-          ytext.insert(0, disk)
-          meta.set('base', disk)
-        }, DISK)
+      const baseText = () => meta.get('base') ?? ''
+      /** `baseText` as the editor would have it; asked for on every key. */
+      let plain = { of: '', text: '' }
+      const plainBaseText = () => {
+        const of = baseText()
+        if (plain.of !== of) plain = { of, text: withPlainEndings(of) }
+        return plain.text
       }
       const binding = newBinding(doc, user)
       const base = baseSession(doc, binding, persistence)
       const adopt = (text: string, origin: symbol) =>
         doc.transact(() => {
-          base.replaceText(text)
+          base.replaceText(withPlainEndings(text))
           meta.set('base', text)
         }, origin)
+      // A saved draft only applies to the file content it was started from.
+      if (meta.get('base') !== disk) adopt(disk, DISK)
+      else if (base.text().includes('\r')) base.replaceText(withPlainEndings(base.text()))
+      const content = () => endedAs(baseText(), base.text())
       const write = async (over: string | null) => {
-        const text = binding.ytext.toString()
-        const saved = await api.saveFile(path, text, over)
-        if (saved) doc.transact(() => meta.set('base', text), DISK)
+        const written = content()
+        const saved = await api.saveFile(path, written, over)
+        if (saved) doc.transact(() => meta.set('base', written), DISK)
         return saved
       }
       return {
         ...base,
         kind: 'local',
         path,
-        baseText: () => meta.get('base') ?? '',
+        baseText,
+        isDirty: () => base.text() !== plainBaseText(),
         save: async () => void (await write(null)),
-        saveUnchanged: () => write(meta.get('base') ?? ''),
+        saveUnchanged: () => write(baseText()),
         async saveAs() {
           await base.flush()
-          return api.saveFileAs(path, binding.ytext.toString())
+          return api.saveFileAs(path, content())
         },
         readDisk: () => api.readFile(path),
         reload: (text) => adopt(text, DISK),

@@ -190,7 +190,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
     }))
     const after = state()
     if (after.tag !== 'local' || after.session !== now.session) return
-    go({ ...after, ...change, saving: false, dirty: session.text() !== session.baseText() })
+    go({ ...after, ...change, saving: false, dirty: session.isDirty() })
   }
 
   const stopWaiting = (): void => {
@@ -247,14 +247,13 @@ export function createDocumentIntents(deps: DocumentDeps) {
     if (!opened) return
     const { session, id } = opened
     place = at ?? null
-    const isDirty = () => session.text() !== session.baseText()
     go({
       tag: 'local',
       session: id,
       ref,
       title: fileName(path),
       kind,
-      dirty: isDirty(),
+      dirty: session.isDirty(),
       saving: false,
       diskChanged: false,
       error: null,
@@ -263,7 +262,8 @@ export function createDocumentIntents(deps: DocumentDeps) {
       session.onTextChange((text) => {
         preview.textChanged(text)
         const now = state()
-        if (now.tag === 'local' && now.dirty !== isDirty()) go({ ...now, dirty: isDirty() })
+        const dirty = session.isDirty()
+        if (now.tag === 'local' && now.dirty !== dirty) go({ ...now, dirty })
         if (deps.autoSave() === 'delay') autoSaveSoon()
       }),
     )

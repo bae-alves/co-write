@@ -56,6 +56,7 @@ function fakeLocal(path: string, disk: string) {
     kind: 'local' as const,
     path,
     baseText: () => baseText,
+    isDirty: () => base.text() !== baseText,
     saveAs: vi.fn(async (): Promise<OpenedFile | null> => null),
     revert: vi.fn((text: string) => {
       base.replaceText(text)
