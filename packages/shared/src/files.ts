@@ -6,6 +6,8 @@ const EXTENSIONS = {
 } as const
 
 export type FileKind = keyof typeof EXTENSIONS
+/** Edited as text in the source column. */
+export type TextKind = Exclude<FileKind, 'raster'>
 
 const KINDS = new Map<string, FileKind>(
   (Object.keys(EXTENSIONS) as FileKind[]).flatMap((kind) =>
@@ -18,8 +20,8 @@ export function fileKind(path: string): FileKind | null {
   return KINDS.get(extension?.toLowerCase() ?? '') ?? null
 }
 
-/** Edited as text in the source column. */
-export const isTextKind = (kind: FileKind | null): boolean => kind !== null && kind !== 'raster'
+export const isTextKind = (kind: FileKind | null): kind is TextKind =>
+  kind !== null && kind !== 'raster'
 
 /** Shown as an image, embedded or opened. An SVG is both. */
 export const isImage = (kind: FileKind | null): boolean => kind === 'svg' || kind === 'raster'

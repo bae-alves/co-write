@@ -13,7 +13,6 @@ const SVG_TAG = /<svg(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/y
  * from elsewhere. Null if it isn't an SVG, or not finished yet.
  */
 export function svgDataUrl(source: string): string | null {
-  if (source.length > MAX_INLINE_SVG) return null
   let start = (PROLOGUE.lastIndex = 0)
   while (PROLOGUE.test(source)) start = PROLOGUE.lastIndex
   SVG_TAG.lastIndex = start
@@ -26,12 +25,27 @@ export function svgDataUrl(source: string): string | null {
   return `data:image/svg+xml,${encodeURIComponent(svg.toWellFormed())}`
 }
 
+/** An SVG as an image, or why there is none. */
+export type Drawing = { readonly url: string } | { readonly error: string }
+
+export function drawSvg(source: string): Drawing {
+  const url = svgDataUrl(source)
+  if (!url) return { error: 'This is not an SVG yet.' }
+  const problem = new DOMParser()
+    .parseFromString(source, 'image/svg+xml')
+    .querySelector('parsererror')?.textContent
+  if (!problem) return { url }
+  // Chromium wraps the one useful line in a page of its own.
+  return { error: /error on line \d+ at column \d+: .*/.exec(problem)?.[0] ?? problem.trim() }
+}
+
 /** Shows ```svg code blocks as images. Runs after sanitizing, which drops `data:` addresses. */
 export const rehypeSvg = () => (tree: Root) =>
   eachElement(tree, (block) => {
     const [code] = block.children
     if (block.tagName !== 'pre' || !code || !classesOf(code).includes('language-svg')) return
-    const src = svgDataUrl(textOf(code))
+    const source = textOf(code)
+    const src = source.length > MAX_INLINE_SVG ? null : svgDataUrl(source)
     if (!src) return
     const image: Element = {
       type: 'element',

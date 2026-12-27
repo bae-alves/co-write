@@ -10,6 +10,7 @@ import { linkIntents } from '@/features/links/intent'
 import { useSettings } from '@/features/settings/model'
 import { DEFAULT_SETTINGS } from '@/kit/settings'
 import { previewIntents } from './intent'
+import { usePreview } from './model'
 import { PreviewView } from './view'
 
 vi.mock('hast-util-to-jsx-runtime', async (original) => {
@@ -210,6 +211,22 @@ describe('PreviewView', () => {
     })
   })
 
+  describe('an SVG file', () => {
+    it('is shown as an image, with what is wrong with the text below it', () => {
+      const go = (url: string | null, error: string | null) =>
+        act(() => usePreview.getState().go({ tag: 'drawing', url, error }))
+      go('data:image/svg+xml,1', null)
+      expect(screen.getByRole('img').getAttribute('src')).toBe('data:image/svg+xml,1')
+      expect(screen.queryByRole('status')).toBeNull()
+      go('data:image/svg+xml,1', 'Opening and ending tag mismatch')
+      expect(screen.getByRole('img')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toContain('tag mismatch')
+      go(null, null)
+      expect(screen.queryByRole('img')).toBeNull()
+      expect(screen.getByText('Nothing to preview.')).toBeTruthy()
+    })
+  })
+
   describe('images of the project', () => {
     const openLocal = (path: string) =>
       useDocument.setState({
@@ -218,6 +235,7 @@ describe('PreviewView', () => {
           session: 1,
           ref: { kind: 'local', path },
           title: path,
+          kind: 'markdown',
           dirty: false,
           saving: false,
           diskChanged: false,

@@ -115,6 +115,12 @@ function Picture({ src = '', alt = '', title }: Partial<ImageProps>) {
 
 const toReact = { Fragment, jsx, jsxs, components: { img: Picture, input: TaskBox } }
 
+const Nothing = () => (
+  <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+    Nothing to preview.
+  </div>
+)
+
 /** The rendered column. The tree is already sanitized; it is turned into React elements, never into innerHTML. */
 export function PreviewView() {
   const state = usePreview((s) => s.state)
@@ -154,10 +160,23 @@ export function PreviewView() {
     if (target) reveal(target.id)
   }, [target])
 
-  if (state.tag === 'empty') {
+  if (state.tag === 'empty') return <Nothing />
+
+  if (state.tag === 'drawing') {
     return (
-      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Nothing to preview.
+      <div className="flex min-h-0 flex-1 flex-col" aria-label="Preview" role="document">
+        {state.url ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+            <img src={state.url} alt="The open SVG file" className="max-h-full max-w-full" />
+          </div>
+        ) : (
+          <Nothing />
+        )}
+        {state.error && (
+          <p role="status" className="bg-surface px-3 py-1.5 text-xs text-destructive">
+            {state.error}
+          </p>
+        )}
       </div>
     )
   }

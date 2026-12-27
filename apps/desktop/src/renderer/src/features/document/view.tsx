@@ -6,7 +6,7 @@ import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
 import { previewIntents } from '@/features/preview/intent'
 import { useSettings } from '@/features/settings/model'
-import { applyEditorSettings, markdownEditorExtensions } from '@/kit/codemirror'
+import { applyEditorSettings, editorExtensions } from '@/kit/codemirror'
 import { createEditorHandle } from '@/kit/editor-handle'
 import { linkAt } from '@/kit/source-links'
 import { topLine } from '@/kit/source-scroll'
@@ -49,6 +49,7 @@ export function SourceView() {
   const editable = useRef(new Compartment())
 
   const session = isOpen(state) ? state.session : null
+  const kind = state.tag === 'local' ? state.kind : 'markdown'
   const readOnly = isReadOnly(state)
   const settings = useSettings((s) => s.state.settings)
 
@@ -60,13 +61,13 @@ export function SourceView() {
       state: EditorState.create({
         doc: binding.ytext.toString(),
         extensions: [
-          markdownEditorExtensions(useSettings.getState().state.settings),
+          editorExtensions(kind, useSettings.getState().state.settings),
           yCollab(binding.ytext, binding.awareness, { undoManager: binding.undoManager }),
           // yCollab only handles native historyUndo/Redo input events, which Chromium never fires for CodeMirror.
           keymap.of(yUndoManagerKeymap),
           editable.current.of(EditorState.readOnly.of(false)),
           followScroll(),
-          followLinks,
+          kind === 'markdown' ? followLinks : [],
           CodeMirror.updateListener.of((update) => {
             if (update.selectionSet) lead()
             if (update.docChanged || update.selectionSet) {
@@ -85,7 +86,7 @@ export function SourceView() {
       view.current = null
       editor.destroy()
     }
-  }, [session])
+  }, [session, kind])
 
   useEffect(() => {
     view.current?.dispatch({

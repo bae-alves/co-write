@@ -1,4 +1,4 @@
-import { CollabCloseCode, type Role } from '@co-write/shared'
+import { CollabCloseCode, fileKind, isTextKind, type Role, type TextKind } from '@co-write/shared'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
 import { previewIntents } from '@/features/preview/intent'
@@ -24,7 +24,11 @@ export interface DocumentDeps {
   readonly repository: DocumentRepository
   /** Who is editing and their token (null on servers without accounts); null when signed out. */
   readonly identity: () => { readonly username: string; readonly token: string | null } | null
-  readonly preview: { textChanged(text: string): void; clear(): void }
+  readonly preview: {
+    opened(kind: TextKind, text: string): void
+    textChanged(text: string): void
+    clear(): void
+  }
   /** Called when the server says the session token is no longer valid. */
   readonly sessionRejected: () => void
 }
@@ -71,6 +75,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
   /** Runs `open` unless another open started meanwhile; a stale session is closed again. */
   async function begin<S extends LocalSession | RemoteSession>(
     loading: Extract<DocumentState, { tag: 'loading' }>,
+    kind: TextKind,
     open: () => Promise<S>,
   ): Promise<{ session: S; id: number } | null> {
     const id = ++sessionCounter
@@ -89,9 +94,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       return null
     }
     current = session
-    // A fresh preview: the previous document's scroll anchor means nothing here.
-    preview.clear()
-    preview.textChanged(session.text())
+    preview.opened(kind, session.text())
     return { session, id }
   }
 
@@ -107,7 +110,9 @@ export function createDocumentIntents(deps: DocumentDeps) {
       const now = state()
       if (now.tag === 'local' && now.ref.path === path) return
       const ref = { kind: 'local' as const, path }
-      const opened = await begin({ tag: 'loading', ref, title: basename(path) }, () =>
+      const fromName = fileKind(path)
+      const kind = isTextKind(fromName) ? fromName : 'markdown'
+      const opened = await begin({ tag: 'loading', ref, title: basename(path) }, kind, () =>
         repository.openLocal(path, user()),
       )
       if (!opened) return
@@ -118,6 +123,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
         session: id,
         ref,
         title: basename(path),
+        kind,
         dirty: isDirty(),
         saving: false,
         diskChanged: false,
@@ -141,7 +147,7 @@ export function createDocumentIntents(deps: DocumentDeps) {
       if (isRemoteOpen(now) && now.ref.docId === docId) return
       const ref = { kind: 'remote' as const, docId }
       const identity = deps.identity()
-      const opened = await begin({ tag: 'loading', ref, title }, async () => {
+      const opened = await begin({ tag: 'loading', ref, title }, 'markdown', async () => {
         if (!identity) throw new Error('Sign in to open shared documents.')
         return repository.openRemote(docId, identity.token, user())
       })

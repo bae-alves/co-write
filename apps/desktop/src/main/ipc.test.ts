@@ -18,6 +18,7 @@ import {
   MAX_ASSET_BYTES,
   type KeyInfo,
   type OAuthCode,
+  type ProjectInfo,
   type SignedLogin,
 } from '@co-write/shared'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -201,10 +202,10 @@ describe('registerIpc', () => {
     expect(await readFile(join(base, 'outside.md'), 'utf8')).toBe('secret')
   })
 
-  it('only writes Markdown files', async () => {
+  it('only writes documents', async () => {
     await call(IpcChannel.openProject)
-    await expect(call(IpcChannel.saveFile, 'run.sh', 'rm -rf /')).rejects.toThrow('Markdown')
-    await expect(call(IpcChannel.createFile, 'run.sh')).rejects.toThrow('Markdown')
+    await expect(call(IpcChannel.saveFile, 'run.sh', 'rm -rf /')).rejects.toThrow('Not a document')
+    await expect(call(IpcChannel.createFile, 'run.sh')).rejects.toThrow('Not a document')
   })
 
   it('creates new files once', async () => {
@@ -214,14 +215,14 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.createFile, 'notes/new.md')).rejects.toThrow()
   })
 
-  it('moves Markdown files inside the project to the trash, nothing else', async () => {
+  it('moves documents inside the project to the trash, nothing else', async () => {
     await call(IpcChannel.openProject)
     await mkdir(join(root, 'folder.md'))
     await writeFile(join(root, 'run.sh'), '')
     await writeFile(join(root, 'notes.txt'), 'not markdown')
     await symlink(join(root, 'notes.txt'), join(root, 'link.md'))
     await expect(call(IpcChannel.trashFile, '../outside.md')).rejects.toThrow('outside the project')
-    await expect(call(IpcChannel.trashFile, 'run.sh')).rejects.toThrow('Markdown')
+    await expect(call(IpcChannel.trashFile, 'run.sh')).rejects.toThrow('Not a document')
     await expect(call(IpcChannel.trashFile, 'folder.md')).rejects.toThrow('Not a file')
     await expect(call(IpcChannel.trashFile, 'link.md')).rejects.toThrow('Not a file in the project')
     expect(trashed).toEqual([])
@@ -229,6 +230,25 @@ describe('registerIpc', () => {
     await call(IpcChannel.trashFile, 'readme.md')
     expect(trashed).toEqual([join(root, 'readme.md')])
     await expect(stat(join(root, 'readme.md'))).rejects.toThrow()
+  })
+
+  it('SVG files are listed, written, created and deleted like Markdown, other text is not', async () => {
+    await writeFile(join(root, 'logo.svg'), '<svg/>')
+    await writeFile(join(root, 'secret.txt'), 'secret')
+    const { tree } = (await call(IpcChannel.openProject)) as ProjectInfo
+    expect(tree.map((node) => node.name)).toEqual(['logo.svg', 'readme.md'])
+    await call(IpcChannel.saveFile, 'logo.svg', '<svg></svg>')
+    expect(await readFile(join(root, 'logo.svg'), 'utf8')).toBe('<svg></svg>')
+    await call(IpcChannel.createFile, 'img/new.svg')
+    expect(await readFile(join(root, 'img/new.svg'), 'utf8')).toBe('')
+    await call(IpcChannel.trashFile, 'logo.svg')
+    expect(trashed).toEqual([join(root, 'logo.svg')])
+    for (const path of ['secret.txt', 'photo.png']) {
+      await expect(call(IpcChannel.saveFile, path, 'x')).rejects.toThrow()
+      await expect(call(IpcChannel.createFile, path)).rejects.toThrow()
+    }
+    await expect(call(IpcChannel.trashFile, 'secret.txt')).rejects.toThrow()
+    expect(await readFile(join(root, 'secret.txt'), 'utf8')).toBe('secret')
   })
 
   describe('image files', () => {

@@ -16,13 +16,25 @@ export type Preview =
       /** The element a followed link points at. A new object each time, so it can be jumped to again. */
       readonly target: { readonly id: string } | null
     }
+  | {
+      readonly tag: 'drawing'
+      /** The last version of the open SVG that was one; null if there was none. */
+      readonly url: string | null
+      /** What is wrong with the current text, if anything. */
+      readonly error: string | null
+    }
 
 /**
  *   empty ◄──► rendered ─┐
  *                 ▲      │ (new text, new anchor)
  *                 └──────┘
+ *   drawing is the same for an SVG file: empty ◄──► drawing ⟲
  */
 export const usePreview = createDfaModel<Preview>(
   { tag: 'empty' },
-  { empty: ['rendered', 'empty'], rendered: ['rendered', 'empty'] },
+  {
+    empty: ['rendered', 'drawing', 'empty'],
+    rendered: ['rendered', 'empty'],
+    drawing: ['drawing', 'empty'],
+  },
 )

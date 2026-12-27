@@ -2,7 +2,7 @@
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
-import { markdownEditorExtensions } from './codemirror'
+import { editorExtensions } from './codemirror'
 import { createEditorHandle } from './editor-handle'
 import { DEFAULT_SETTINGS } from './settings'
 
@@ -13,7 +13,7 @@ function open(doc: string, extra: Extension = []) {
     parent: document.body,
     state: EditorState.create({
       doc,
-      extensions: [markdownEditorExtensions(DEFAULT_SETTINGS), extra],
+      extensions: [editorExtensions('markdown', DEFAULT_SETTINGS), extra],
     }),
   })
   return createEditorHandle(view)

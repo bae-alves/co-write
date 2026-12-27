@@ -1,12 +1,15 @@
+import type { TextKind } from '@co-write/shared'
 import { editorIntents } from '@/features/editor/intent'
 import { loadGrammars } from '@/kit/highlight'
 import { ID_PREFIX, renderMarkdown } from '@/kit/markdown'
+import { drawSvg } from '@/kit/svg'
 import { usePreview, type Side } from './model'
 
 export interface PreviewDeps {
   readonly model: typeof usePreview
   readonly render: typeof renderMarkdown
   readonly loadGrammars: typeof loadGrammars
+  readonly draw: typeof drawSvg
   /** Scrolls the source so that `line` is at its top. */
   readonly scrollSource: (line: number) => void
   /** Ticks or unticks the task on `line` if it still reads `text`. False if nothing changed. */
@@ -21,18 +24,30 @@ export function createPreviewIntents({
   model,
   render,
   loadGrammars,
+  draw,
   scrollSource,
   toggleInSource,
   schedule,
 }: PreviewDeps) {
+  let kind: TextKind = 'markdown'
   let cancelPending: (() => void) | null = null
   let latest = ''
   /** The text on screen; behind `latest` while a render is waiting. */
   let rendered = ''
 
+  const renderDrawing = () => {
+    if (latest.trim() === '') return model.getState().go({ tag: 'drawing', url: null, error: null })
+    const drawing = draw(latest)
+    if ('url' in drawing) return model.getState().go({ tag: 'drawing', ...drawing, error: null })
+    const state = model.getState().state
+    const lastGood = state.tag === 'drawing' ? state.url : null
+    model.getState().go({ tag: 'drawing', url: lastGood, ...drawing })
+  }
+
   const renderNow = () => {
     cancelPending?.()
     cancelPending = null
+    if (kind === 'svg') return renderDrawing()
     rendered = latest
     const state = model.getState().state
     const kept =
@@ -53,7 +68,23 @@ export function createPreviewIntents({
     return true
   }
 
+  const clear = () => {
+    cancelPending?.()
+    cancelPending = null
+    latest = ''
+    kind = 'markdown'
+    model.getState().go({ tag: 'empty' })
+  }
+
   return {
+    /** Another document was opened. Starts afresh: the old scroll position means nothing here. */
+    opened(next: TextKind, text: string): void {
+      clear()
+      kind = next
+      latest = text
+      renderNow()
+    },
+
     /** The document text changed. Renders right away the first time, then at most every 120 ms. */
     textChanged(text: string): void {
       latest = text
@@ -102,12 +133,7 @@ export function createPreviewIntents({
       model.getState().go({ ...state, leader: 'preview', target: { id: `${ID_PREFIX}${id}` } })
     },
 
-    clear(): void {
-      cancelPending?.()
-      cancelPending = null
-      latest = ''
-      model.getState().go({ tag: 'empty' })
-    },
+    clear,
   }
 }
 
@@ -115,6 +141,7 @@ export const previewIntents = createPreviewIntents({
   model: usePreview,
   render: renderMarkdown,
   loadGrammars,
+  draw: drawSvg,
   scrollSource: (line) => editorIntents.scrollToLine(line),
   toggleInSource: (line, text) => editorIntents.toggleTask(line, text),
   schedule: (task, ms) => {

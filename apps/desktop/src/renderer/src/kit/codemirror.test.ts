@@ -1,23 +1,24 @@
 // @vitest-environment jsdom
-import { indentUnit } from '@codemirror/language'
+import { indentUnit, language } from '@codemirror/language'
 import { searchPanelOpen } from '@codemirror/search'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
+import type { TextKind } from '@co-write/shared'
 import { afterEach, describe, expect, it } from 'vitest'
-import { applyEditorSettings, markdownEditorExtensions } from './codemirror'
+import { applyEditorSettings, editorExtensions } from './codemirror'
 import { DEFAULT_SETTINGS, type Settings } from './settings'
 
 let view: EditorView
 
 /** An editor holding `text`, where each `|` marks a cursor. */
-function open(text: string, settings: Partial<Settings> = {}) {
+function open(text: string, settings: Partial<Settings> = {}, kind: TextKind = 'markdown') {
   const parts = text.split('|')
   const cursors = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('').length)
   view = new EditorView({
     parent: document.body,
     state: EditorState.create({
       doc: parts.join(''),
-      extensions: markdownEditorExtensions({ ...DEFAULT_SETTINGS, ...settings }),
+      extensions: editorExtensions(kind, { ...DEFAULT_SETTINGS, ...settings }),
     }),
   })
   if (cursors.length > 0) {
@@ -174,7 +175,7 @@ describe('search', () => {
       parent: document.body,
       state: EditorState.create({
         doc: 'a',
-        extensions: [markdownEditorExtensions(DEFAULT_SETTINGS), EditorState.readOnly.of(true)],
+        extensions: [editorExtensions('markdown', DEFAULT_SETTINGS), EditorState.readOnly.of(true)],
       }),
     })
     press('h', 72, { ctrlKey: true })
@@ -225,5 +226,21 @@ describe('settings', () => {
     open('|a', { tabSize: 3 })
     press('Tab', 9)
     expect(view.state.doc.toString()).toBe('   a')
+  })
+})
+
+describe('an SVG file', () => {
+  it('is edited as XML', () => {
+    open('<svg>|</svg>', {}, 'svg')
+    expect(view.state.facet(language)?.name).toBe('xml')
+    type('*')
+    expect(shown()).toBe('<svg>*|</svg>')
+  })
+
+  it('is never spellchecked', () => {
+    open('<svg/>', { spellcheck: true }, 'svg')
+    expect(view.contentDOM.getAttribute('spellcheck')).toBe('false')
+    applyEditorSettings(view, { ...DEFAULT_SETTINGS, spellcheck: true })
+    expect(view.contentDOM.getAttribute('spellcheck')).toBe('false')
   })
 })

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import {
   fileKind,
   isImage,
+  isTextKind,
   MAX_ASSET_BYTES,
   MAX_FILE_BYTES,
   type FileNode,
@@ -18,11 +19,11 @@ const MAX_ENTRIES = 5_000
 
 const isSkipped = (name: string): boolean => name.startsWith('.') || SKIPPED_DIRS.has(name)
 
-const isMarkdownFile = (name: string): boolean => fileKind(name) === 'markdown'
+const isTextFile = (name: string): boolean => isTextKind(fileKind(name))
 
 /**
- * Lists Markdown files below `root`, folders first, both alphabetical. Hidden entries, build
- * folders and symlinks are skipped; folders without Markdown inside are left out.
+ * Lists the documents below `root`, folders first, both alphabetical. Hidden entries, build
+ * folders and symlinks are skipped; folders without documents are left out.
  */
 export async function listTree(root: string): Promise<FileNode[]> {
   let budget = MAX_ENTRIES
@@ -44,7 +45,7 @@ export async function listTree(root: string): Promise<FileNode[]> {
             children,
           })
         }
-      } else if (entry.isFile() && isMarkdownFile(entry.name)) {
+      } else if (entry.isFile() && isTextFile(entry.name)) {
         files.push({ name: entry.name, path: toProjectPath(root, absolute), kind: 'file' })
       }
     }
@@ -60,7 +61,7 @@ export interface LaunchTarget {
 }
 
 /**
- * The first argument naming an existing folder or Markdown file. Accepts paths (relative ones
+ * The first argument naming an existing folder or document. Accepts paths (relative ones
  * resolve against `cwd`) and the `file://` URLs desktop launchers pass; switches are skipped.
  * Symlinks are resolved, so the file lands inside the folder that really contains it.
  */
@@ -78,7 +79,7 @@ export async function launchTarget(
     }
     const info = await stat(path)
     if (info.isDirectory()) return { root: path, file: null }
-    if (info.isFile() && isMarkdownFile(path)) return { root: dirname(path), file: basename(path) }
+    if (info.isFile() && isTextFile(path)) return { root: dirname(path), file: basename(path) }
   }
   return null
 }
@@ -117,7 +118,7 @@ export async function writeProjectAsset(
 
 /** Writes via a temp file + rename so a crash never leaves a half-written document. */
 export async function saveProjectFile(root: string, path: string, content: string): Promise<void> {
-  if (!isMarkdownFile(path)) throw new Error(`Only Markdown files can be written: ${path}`)
+  if (!isTextFile(path)) throw new Error(`Not a document: ${path}`)
   const absolute = await resolveInsideRoot(root, path)
   const temp = join(dirname(absolute), `.${basename(absolute)}.co-write-${randomUUID()}.tmp`)
   await writeFile(temp, content, { encoding: 'utf8', flag: 'wx' })
@@ -133,20 +134,20 @@ async function newFile(root: string, path: string): Promise<string> {
 }
 
 export async function createProjectFile(root: string, path: string): Promise<void> {
-  if (!isMarkdownFile(path)) throw new Error(`Only Markdown files can be created: ${path}`)
+  if (!isTextFile(path)) throw new Error(`Not a document: ${path}`)
   const handle = await open(await newFile(root, path), 'wx')
   await handle.close()
 }
 
-/** Moves a Markdown file to the system trash (`trash`: Electron's `shell.trashItem`). */
+/** Moves a document to the system trash (`trash`: Electron's `shell.trashItem`). */
 export async function trashProjectFile(
   root: string,
   path: string,
   trash: (absolute: string) => Promise<void>,
 ): Promise<void> {
-  if (!isMarkdownFile(path)) throw new Error(`Only Markdown files can be deleted: ${path}`)
+  if (!isTextFile(path)) throw new Error(`Not a document: ${path}`)
   const absolute = await resolveInsideRoot(root, path)
-  // Symlinks (never listed) would trash their target instead, which may not even be Markdown.
+  // Symlinks (never listed) would trash their target instead, which may not even be a document.
   if (absolute !== join(await realpath(root), ...path.split('/'))) {
     throw new Error(`Not a file in the project: ${path}`)
   }

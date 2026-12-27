@@ -1,6 +1,7 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { xml } from '@codemirror/lang-xml'
 import {
   bracketMatching,
   foldGutter,
@@ -17,7 +18,7 @@ import {
   search,
   searchKeymap,
 } from '@codemirror/search'
-import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, Prec, type Extension } from '@codemirror/state'
 import {
   crosshairCursor,
   drawSelection,
@@ -30,6 +31,7 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view'
+import type { TextKind } from '@co-write/shared'
 import { tags as t } from '@lezer/highlight'
 import { grammarFor } from './highlight'
 import type { Settings } from './settings'
@@ -239,8 +241,18 @@ const dropUnusedCloser = EditorView.inputHandler.of((view, _from, _to, text) => 
   return true
 })
 
-/** Everything the Markdown editor needs except the Yjs binding (added per document). */
-export function markdownEditorExtensions(settings: Settings): Extension[] {
+const languages: Record<TextKind, Extension[]> = {
+  markdown: [
+    dropUnusedCloser,
+    markdownBrackets,
+    // Raw HTML never reaches the preview, so completing its tags would only mislead.
+    markdown({ base: markdownLanguage, codeLanguages: grammarFor, completeHTMLTags: false }),
+  ],
+  svg: [xml(), Prec.highest(EditorView.contentAttributes.of({ spellcheck: 'false' }))],
+}
+
+/** Everything the editor needs except the Yjs binding (added per document). */
+export function editorExtensions(kind: TextKind, settings: Settings): Extension[] {
   return [
     settingsCompartment.of(settingsExtensions(settings)),
     foldGutter(),
@@ -254,14 +266,12 @@ export function markdownEditorExtensions(settings: Settings): Extension[] {
     crosshairCursor(),
     indentOnInput(),
     bracketMatching(),
-    dropUnusedCloser,
+    // Before closeBrackets, which would take the space it handles.
+    languages[kind],
     closeBrackets(),
-    markdownBrackets,
     autocompletion(),
     highlightSelectionMatches(),
     search({ top: true }),
-    // Raw HTML never reaches the preview, so completing its tags would only mislead.
-    markdown({ base: markdownLanguage, codeLanguages: grammarFor, completeHTMLTags: false }),
     syntaxHighlighting(wolfRoseHighlight),
     wolfRoseTheme,
     keymap.of([

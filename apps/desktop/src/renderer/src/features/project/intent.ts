@@ -1,4 +1,10 @@
-import type { FileNode, ProjectChange, ProjectInfo } from '@co-write/shared'
+import {
+  fileKind,
+  isTextKind,
+  type FileNode,
+  type ProjectChange,
+  type ProjectInfo,
+} from '@co-write/shared'
 import { assetIntents } from '@/features/assets/intent'
 import { documentIntents } from '@/features/document/intent'
 import { localPath, useDocument } from '@/features/document/model'
@@ -33,7 +39,7 @@ function withoutFile(tree: readonly FileNode[], path: string): FileNode[] {
   })
 }
 
-/** `name` → a safe relative Markdown path: no leading slashes, no `..`, `.md` added if missing. */
+/** `name` → a safe relative path: no leading slashes, no `..`, and `.md` unless it names another document. */
 export function normalizeNewFileName(name: string): string | null {
   const parts = name
     .trim()
@@ -41,7 +47,7 @@ export function normalizeNewFileName(name: string): string | null {
     .filter((part) => part !== '' && part !== '.')
   if (parts.length === 0 || parts.some((part) => part === '..')) return null
   const path = parts.join('/')
-  return /\.(md|markdown|mdown|mkd)$/i.test(path) ? path : `${path}.md`
+  return isTextKind(fileKind(path)) ? path : `${path}.md`
 }
 
 export function createProjectIntents({

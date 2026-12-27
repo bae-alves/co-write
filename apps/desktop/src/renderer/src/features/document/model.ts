@@ -1,4 +1,4 @@
-import type { DocRef, Role } from '@co-write/shared'
+import type { DocRef, Role, TextKind } from '@co-write/shared'
 import { createDfaModel } from '@/kit/dfa'
 
 export interface PeerInfo {
@@ -15,6 +15,7 @@ interface Opened {
 
 export interface LocalDocument extends Opened {
   readonly ref: Extract<DocRef, { kind: 'local' }>
+  readonly kind: TextKind
   readonly dirty: boolean
   readonly saving: boolean
   /** The file changed on disk while there were unsaved edits. */

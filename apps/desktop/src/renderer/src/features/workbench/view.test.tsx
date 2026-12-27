@@ -84,6 +84,7 @@ const file = (dirty: boolean): DocumentState => ({
   session: 1,
   ref: { kind: 'local', path: 'sub/a.md' },
   title: 'a.md',
+  kind: 'markdown',
   dirty,
   saving: false,
   diskChanged: false,

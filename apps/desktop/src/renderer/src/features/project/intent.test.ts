@@ -256,6 +256,9 @@ describe('normalizeNewFileName', () => {
     ['/abs//path.md', 'abs/path.md'],
     ['a\\b', 'a/b.md'],
     ['./x', 'x.md'],
+    ['img/logo.svg', 'img/logo.svg'],
+    ['photo.png', 'photo.png.md'], // images can't be written by hand
+    ['v1.2', 'v1.2.md'],
   ])('%j → %j', (input, expected) => {
     expect(normalizeNewFileName(input)).toBe(expected)
   })

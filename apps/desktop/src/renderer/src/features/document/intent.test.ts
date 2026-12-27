@@ -96,7 +96,7 @@ function fakeRemote(docId: string, initial = '') {
 const state = () => useDocument.getState().state
 
 function setup(options: { repository?: Partial<DocumentRepository>; token?: string | null } = {}) {
-  const preview = { textChanged: vi.fn(), clear: vi.fn() }
+  const preview = { opened: vi.fn(), textChanged: vi.fn(), clear: vi.fn() }
   const sessionRejected = vi.fn()
   const repository: DocumentRepository = {
     openLocal: async (path) => fakeLocal(path, '# disk'),
@@ -126,10 +126,18 @@ describe('local documents', () => {
       tag: 'local',
       title: 'a.md',
       ref: { kind: 'local', path: 'notes/a.md' },
+      kind: 'markdown',
       dirty: false,
     })
-    expect(preview.textChanged).toHaveBeenCalledWith('# disk')
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('markdown', '# disk')
     expect(intents.binding()?.ytext.toString()).toBe('# disk')
+  })
+
+  it('opens an SVG file as text too', async () => {
+    const { intents, preview } = setup()
+    await intents.openLocal('img/logo.svg')
+    expect(state()).toMatchObject({ tag: 'local', kind: 'svg', title: 'logo.svg' })
+    expect(preview.opened).toHaveBeenCalledExactlyOnceWith('svg', '# disk')
   })
 
   it('tracks dirtiness and clears it on save', async () => {
@@ -208,7 +216,7 @@ describe('local documents', () => {
     preview.clear.mockClear()
     await intents.openLocal('b.md')
     expect(first.close).toHaveBeenCalled()
-    expect(preview.clear).toHaveBeenCalled() // the new preview starts at the top
+    expect(preview.opened).toHaveBeenCalledTimes(2) // which starts a new preview
     expect(state()).toMatchObject({ title: 'b.md' })
   })
 

@@ -1,7 +1,8 @@
+// @vitest-environment jsdom
 import type { Element, Root } from 'hast'
 import { describe, expect, it } from 'vitest'
 import { blockLines, renderMarkdown } from './markdown'
-import { MAX_INLINE_SVG, svgDataUrl } from './svg'
+import { drawSvg, MAX_INLINE_SVG, svgDataUrl } from './svg'
 import { eachElement } from './hast'
 
 const elements = (tree: Root, tagName: string): Element[] => {
@@ -72,5 +73,22 @@ describe('svg code blocks', () => {
     const tree = renderMarkdown(markdown)
     expect(elements(tree, 'img')).toEqual([])
     expect(elements(tree, 'code')).toHaveLength(1)
+  })
+})
+
+describe('drawSvg', () => {
+  it('gives the address of a valid drawing', () => {
+    expect(drawSvg(drawing)).toEqual({ url: svgDataUrl(drawing) })
+    expect(drawSvg('<svg width="9"/>')).toEqual({ url: svgDataUrl('<svg width="9"/>') })
+  })
+
+  it('says what is wrong with others', () => {
+    expect(drawSvg('<html/>')).toEqual({ error: 'This is not an SVG yet.' })
+    expect(drawSvg('<svg>\n<g></svg>')).toEqual({ error: expect.stringMatching(/./) })
+    expect(drawSvg('<svg a="1" a="2"/>')).toEqual({ error: expect.stringMatching(/./) })
+  })
+
+  it('has no limit of its own: files have theirs', () => {
+    expect(drawSvg(`<svg>${'x'.repeat(MAX_INLINE_SVG)}</svg>`)).toHaveProperty('url')
   })
 })

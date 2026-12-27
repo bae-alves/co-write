@@ -14,6 +14,8 @@ function setup({ loadGrammars = async () => false } = {}) {
     loadGrammars,
     scrollSource,
     toggleInSource,
+    draw: (source) =>
+      source.startsWith('<svg') ? { url: `data:${source}` } : { error: 'Not an SVG' },
     schedule: (task) => {
       pending.push(task)
       return () => pending.splice(pending.indexOf(task), 1)
@@ -63,6 +65,68 @@ describe('preview intents', () => {
     intents.textChanged('b')
     flush()
     expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 12 })
+  })
+
+  describe('an SVG file', () => {
+    it('shows the drawing, and its latest version after a pause', () => {
+      const { intents, flush, pending, render, state } = setup()
+      intents.opened('svg', '<svg/>')
+      expect(state()).toEqual({ tag: 'drawing', url: 'data:<svg/>', error: null })
+      intents.textChanged('<svg>1')
+      intents.textChanged('<svg>2')
+      expect(pending).toHaveLength(1)
+      flush()
+      expect(state()).toEqual({ tag: 'drawing', url: 'data:<svg>2', error: null })
+      expect(render).not.toHaveBeenCalled()
+    })
+
+    it('keeps the last good drawing next to the error, until it is right again', () => {
+      const { intents, flush, state } = setup()
+      intents.opened('svg', '<svg>1')
+      intents.textChanged('oops')
+      flush()
+      expect(state()).toEqual({ tag: 'drawing', url: 'data:<svg>1', error: 'Not an SVG' })
+      intents.textChanged('<svg>2')
+      flush()
+      expect(state()).toEqual({ tag: 'drawing', url: 'data:<svg>2', error: null })
+    })
+
+    it('has nothing to show or to complain about while empty', () => {
+      const { intents, flush, state } = setup()
+      intents.opened('svg', ' \n')
+      expect(state()).toEqual({ tag: 'drawing', url: null, error: null })
+      intents.textChanged('<svg>1')
+      flush()
+      intents.textChanged('')
+      flush()
+      expect(state()).toEqual({ tag: 'drawing', url: null, error: null })
+    })
+
+    it('leaves nothing behind for the next file, not even a render under way', () => {
+      const { intents, pending, state } = setup()
+      intents.opened('svg', '<svg>1')
+      intents.textChanged('<svg>2')
+      intents.opened('svg', 'oops')
+      expect(pending).toEqual([])
+      expect(state()).toEqual({ tag: 'drawing', url: null, error: 'Not an SVG' })
+      intents.opened('markdown', '# hello')
+      expect(state()).toMatchObject({ tag: 'rendered', anchorLine: 1 })
+    })
+
+    it('has no lines to scroll to, tasks or headings', () => {
+      const { intents, scrollSource, toggleInSource, state } = setup()
+      intents.opened('svg', '<svg/>')
+      const before = state()
+      intents.lead('preview')
+      intents.followPreview(3)
+      intents.followSource(3)
+      intents.toggleTask(1)
+      intents.revealAnchor('x')
+      intents.sourceOpened()
+      expect(state()).toBe(before)
+      expect(scrollSource).not.toHaveBeenCalled()
+      expect(toggleInSource).not.toHaveBeenCalled()
+    })
   })
 
   describe('scrolling together', () => {

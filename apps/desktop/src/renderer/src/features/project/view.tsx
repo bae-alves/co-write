@@ -1,5 +1,13 @@
-import type { FileNode } from '@co-write/shared'
-import { ChevronDown, ChevronRight, FilePlus, FileText, FolderOpen, Trash2 } from 'lucide-react'
+import { fileKind, isImage, type FileNode } from '@co-write/shared'
+import {
+  ChevronDown,
+  ChevronRight,
+  FileImage,
+  FilePlus,
+  FileText,
+  FolderOpen,
+  Trash2,
+} from 'lucide-react'
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { IconButton, ListRow, SectionHeader } from '@/components/ui/section'
@@ -35,7 +43,11 @@ function Tree({
             title={node.path}
             className={canDelete ? 'pr-8' : undefined}
           >
-            <FileText className="text-muted-foreground" />
+            {isImage(fileKind(node.path)) ? (
+              <FileImage className="text-muted-foreground" />
+            ) : (
+              <FileText className="text-muted-foreground" />
+            )}
             <span className="truncate">{node.name}</span>
           </ListRow>
           {canDelete && (
@@ -75,7 +87,7 @@ function Tree({
   })
 }
 
-/** The local half of the files column: the open folder's Markdown files. */
+/** The local half of the files column: the open folder's documents. */
 export function FilesView() {
   const project = useProject((s) => s.state)
   const document = useDocument((s) => s.state)
@@ -131,7 +143,7 @@ export function FilesView() {
               )}
             </>
           ) : (
-            <p className="px-3 py-2 text-xs text-muted-foreground">No Markdown files here yet.</p>
+            <p className="px-3 py-2 text-xs text-muted-foreground">No documents here yet.</p>
           )
         ) : (
           <div className="flex flex-col items-start gap-2 px-3 py-2">

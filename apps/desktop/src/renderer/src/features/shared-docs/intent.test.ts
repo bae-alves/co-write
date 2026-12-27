@@ -158,6 +158,7 @@ describe('shared docs', () => {
       session: 1,
       ref: { kind: 'local', path: 'n/plan.md' },
       title: 'plan.md',
+      kind: 'markdown',
       dirty: false,
       saving: false,
       diskChanged: false,
