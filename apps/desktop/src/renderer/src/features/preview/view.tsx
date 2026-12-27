@@ -17,10 +17,8 @@ export function PreviewView() {
   const state = usePreview((s) => s.state)
   const scroller = useRef<HTMLDivElement>(null)
 
-  const content = useMemo(
-    () => (state.tag === 'rendered' ? toJsxRuntime(state.tree, { Fragment, jsx, jsxs }) : null),
-    [state],
-  )
+  const tree = state.tag === 'rendered' ? state.tree : null
+  const content = useMemo(() => tree && toJsxRuntime(tree, { Fragment, jsx, jsxs }), [tree])
 
   const anchorLine = state.tag === 'rendered' ? state.anchorLine : 1
   useEffect(() => {

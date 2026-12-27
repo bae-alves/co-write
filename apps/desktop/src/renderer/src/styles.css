@@ -218,6 +218,13 @@
   .prose-wolfrose tr:nth-child(even) td {
     background: color-mix(in srgb, var(--surface) 55%, transparent);
   }
+  .prose-wolfrose .katex-display {
+    @apply overflow-x-auto overflow-y-hidden py-1;
+  }
+  .prose-wolfrose .katex-error {
+    color: var(--destructive) !important; /* KaTeX sets its own red inline */
+    @apply font-mono text-[0.88em];
+  }
   .prose-wolfrose .front-matter {
     @apply mt-0 mb-8 w-auto text-xs;
     color: var(--subtle-foreground);

@@ -11,5 +11,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src') } },
     plugins: [react(), tailwindcss()],
+    // The CSP allows fonts from the app itself, not inlined as data: URLs.
+    build: { assetsInlineLimit: 0 },
   },
 })

@@ -3,19 +3,26 @@ import rehypeSanitize, { defaultSchema, type Options as Schema } from 'rehype-sa
 import rehypeSlug from 'rehype-slug'
 import remarkFrontmatter from 'remark-frontmatter'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import remarkParse from 'remark-parse'
 import remarkRehype, { type Options as RehypeOptions } from 'remark-rehype'
 import { unified } from 'unified'
+import { isDisplayFormula, rehypeFormulas } from './formulas'
 import { frontMatterElement } from './front-matter'
+import { remarkPrices } from './prices'
 
 /** Every top-level block carries the source line it starts on, for source → preview scrolling. */
 function rehypeSourceLines() {
   return (tree: Root) => {
-    for (const node of tree.children) {
-      if (node.type === 'element' && node.position) {
-        node.properties = { ...node.properties, dataLine: node.position.start.line }
+    tree.children = tree.children.map((node) => {
+      if (node.type !== 'element' || !node.position) return node
+      const dataLine = node.position.start.line
+      // KaTeX replaces the `pre`, so its line goes on a wrapper.
+      if (isDisplayFormula(node)) {
+        return { type: 'element', tagName: 'div', properties: { dataLine }, children: [node] }
       }
-    }
+      return { ...node, properties: { ...node.properties, dataLine } }
+    })
   }
 }
 
@@ -28,6 +35,8 @@ const schema: Schema = {
   attributes: {
     ...defaultSchema.attributes,
     '*': [...(defaultSchema.attributes?.['*'] ?? []), 'dataLine'],
+    // remark-math marks formulas with the last two, for KaTeX to find after sanitizing.
+    code: [['className', /^language-./, 'math-inline', 'math-display']],
     pre: [...(defaultSchema.attributes?.['pre'] ?? []), ['className', 'front-matter']],
     table: [...(defaultSchema.attributes?.['table'] ?? []), ['className', 'front-matter']],
   },
@@ -52,14 +61,17 @@ const processor = unified()
   .use(remarkParse)
   .use(remarkFrontmatter)
   .use(remarkGfm)
+  .use(remarkMath)
+  .use(remarkPrices)
   .use(remarkRehype, toHtml) // raw HTML in the Markdown is dropped, not passed through
   .use(rehypeSlug)
   .use(rehypeSanitize, schema)
   .use(rehypeSourceLines)
+  .use(rehypeFormulas) // after sanitizing: this markup is KaTeX's, not the document's
 
 /** Markdown source → sanitized HTML syntax tree. Pure; safe to run on untrusted input. */
 export function renderMarkdown(markdown: string): Root {
-  return processor.runSync(processor.parse(markdown)) as Root
+  return processor.runSync(processor.parse(markdown), markdown) as Root
 }
 
 /** The source lines of the rendered top-level blocks, in order. */

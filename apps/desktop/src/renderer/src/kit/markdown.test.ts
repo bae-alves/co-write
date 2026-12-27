@@ -4,6 +4,67 @@ import { blockLines, renderMarkdown } from './markdown'
 
 const html = (markdown: string) => toHtml(renderMarkdown(markdown))
 
+describe('math', () => {
+  const isMath = (markdown: string) => html(markdown).includes('class="katex')
+
+  it('renders inline and display math, with MathML for screen readers', () => {
+    expect(html('so $x^2$ is')).toContain('class="katex"')
+    const display = html('$$\n\\int_0^1 x\\,dx\n$$')
+    expect(display).toContain('katex-display')
+    expect(display).toContain('<math')
+  })
+
+  it('keeps the source line of a display formula', () => {
+    expect(blockLines(renderMarkdown('a\n\n$$\nx\n$$\n\nb'))).toEqual([1, 3, 7])
+  })
+
+  it.each([
+    'it costs $5 and $10',
+    'between $5 and $6, or $7',
+    'a $ b $ c',
+    'from US$ 5 to US$ 6',
+    'just one $ here',
+    '`$x$`',
+    '\\$x\\$',
+  ])('leaves %s alone', (markdown) => {
+    expect(isMath(markdown)).toBe(false)
+  })
+
+  it('keeps the formatting between two prices', () => {
+    expect(html('from $5 for **this** to $10')).toContain(
+      'from $5 for <strong>this</strong> to $10',
+    )
+  })
+
+  it.each(['$x$', '$x$, $y$', '($x$)', '$5$', '$a b$', '$$x$$ inline', '$x$-axis'])(
+    'takes %s for math',
+    (markdown) => {
+      expect(isMath(markdown)).toBe(true)
+    },
+  )
+
+  it('shows a formula with a mistake in red instead of failing', () => {
+    const out = html('before $\\frac{1$ after')
+    expect(out).toContain('katex-error')
+    expect(out).toContain('after')
+  })
+
+  it('never lets a formula link, load or run anything', () => {
+    const out = html(
+      '$\\href{javascript:alert(1)}{x}$ $\\includegraphics{https://evil.example/x.png}$ $\\htmlData{x=y}{z}$',
+    )
+    expect(out).not.toMatch(/<a[\s>]/)
+    expect(out).not.toContain('<img')
+    expect(out).not.toContain('data-x')
+  })
+
+  it('stops runaway macros', () => {
+    const started = performance.now()
+    html('$\\def\\a{\\a\\a}\\a$')
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+})
+
 describe('renderMarkdown', () => {
   it('renders CommonMark and GFM', () => {
     const out = html(
