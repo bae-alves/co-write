@@ -17,9 +17,11 @@ files:
   - package.json
   - '!**/node_modules/**'
 asar: true
-# Releases are attached to GitHub by the release workflow. No update metadata (latest-linux.yml)
-# is written, and the app never updates itself.
-publish: null
+# Spelling works offline: Chromium's own dictionaries, fetched by `pnpm dictionaries`.
+extraResources:
+  - from: resources/dictionaries
+    to: dictionaries
+    filter: ['*.bdic', 'LICENSE']
 linux:
   target:
     - AppImage
@@ -27,8 +29,8 @@ linux:
   category: Office
   # White Markdown mark (public domain, svgrepo.com); icon.png is rendered from icon.svg.
   icon: resources/icon.png
-  # Lets file managers offer co-write for Markdown, plain text, JSON, YAML, TOML, XML, RTF and
-  # PDF; the launcher passes the file's path or URL. Only Markdown is made the default.
+  # Lets file managers offer co-write for these; the launcher passes the file's path or URL. Only
+  # Markdown is made the default (`install-local.sh` has the same list).
   mimeTypes:
     - text/markdown
     - text/plain
@@ -44,3 +46,6 @@ linux:
   # The window's WM_CLASS matches the .desktop entry, so launchers group it with the app.
   syncDesktopName: true
   maintainer: co-write contributors
+# No auto-update: nothing is published and no update metadata (latest-linux.yml) is written.
+# Releases attach the AppImage and the .deb by hand (.github/workflows/release.yml).
+publish: null

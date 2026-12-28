@@ -1,3 +1,5 @@
+import { columnsOf, commandById } from '@co-write/shared'
+import { Files, ListTree, Search } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import {
   Group,
@@ -8,15 +10,17 @@ import {
   type LayoutChangedMeta,
   type PanelProps,
 } from 'react-resizable-panels'
-import { capabilitiesOfState, useDocument } from '@/features/document/model'
+import { kindOf, useDocument, type DocumentState } from '@/features/document/model'
+import { useProject, type Project } from '@/features/project/model'
+import { IconButton } from '@/components/ui/section'
 import { cn } from '@/lib/utils'
-import { effectiveColumns, lockOf, workbenchIntents } from './intent'
-import { useWorkbench, type Column, type Columns } from './model'
+import { lockOf, shownColumns, workbenchIntents } from './intent'
+import { useWorkbench, type Column, type Columns, type SidebarView } from './model'
 
-const COLUMNS: readonly { column: Column; label: string; shortcut: string }[] = [
-  { column: 'files', label: 'Files', shortcut: 'Ctrl+B' },
-  { column: 'source', label: 'Source', shortcut: 'Ctrl+Shift+E' },
-  { column: 'preview', label: 'Preview', shortcut: 'Ctrl+Shift+V' },
+const COLUMNS: readonly { column: Column; label: string }[] = [
+  { column: 'files', label: 'Files' },
+  { column: 'source', label: 'Source' },
+  { column: 'preview', label: 'Preview' },
 ]
 
 /** A window split in three; the column the button controls is filled while it is visible. */
@@ -32,37 +36,47 @@ function ColumnIcon({ column, visible }: { column: Column; visible: boolean }) {
   )
 }
 
+/** What the open file has something to show in. */
+const useOpenColumns = () => useDocument((s) => columnsOf(kindOf(s.state)))
+
+/** The columns that are on screen; null while the layout is being loaded. */
+export function useShownColumns(): Columns | null {
+  const wanted = useWorkbench((s) => (s.state.tag === 'ready' ? s.state.columns : null))
+  const has = useOpenColumns()
+  return useMemo(() => wanted && shownColumns(wanted, has), [wanted, has])
+}
+
+const LOCKS: Readonly<Record<NonNullable<ReturnType<typeof lockOf>>, string>> = {
+  missing: 'this kind of file has none',
+  only: 'this kind of file has nothing else to show',
+  last: 'show Source or Preview to hide this',
+}
+
 /** VS Code–style layout toggles for the top-left of the toolbar. */
 export function ColumnToggles() {
   const state = useWorkbench((s) => s.state)
-  const capabilities = useDocument((s) => capabilitiesOfState(s.state))
-  if (state.tag !== 'ready') return null
-  const shown = effectiveColumns(state.columns, capabilities)
+  const has = useOpenColumns()
+  const shown = useShownColumns()
+  if (state.tag !== 'ready' || !shown) return null
   return (
     <div className="flex items-center gap-0.5" role="toolbar" aria-label="Columns">
-      {COLUMNS.map(({ column, label, shortcut }) => {
+      {COLUMNS.map(({ column, label }) => {
+        const shortcut = commandById(`toggle-${column}`).accelerator
         const visible = shown[column]
-        const lock = lockOf(state.columns, capabilities, column)
-        const locked = lock !== null
+        const lock = lockOf(state.columns, has, column)
         return (
           <button
             key={column}
             type="button"
             aria-pressed={visible}
-            aria-disabled={locked}
+            aria-disabled={lock !== null}
             aria-label={`Toggle ${label}`}
-            title={
-              lock === 'unavailable'
-                ? `${label} (this kind of file has none)`
-                : lock === 'last'
-                  ? `${label} (show Source or Preview to hide this)`
-                  : `Toggle ${label} (${shortcut})`
-            }
+            title={lock ? `${label} (${LOCKS[lock]})` : `Toggle ${label} (${shortcut})`}
             onClick={() => workbenchIntents.toggle(column)}
             className={cn(
               'grid size-7 place-items-center rounded-md transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               visible ? 'text-primary' : 'text-muted-foreground hover:text-subtle-foreground',
-              locked && 'cursor-default hover:bg-transparent',
+              lock && 'cursor-default hover:bg-transparent',
             )}
           >
             <ColumnIcon column={column} visible={visible} />
@@ -70,6 +84,43 @@ export function ColumnToggles() {
         )
       })}
     </div>
+  )
+}
+
+const SIDEBAR = [
+  { view: 'files', label: 'Files', Icon: Files },
+  { view: 'search', label: 'Search', Icon: Search },
+  { view: 'outline', label: 'Outline', Icon: ListTree },
+] as const
+
+/** The files column. The views that don't show stay as they are, hidden, as columns do. */
+export function Sidebar(views: Record<SidebarView, ReactNode>) {
+  const shown = useWorkbench((s) => (s.state.tag === 'ready' ? s.state.sidebar : 'files'))
+  return (
+    <>
+      <div
+        role="toolbar"
+        aria-label="Sidebar"
+        className="flex shrink-0 items-center gap-0.5 px-1.5 pt-1"
+      >
+        {SIDEBAR.map(({ view, label, Icon }) => (
+          <IconButton
+            key={view}
+            label={label}
+            aria-pressed={view === shown}
+            className={cn(view === shown && 'bg-raised text-primary')}
+            onClick={() => workbenchIntents.showSidebar(view)}
+          >
+            <Icon />
+          </IconButton>
+        ))}
+      </div>
+      {SIDEBAR.map(({ view }) => (
+        <div key={view} hidden={view !== shown} className="flex min-h-0 flex-1 flex-col">
+          {views[view]}
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -125,30 +176,24 @@ function ResizeHandle({ shown }: { shown: boolean }) {
   )
 }
 
-/** Files column and editor area (tabs over source and preview), as percentages of the window. */
+/** The file list keeps its width in pixels; the documents have the rest. */
 function outerLayout(columns: Columns, groupWidth: number, filesPx: number): Layout {
   const files = columns.files ? Math.min(40, (filesPx / Math.max(groupWidth, 1)) * 100) : 0
-  return { files, editor: 100 - files }
+  return { files, documents: 100 - files }
 }
 
-/** Source and preview split the editor area in the ratio the user last dragged them to. */
-function innerLayout(columns: Columns, sourceShare: number): Layout {
-  const both = columns.source && columns.preview
-  return {
-    source: columns.source ? (both ? 100 * sourceShare : 100) : 0,
-    preview: columns.preview ? (both ? 100 * (1 - sourceShare) : 100) : 0,
-  }
+/** Source and preview share their space in the ratio the user last dragged them to. */
+function innerLayout({ source, preview }: Columns, sourceShare: number): Layout {
+  const share = source && preview ? sourceShare * 100 : 100
+  return { source: source ? share : 0, preview: preview ? (source ? 100 - share : 100) : 0 }
 }
-
-type Slots = Record<Column, ReactNode> & { readonly tabs: ReactNode }
 
 /**
- * The window below the toolbar, VS Code style: the file list keeps its width in pixels; the rest
- * is the editor area, tab strip on top, source and preview splitting what is below it.
+ * The window below the toolbar, laid out VS Code style: the files, and next to them the open
+ * documents, with their tabs above the source and the preview.
  */
-export function Workbench(props: Slots) {
-  const state = useWorkbench((s) => s.state)
-  const capabilities = useDocument((s) => capabilitiesOfState(s.state))
+export function Workbench(props: Record<Column | 'tabs', ReactNode>) {
+  const columns = useShownColumns()
   const outer = useGroupRef()
   const inner = useGroupRef()
   const element = useRef<HTMLDivElement>(null)
@@ -159,35 +204,27 @@ export function Workbench(props: Slots) {
     workbenchIntents.load()
   }, [])
 
-  const columns = useMemo(
-    () => (state.tag === 'ready' ? effectiveColumns(state.columns, capabilities) : null),
-    [state, capabilities],
-  )
   useLayoutEffect(() => {
-    if (!columns || !outer.current || !inner.current || !element.current) return
-    outer.current.setLayout(outerLayout(columns, element.current.offsetWidth, filesPx.current))
-    inner.current.setLayout(innerLayout(columns, sourceShare.current))
+    if (!columns || !element.current) return
+    outer.current?.setLayout(outerLayout(columns, element.current.offsetWidth, filesPx.current))
+    inner.current?.setLayout(innerLayout(columns, sourceShare.current))
   }, [columns, outer, inner])
 
   if (!columns) return null
 
-  /** Remembers where the user dragged the file list, and hides it when dragged shut. */
+  /** Both remember what the user dragged to, and hide a column dragged shut. */
   const onOuterChanged = (layout: Layout, meta: LayoutChangedMeta) => {
     if (!meta.isUserInteraction || !element.current) return
     const files = layout['files'] ?? 0
     if (files > 0) filesPx.current = (files / 100) * element.current.offsetWidth
     workbenchIntents.setVisible('files', files > 0)
   }
-
-  /** Remembers the source/preview split, and hides a column dragged shut. */
   const onInnerChanged = (layout: Layout, meta: LayoutChangedMeta) => {
     if (!meta.isUserInteraction) return
-    const source = layout['source'] ?? 0
-    const preview = layout['preview'] ?? 0
+    const [source = 0, preview = 0] = [layout['source'], layout['preview']]
     if (source > 0 && preview > 0) sourceShare.current = source / (source + preview)
-    // Only columns this file has can be dragged open or shut.
-    if (capabilities?.source !== false) workbenchIntents.setVisible('source', source > 0)
-    if (capabilities?.preview !== false) workbenchIntents.setVisible('preview', preview > 0)
+    workbenchIntents.setVisible('source', source > 0)
+    workbenchIntents.setVisible('preview', preview > 0)
   }
 
   return (
@@ -203,7 +240,7 @@ export function Workbench(props: Slots) {
         {props.files}
       </ColumnPanel>
       <ResizeHandle shown={columns.files} />
-      <Panel id="editor" minSize="240px" className="flex min-w-0 flex-col overflow-hidden">
+      <Panel id="documents" minSize="240px" className="flex min-w-0 flex-col overflow-hidden">
         {props.tabs}
         <Group
           orientation="horizontal"
@@ -223,4 +260,20 @@ export function Workbench(props: Slots) {
       </Panel>
     </Group>
   )
+}
+
+/** `● notes.md — folder — co-write`; the dot marks unsaved changes. */
+export function windowTitle(document: DocumentState, project: Project): string {
+  const folder = project.tag === 'open' ? project.name : null
+  if (document.tag === 'empty') return [folder, 'co-write'].filter(Boolean).join(' — ')
+  const dirty = document.tag === 'local' && document.dirty
+  const place = document.ref.kind === 'remote' ? 'Shared' : folder
+  return [`${dirty ? '● ' : ''}${document.title}`, place, 'co-write'].filter(Boolean).join(' — ')
+}
+
+/** The native window follows the page's title. React hoists it into the document head. */
+export function WindowTitle() {
+  const document = useDocument((s) => s.state)
+  const project = useProject((s) => s.state)
+  return <title>{windowTitle(document, project)}</title>
 }

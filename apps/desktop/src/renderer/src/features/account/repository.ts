@@ -1,83 +1,104 @@
 import type {
+  AccountKey,
+  AuthRequest,
   AuthResponse,
   ChallengeResponse,
   Credentials,
   KeyInfo,
-  LoginRequest,
-  RegisterRequest,
-  SigningInput,
+  LinkedIdentity,
+  OAuthCode,
+  OAuthTokenRequest,
+  SignedLogin,
 } from '@co-write/shared'
-import { apiRequest, desktopApi } from '@/server/repository'
+import { apiRequest, desktopApi, requireApi } from '@/server/repository'
 
 export interface AccountRepository {
   /** A fresh single-use nonce to sign. */
-  challenge(): Promise<ChallengeResponse>
-  register(request: RegisterRequest): Promise<AuthResponse>
-  login(request: LoginRequest): Promise<AuthResponse>
+  challenge(): Promise<string>
+  register(request: AuthRequest): Promise<AuthResponse>
+  login(request: AuthRequest): Promise<AuthResponse>
   logout(token: string): Promise<void>
   /** Checks a stored token is still accepted; resolves to the username it belongs to. */
   whoAmI(token: string): Promise<string>
-  /** This machine's key (public half only), or null when it has none. */
-  keyInfo(): Promise<KeyInfo | null>
-  generateKey(): Promise<KeyInfo>
-  /** Asks for a key file (exported from another machine) and adopts it; null if cancelled. */
-  importKey(): Promise<KeyInfo | null>
-  /** Main signs the text for the configured server; the key never reaches the renderer. */
-  sign(input: SigningInput): Promise<string>
-  /** Opens the system browser for an OAuth sign-in; resolves with the session. */
-  oauthSignIn(provider: string): Promise<Credentials>
   loadCredentials(): Promise<Credentials | null>
   storeCredentials(credentials: Credentials): Promise<void>
   clearCredentials(): Promise<void>
-  /** The name shown on your cursor on an open instance (a per-machine preference). */
-  loadDisplayName(): string | null
-  storeDisplayName(name: string): void
-  copyText(text: string): Promise<void>
+  /** The display name for servers without accounts, kept on this machine. */
+  loadName(): string | null
+  storeName(name: string | null): void
+  /** This machine's key, kept by main; the renderer only ever sees its public half. */
+  keyInfo(): Promise<KeyInfo | null>
+  generateKey(): Promise<KeyInfo>
+  /** Null when the user cancelled the file dialog. */
+  importKey(): Promise<KeyInfo | null>
+  /** False when the user cancelled the file dialog. */
+  exportKey(): Promise<boolean>
+  signLogin(nonce: string): Promise<SignedLogin>
+  /** The signed-in account's public keys. */
+  listKeys(token: string): Promise<AccountKey[]>
+  addKey(token: string, publicKey: string): Promise<AccountKey>
+  removeKey(token: string, id: number): Promise<void>
+  /** Signs in with a provider in the browser; resolves with the code it brought back. */
+  oauthSignIn(provider: string): Promise<OAuthCode>
+  /** Redeems an OAuth code. With a token, links the identity to that account instead. */
+  redeem(code: OAuthCode, token: string | null): Promise<AuthResponse>
+  listIdentities(token: string): Promise<LinkedIdentity[]>
+  /** Deletes the account and the documents it owns. */
+  deleteAccount(token: string): Promise<void>
+  unlink(token: string, id: number): Promise<void>
 }
 
 const NAME_KEY = 'co-write.display-name'
+const keysApi = () => requireApi('Keys need the desktop app')
 
-function requireApi() {
-  const api = desktopApi()
-  if (!api) throw new Error('This needs the desktop app')
-  return api
-}
-
-export function createAccountRepository(storage: Storage | undefined): AccountRepository {
+export function createAccountRepository(): AccountRepository {
   const api = desktopApi
   return {
-    challenge: () => apiRequest('/api/auth/challenge', { method: 'POST', body: {} }),
+    challenge: async () =>
+      (await apiRequest<ChallengeResponse>('/api/auth/challenge', { method: 'POST' })).nonce,
     register: (body) => apiRequest('/api/auth/register', { method: 'POST', body }),
     login: (body) => apiRequest('/api/auth/login', { method: 'POST', body }),
     logout: (token) => apiRequest('/api/auth/logout', { method: 'POST', token }),
     whoAmI: async (token) =>
       (await apiRequest<{ username: string }>('/api/auth/me', { token })).username,
-    keyInfo: async () => (await api()?.keyInfo()) ?? null,
-    generateKey: () => requireApi().generateKey(false),
-    importKey: () => requireApi().importKey(),
-    sign: (input) => requireApi().signWithKey(input),
-    oauthSignIn: (provider) => requireApi().oauthSignIn({ provider }),
     loadCredentials: async () => (await api()?.loadCredentials()) ?? null,
     storeCredentials: async (credentials) => api()?.storeCredentials(credentials),
     clearCredentials: async () => api()?.clearCredentials(),
-    loadDisplayName() {
+    loadName: () => {
       try {
-        return storage?.getItem(NAME_KEY) || null
+        return localStorage.getItem(NAME_KEY)
       } catch {
         return null
       }
     },
-    storeDisplayName(name) {
+    storeName: (name) => {
       try {
-        storage?.setItem(NAME_KEY, name)
+        if (name === null) localStorage.removeItem(NAME_KEY)
+        else localStorage.setItem(NAME_KEY, name)
       } catch {
-        // A display name is a convenience; losing it is fine.
+        // Only costs picking the name again next time.
       }
     },
-    copyText: (text) => navigator.clipboard.writeText(text),
+    keyInfo: async () => (await api()?.keyInfo()) ?? null,
+    generateKey: () => keysApi().generateKey(),
+    importKey: () => keysApi().importKey(),
+    exportKey: () => keysApi().exportKey(),
+    signLogin: (nonce) => keysApi().signLogin(nonce),
+    listKeys: (token) => apiRequest('/api/me/keys', { token }),
+    addKey: (token, publicKey) =>
+      apiRequest('/api/me/keys', { method: 'POST', token, body: { publicKey } }),
+    removeKey: (token, id) => apiRequest(`/api/me/keys/${id}`, { method: 'DELETE', token }),
+    oauthSignIn: (provider) => keysApi().oauthSignIn(provider),
+    redeem: ({ code, verifier }, token) =>
+      apiRequest('/api/oauth/token', {
+        method: 'POST',
+        token,
+        body: { code, codeVerifier: verifier } satisfies OAuthTokenRequest,
+      }),
+    listIdentities: (token) => apiRequest('/api/me/identities', { token }),
+    unlink: (token, id) => apiRequest(`/api/me/identities/${id}`, { method: 'DELETE', token }),
+    deleteAccount: (token) => apiRequest('/api/me', { method: 'DELETE', token }),
   }
 }
 
-export const accountRepository = createAccountRepository(
-  typeof localStorage === 'undefined' ? undefined : localStorage,
-)
+export const accountRepository = createAccountRepository()

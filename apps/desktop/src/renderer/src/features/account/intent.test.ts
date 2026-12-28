@@ -1,49 +1,59 @@
+import type { InstanceInfo } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/server/repository'
 import { createAccountIntents } from './intent'
-import { useAccount } from './model'
+import { useAccount, useSignInMethods } from './model'
 import type { AccountRepository } from './repository'
 
-const key = {
-  publicKey: '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n',
-  fingerprint: 'SHA256:abc',
-  protected: true,
-}
+const KEY = { publicKey: 'PEM', fingerprint: 'SHA256:abc' }
+const PROOF = { publicKey: 'PEM', origin: 'https://w.example', signature: 'sig' }
 
 function fakeRepository(overrides: Partial<AccountRepository> = {}): AccountRepository {
-  let stored: string | null = null
   return {
-    challenge: vi.fn(async () => ({ nonce: 'nonce-1', expiresAt: 1 })),
+    challenge: vi.fn(async () => 'nonce'),
+    keyInfo: vi.fn(async () => KEY),
+    generateKey: vi.fn(async () => KEY),
+    importKey: vi.fn(async () => KEY),
+    exportKey: vi.fn(async () => true),
+    signLogin: vi.fn(async () => PROOF),
+    listKeys: vi.fn(async () => [{ id: 1, fingerprint: 'SHA256:abc', createdAt: 0 }]),
+    addKey: vi.fn(async () => ({ id: 2, fingerprint: 'SHA256:def', createdAt: 0 })),
+    removeKey: vi.fn(async () => {}),
+    oauthSignIn: vi.fn(async () => ({ code: 'one-time', verifier: 'v' })),
+    redeem: vi.fn(async () => ({ username: 'ana', token: 'oauth-tok' })),
+    listIdentities: vi.fn(async () => [{ id: 7, provider: 'github', name: 'Ana', createdAt: 0 }]),
+    unlink: vi.fn(async () => {}),
+    deleteAccount: vi.fn(async () => {}),
     register: vi.fn(async ({ username }) => ({ username, token: 'new-token' })),
     login: vi.fn(async ({ username }) => ({ username, token: 'tok' })),
     logout: vi.fn(async () => {}),
     whoAmI: vi.fn(async () => 'ana'),
-    keyInfo: vi.fn(async () => key),
-    generateKey: vi.fn(async () => key),
-    importKey: vi.fn(async () => key),
-    sign: vi.fn(async () => 'signature'),
-    oauthSignIn: vi.fn(async (provider: string) => ({
-      username: `${provider}-user`,
-      token: 'oauth-token',
-    })),
     loadCredentials: vi.fn(async () => null),
     storeCredentials: vi.fn(async () => {}),
     clearCredentials: vi.fn(async () => {}),
-    loadDisplayName: vi.fn(() => stored),
-    storeDisplayName: vi.fn((name: string) => void (stored = name)),
-    copyText: vi.fn(async () => {}),
+    loadName: vi.fn(() => null),
+    storeName: vi.fn(),
     ...overrides,
   }
 }
 
 const state = () => useAccount.getState().state
-const setup = (repository = fakeRepository()) => ({
+const setup = (repository = fakeRepository(), instance: InstanceInfo | null = null) => ({
   repository,
-  intents: createAccountIntents({ model: useAccount, repository }),
+  intents: createAccountIntents({
+    model: useAccount,
+    methods: useSignInMethods,
+    repository,
+    instance: () => instance,
+  }),
 })
+const open: InstanceInfo = { auth: 'none', oauth: [] }
+
+const keys = () => useSignInMethods.getState().state
 
 beforeEach(() => {
   useAccount.setState(useAccount.getInitialState(), true)
+  useSignInMethods.setState(useSignInMethods.getInitialState(), true)
 })
 
 describe('restore', () => {
@@ -86,65 +96,61 @@ describe('restore', () => {
   })
 })
 
-describe('signIn', () => {
+describe('signIn / signOut', () => {
   beforeEach(() => useAccount.getState().go({ tag: 'signedOut', error: null }))
 
-  it('signs a challenge with this machine’s key, stores the session and trims the username', async () => {
+  it("signs a fresh challenge with this machine's key, and trims the username", async () => {
     const { intents, repository } = setup()
-    expect(await intents.signIn('  ana ')).toBeNull()
-    expect(repository.sign).toHaveBeenCalledWith({ purpose: 'login', nonce: 'nonce-1' })
-    expect(repository.login).toHaveBeenCalledWith({
-      username: 'ana',
-      nonce: 'nonce-1',
-      signature: 'signature',
-    })
+    expect(await intents.signIn('login', '  ana ')).toBeNull()
+    expect(repository.signLogin).toHaveBeenCalledWith('nonce')
+    expect(repository.login).toHaveBeenCalledWith({ username: 'ana', nonce: 'nonce', ...PROOF })
     expect(repository.storeCredentials).toHaveBeenCalledWith({ username: 'ana', token: 'tok' })
     expect(state()).toEqual({ tag: 'signedIn', username: 'ana', token: 'tok' })
+    await vi.waitFor(() => expect(keys()).toMatchObject({ keys: [{ id: 1 }] }))
   })
 
-  it('asks for a key first when this machine has none', async () => {
-    const { intents, repository } = setup(fakeRepository({ keyInfo: async () => null }))
-    expect(await intents.signIn('ana')).toContain('no key')
+  it('registers, making this machine a key first if it has none', async () => {
+    const { intents, repository } = setup(fakeRepository({ keyInfo: vi.fn(async () => null) }))
+    await intents.signIn('register', 'bo')
+    expect(repository.generateKey).toHaveBeenCalled()
+    expect(repository.register).toHaveBeenCalled()
+    expect(state()).toMatchObject({ tag: 'signedIn', token: 'new-token' })
+  })
+
+  it('never makes a key just to sign in', async () => {
+    const { intents, repository } = setup(fakeRepository({ keyInfo: vi.fn(async () => null) }))
+    expect(await intents.signIn('login', 'ana')).toMatch(/no key yet/)
+    expect(repository.generateKey).not.toHaveBeenCalled()
     expect(repository.challenge).not.toHaveBeenCalled()
-    expect(state()).toMatchObject({ tag: 'signedOut', error: expect.stringContaining('no key') })
   })
 
   it('shows the server error', async () => {
     const { intents } = setup(
       fakeRepository({
         login: async () => {
-          throw new ApiError(401, 'No key of that account signed this request.')
+          throw new ApiError(401, 'No account with that username uses this key.')
         },
       }),
     )
-    expect(await intents.signIn('ana')).toBe('No key of that account signed this request.')
+    expect(await intents.signIn('login', 'ana')).toBe(
+      'No account with that username uses this key.',
+    )
     expect(state()).toEqual({
       tag: 'signedOut',
-      error: 'No key of that account signed this request.',
+      error: 'No account with that username uses this key.',
     })
   })
 
-  it('strips the noise Electron adds to errors thrown in main', async () => {
-    const { intents } = setup(
-      fakeRepository({
-        sign: async () => {
-          throw new Error("Error invoking remote method 'keys:sign': Error: Choose a server first.")
-        },
-      }),
-    )
-    expect(await intents.signIn('ana')).toBe('Choose a server first.')
-  })
-
-  it('refuses an empty username without asking the server', async () => {
+  it('refuses empty input without calling the server', async () => {
     const { intents, repository } = setup()
-    await intents.signIn(' ')
+    await intents.signIn('login', ' ')
     expect(repository.challenge).not.toHaveBeenCalled()
     expect(state()).toMatchObject({ tag: 'signedOut', error: expect.any(String) })
   })
 
   it('signs out and forgets the session', async () => {
     const { intents, repository } = setup()
-    await intents.signIn('ana')
+    await intents.signIn('login', 'ana')
     await intents.signOut()
     expect(state()).toEqual({ tag: 'signedOut', error: null })
     expect(repository.logout).toHaveBeenCalledWith('tok')
@@ -152,205 +158,171 @@ describe('signIn', () => {
   })
 })
 
-describe('register', () => {
-  beforeEach(() => useAccount.getState().go({ tag: 'signedOut', error: null }))
-
-  it('proves it holds the key by signing the challenge for that username', async () => {
-    const { intents, repository } = setup()
-    expect(await intents.register(' Bo ')).toBeNull()
-    expect(repository.sign).toHaveBeenCalledWith({
-      purpose: 'register',
-      nonce: 'nonce-1',
-      username: 'bo',
-    })
-    expect(repository.register).toHaveBeenCalledWith({
-      username: 'Bo',
-      publicKey: key.publicKey,
-      nonce: 'nonce-1',
-      signature: 'signature',
-    })
-    expect(repository.generateKey).not.toHaveBeenCalled()
-    expect(state()).toMatchObject({ tag: 'signedIn', token: 'new-token' })
+describe('servers without accounts', () => {
+  it('restores the display name, without asking the server', async () => {
+    const repository = fakeRepository({ loadName: () => 'Ana' })
+    await setup(repository, open).intents.restore()
+    expect(state()).toEqual({ tag: 'signedIn', username: 'Ana', token: null })
+    expect(repository.loadCredentials).not.toHaveBeenCalled()
   })
 
-  it('creates this machine’s key when it has none', async () => {
-    const { intents, repository } = setup(fakeRepository({ keyInfo: async () => null }))
-    await intents.register('bo')
-    expect(repository.generateKey).toHaveBeenCalled()
-    expect(state().tag).toBe('signedIn')
+  it('asks for a name when none was picked', async () => {
+    await setup(fakeRepository(), open).intents.restore()
+    expect(state()).toEqual({ tag: 'signedOut', error: null })
   })
 
-  it('reports a taken username', async () => {
-    const { intents } = setup(
-      fakeRepository({
-        register: async () => {
-          throw new ApiError(409, 'That username is taken.')
-        },
-      }),
-    )
-    expect(await intents.register('ana')).toBe('That username is taken.')
-    expect(state()).toEqual({ tag: 'signedOut', error: 'That username is taken.' })
+  it('takes a name, and a new one later', () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    const { intents, repository } = setup(fakeRepository(), open)
+    expect(intents.setName('  ')).toMatch(/characters/)
+    expect(intents.setName(' Ana ')).toBeNull()
+    expect(repository.storeName).toHaveBeenCalledWith('Ana')
+    expect(intents.setName('Ana B')).toBeNull()
+    expect(state()).toEqual({ tag: 'signedIn', username: 'Ana B', token: null })
+  })
+
+  it('never renames a real account', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    const { intents } = setup()
+    await intents.signIn('login', 'ana')
+    expect(intents.setName('mallory')).not.toBeNull()
+    expect(state()).toMatchObject({ username: 'ana', token: 'tok' })
+  })
+
+  it('forgets the name on sign-out, without calling the server', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    const { intents, repository } = setup(fakeRepository(), open)
+    intents.setName('Ana')
+    await intents.signOut()
+    expect(state()).toEqual({ tag: 'signedOut', error: null })
+    expect(repository.storeName).toHaveBeenLastCalledWith(null)
+    expect(repository.logout).not.toHaveBeenCalled()
   })
 })
 
-describe('signInWithProvider', () => {
-  beforeEach(() => useAccount.getState().go({ tag: 'signedOut', error: null }))
+describe('keys', () => {
+  const signedIn = () =>
+    useAccount.getState().go({ tag: 'signedIn', username: 'ana', token: 'tok' })
 
-  it('signs in through the system browser', async () => {
-    const { intents, repository } = setup()
-    expect(await intents.signInWithProvider('github')).toBeNull()
-    expect(repository.oauthSignIn).toHaveBeenCalledWith('github')
-    expect(repository.storeCredentials).toHaveBeenCalledWith({
-      username: 'github-user',
-      token: 'oauth-token',
-    })
-    expect(state()).toEqual({ tag: 'signedIn', username: 'github-user', token: 'oauth-token' })
+  it("loads this machine's key and, signed in, the account's", async () => {
+    const { intents } = setup()
+    await intents.loadSignInMethods()
+    expect(keys()).toEqual({ tag: 'known', local: KEY, keys: null, identities: null })
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    signedIn()
+    await intents.loadSignInMethods()
+    expect(keys()).toMatchObject({ keys: [{ id: 1 }], identities: [{ id: 7 }] })
   })
 
-  it('shows the provider’s refusal and goes back to signed out', async () => {
+  it('imports a key, and ignores a cancelled import', async () => {
+    const other = { publicKey: 'PEM2', fingerprint: 'SHA256:xyz' }
+    const importKey = vi.fn<AccountRepository['importKey']>(async () => other)
+    const { intents } = setup(fakeRepository({ importKey }))
+    expect(await intents.importKey()).toBeNull()
+    expect(keys()).toMatchObject({ local: other })
+    importKey.mockResolvedValueOnce(null)
+    expect(await intents.importKey()).toBeNull()
+    expect(keys()).toMatchObject({ local: other })
+  })
+
+  it('adds and removes account keys, refreshing the list', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    signedIn()
+    const { intents, repository } = setup()
+    expect(await intents.addKey('  ')).toMatch(/Paste/)
+    expect(await intents.addKey(' PEM2 ')).toBeNull()
+    expect(repository.addKey).toHaveBeenCalledWith('tok', 'PEM2')
+    expect(await intents.removeKey(2)).toBeNull()
+    expect(repository.removeKey).toHaveBeenCalledWith('tok', 2)
+    expect(repository.listKeys).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports why a key action failed', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    signedIn()
+    const { intents } = setup(
+      fakeRepository({
+        removeKey: async () => {
+          throw new ApiError(409, "This is your account's last way to sign in.")
+        },
+      }),
+    )
+    expect(await intents.removeKey(1)).toMatch(/last way/)
+    expect(state().tag).toBe('signedIn')
+  })
+})
+
+describe('OAuth', () => {
+  it('signs in through the browser and keeps the session', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    const { intents, repository } = setup()
+    expect(await intents.signInWith('github')).toBeNull()
+    expect(repository.oauthSignIn).toHaveBeenCalledWith('github')
+    expect(repository.redeem).toHaveBeenCalledWith({ code: 'one-time', verifier: 'v' }, null)
+    expect(repository.storeCredentials).toHaveBeenCalledWith({
+      username: 'ana',
+      token: 'oauth-tok',
+    })
+    expect(state()).toEqual({ tag: 'signedIn', username: 'ana', token: 'oauth-tok' })
+  })
+
+  it('signed in, links the identity and keeps the same session', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    useAccount.getState().go({ tag: 'signedIn', username: 'ana', token: 'tok' })
+    const { intents, repository } = setup()
+    expect(await intents.signInWith('github')).toBeNull()
+    expect(repository.redeem).toHaveBeenCalledWith({ code: 'one-time', verifier: 'v' }, 'tok')
+    expect(state()).toEqual({ tag: 'signedIn', username: 'ana', token: 'tok' })
+    expect(keys()).toMatchObject({ identities: [{ id: 7 }] })
+  })
+
+  it('reports a sign-in the browser gave up on', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
     const { intents } = setup(
       fakeRepository({
         oauthSignIn: async () => {
-          throw new Error('The provider did not allow the sign-in.')
+          throw new Error('Sign-in failed: access_denied')
         },
       }),
     )
-    expect(await intents.signInWithProvider('github')).toBe(
-      'The provider did not allow the sign-in.',
-    )
+    expect(await intents.signInWith('github')).toMatch(/access_denied/)
     expect(state()).toMatchObject({
       tag: 'signedOut',
-      error: 'The provider did not allow the sign-in.',
+      error: expect.stringMatching(/access_denied/),
     })
   })
 
-  it('shows signing in while the browser is open, and does not start twice', async () => {
-    let finish!: () => void
-    const { intents } = setup(
-      fakeRepository({
-        oauthSignIn: () =>
-          new Promise((resolve) => (finish = () => resolve({ username: 'a', token: 't' }))),
-      }),
-    )
-    const pending = intents.signInWithProvider('github')
-    expect(state().tag).toBe('signingIn')
-    expect(await intents.signInWithProvider('github')).toBe('Already signing in.')
-    finish()
-    await pending
-    expect(state().tag).toBe('signedIn')
-  })
-})
-
-describe('open instances', () => {
-  const open = { auth: 'none' as const, oauth: [], version: '1' }
-  const accounts = { auth: 'accounts' as const, oauth: [], version: '1' }
-
-  it('has no accounts: only a display name, remembered on this machine', () => {
+  it('unlinks an identity', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    useAccount.getState().go({ tag: 'signedIn', username: 'ana', token: 'tok' })
     const { intents, repository } = setup()
-    useAccount.getState().go({ tag: 'signedOut', error: null })
-    intents.applyInstance(open)
-    expect(state()).toEqual({ tag: 'anonymous', name: null })
-    expect(intents.setDisplayName('  Ana  ')).toBeNull()
-    expect(repository.storeDisplayName).toHaveBeenCalledWith('Ana')
-    expect(state()).toEqual({ tag: 'anonymous', name: 'Ana' })
-
-    // The next time (and the next server answer) the name is there already.
-    useAccount.setState(useAccount.getInitialState(), true)
-    intents.applyInstance(open)
-    expect(state()).toEqual({ tag: 'anonymous', name: 'Ana' })
-  })
-
-  it('validates the display name', () => {
-    const { intents } = setup()
-    useAccount.getState().go({ tag: 'signedOut', error: null })
-    expect(intents.setDisplayName('x')).toContain('has accounts') // not anonymous yet
-    intents.applyInstance(open)
-    expect(intents.setDisplayName('   ')).toBe('Enter a name.')
-    expect(intents.setDisplayName('x'.repeat(33))).toContain('at most 32')
-  })
-
-  it('takes over from a saved session when the server turns out to be open', async () => {
-    const { intents } = setup(
-      fakeRepository({ loadCredentials: async () => ({ username: 'ana', token: 't' }) }),
-    )
-    await intents.restore()
-    expect(state().tag).toBe('signedIn')
-    intents.applyInstance(open)
-    expect(state().tag).toBe('anonymous')
-  })
-
-  it('does not let a late restore overwrite what the server said', async () => {
-    let release!: () => void
-    const { intents } = setup(
-      fakeRepository({
-        loadCredentials: () =>
-          new Promise((resolve) => (release = () => resolve({ username: 'ana', token: 't' }))),
-      }),
-    )
-    const restoring = intents.restore()
-    intents.applyInstance(open)
-    release()
-    await restoring
-    expect(state()).toEqual({ tag: 'anonymous', name: null })
-  })
-
-  it('returns to the sign-in when the next server has accounts', () => {
-    const { intents } = setup()
-    intents.applyInstance(open)
-    intents.applyInstance(accounts)
-    expect(state()).toEqual({ tag: 'signedOut', error: null })
-    intents.applyInstance(accounts)
-    expect(state().tag).toBe('signedOut')
+    expect(await intents.unlink(7)).toBeNull()
+    expect(repository.unlink).toHaveBeenCalledWith('tok', 7)
   })
 })
 
-describe('the rest', () => {
-  it('imports a key from another machine, or says why not', async () => {
-    const { intents } = setup()
-    expect(await intents.importKey()).toEqual({
-      message: 'Key imported (SHA256:abc).',
-      error: null,
-    })
-    const cancelled = setup(fakeRepository({ importKey: async () => null }))
-    expect(await cancelled.intents.importKey()).toEqual({ message: null, error: null })
-    const bad = setup(
+describe('deleteAccount', () => {
+  it('deletes on the server, then signs out and forgets the session', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    useAccount.getState().go({ tag: 'signedIn', username: 'ana', token: 'tok' })
+    const { intents, repository } = setup()
+    expect(await intents.deleteAccount()).toBeNull()
+    expect(repository.deleteAccount).toHaveBeenCalledWith('tok')
+    expect(repository.clearCredentials).toHaveBeenCalled()
+    expect(state()).toEqual({ tag: 'signedOut', error: null })
+  })
+
+  it('stays signed in when the server refuses', async () => {
+    useAccount.getState().go({ tag: 'signedOut', error: null })
+    useAccount.getState().go({ tag: 'signedIn', username: 'ana', token: 'tok' })
+    const { intents } = setup(
       fakeRepository({
-        importKey: async () => {
-          throw new Error(
-            "Error invoking remote method 'keys:import': Error: That is not an Ed25519 key.",
-          )
+        deleteAccount: async () => {
+          throw new ApiError(0, 'Server unreachable')
         },
       }),
     )
-    expect(await bad.intents.importKey()).toEqual({
-      message: null,
-      error: 'That is not an Ed25519 key.',
-    })
-  })
-
-  it('copies this machine’s public key for another device’s account', async () => {
-    const { intents, repository } = setup()
-    expect(await intents.copyPublicKey()).toBeNull()
-    expect(repository.copyText).toHaveBeenCalledWith(key.publicKey)
-    const none = setup(fakeRepository({ keyInfo: async () => null }))
-    expect(await none.intents.copyPublicKey()).toContain('no key')
-  })
-
-  it('forgets a deleted account’s session without asking the server', async () => {
-    const { intents, repository } = setup()
-    useAccount.getState().go({ tag: 'signedOut', error: null })
-    await intents.signIn('ana')
-    await intents.accountDeleted()
-    expect(state()).toEqual({ tag: 'signedOut', error: null })
-    expect(repository.logout).not.toHaveBeenCalled()
-    expect(repository.clearCredentials).toHaveBeenCalled()
-  })
-
-  it('signs out when the server rejects the token', async () => {
-    const { intents } = setup()
-    useAccount.getState().go({ tag: 'signedOut', error: null })
-    await intents.signIn('ana')
-    await intents.sessionRejected()
-    expect(state()).toMatchObject({ tag: 'signedOut', error: expect.stringContaining('expired') })
+    expect(await intents.deleteAccount()).toBe('Server unreachable')
+    expect(state().tag).toBe('signedIn')
   })
 })

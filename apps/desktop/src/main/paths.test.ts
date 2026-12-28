@@ -80,6 +80,8 @@ describe('isWithin / toProjectPath', () => {
   it('treats sibling folders with a common prefix as outside', () => {
     expect(isWithin('/a/project', '/a/project-other/x')).toBe(false)
     expect(isWithin('/a/project', '/a/project/x')).toBe(true)
+    expect(isWithin('/a/project', '/a/project/..notes.md')).toBe(true)
+    expect(isWithin('/a/project', '/a')).toBe(false)
   })
 
   it('uses forward slashes for project paths', () => {

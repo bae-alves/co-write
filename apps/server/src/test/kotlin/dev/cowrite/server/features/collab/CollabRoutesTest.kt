@@ -2,7 +2,7 @@ package dev.cowrite.server.features.collab
 
 import dev.cowrite.server.FakeDatabase
 import dev.cowrite.server.YjsFixtures
-import dev.cowrite.server.features.auth.jsonField
+import dev.cowrite.server.features.auth.AuthIntents
 import dev.cowrite.server.features.auth.postJson
 import dev.cowrite.server.features.auth.register
 import dev.cowrite.server.kit.YProtocol
@@ -16,11 +16,13 @@ import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
+import io.ktor.client.request.get
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -34,7 +36,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 private fun u(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
@@ -104,123 +105,152 @@ class CollabRoutesTest {
         setBody("""{"username":"$username","role":"$role"}""")
     }
 
+    /** What the desktop does before each (re)connect: trade its session for a single-use ticket. */
+    private suspend fun HttpClient.ticket(
+        token: String,
+        id: String,
+    ): HttpResponse = postJson("/api/ws-ticket", """{"documentId":"$id"}""", token)
+
+    private suspend fun HttpClient.socketPath(
+        token: String,
+        id: String,
+    ): String {
+        val response = ticket(token, id)
+        check(response.status == HttpStatusCode.OK) { response.bodyAsText() }
+        return "/ws/docs/$id?ticket=" + Json.parseToJsonElement(response.bodyAsText()).jsonObject["ticket"]!!.jsonPrimitive.content
+    }
+
     private suspend fun HttpClient.closeCode(path: String): Short? {
         var code: Short? = null
         webSocket(path) { code = closeReason.await()?.code }
         return code
     }
 
-    private suspend fun HttpClient.ticket(
-        token: String,
-        id: String,
-    ): String = postJson("/api/ws-ticket", """{"docId":"$id"}""", token).bodyAsText().jsonField("ticket")
-
-    /** What the desktop does: trade the session token for a single-use ticket, then connect with it. */
-    private suspend fun HttpClient.docSocket(
-        id: String,
-        token: String,
-        block: suspend DefaultClientWebSocketSession.() -> Unit,
-    ) = webSocket("/ws/docs/$id?ticket=${ticket(token, id)}", block = block)
-
-    private suspend fun DefaultClientWebSocketSession.closedWith(): Short? =
-        withTimeout(5_000) {
-            for (frame in incoming) Unit
-            closeReason.await()?.code
-        }
-
     @Test
-    fun `refuses unauthenticated, unknown and foreign documents with terminal close codes`() =
+    fun `tickets are only for members, and refused sockets get terminal close codes`() =
         withServer { ws ->
             val ana = client.register("ana")
             val bo = client.register("bo")
             val id = client.newDocument(ana)
+            assertEquals(HttpStatusCode.NotFound, client.ticket(ana, "nope").status)
+            assertEquals(HttpStatusCode.Forbidden, client.ticket(bo, id).status)
+            assertEquals(HttpStatusCode.Unauthorized, client.ticket("bogus", id).status)
             assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$id"))
             assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$id?ticket=bogus"))
-            // The session token is no longer accepted in the URL, valid or not.
+            // Session tokens no longer open sockets: they must stay out of URLs.
             assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$id?token=$ana"))
-            // A ticket is not even issued for a document the caller cannot open.
-            assertEquals(HttpStatusCode.Forbidden, ws.postJson("/api/ws-ticket", """{"docId":"$id"}""", bo).status)
-            assertEquals(HttpStatusCode.NotFound, ws.postJson("/api/ws-ticket", """{"docId":"nope"}""", ana).status)
-            assertEquals(HttpStatusCode.Unauthorized, ws.postJson("/api/ws-ticket", """{"docId":"$id"}""").status)
         }
 
     @Test
-    fun `a ticket works once, for its own document, and expires`() {
-        var now = 1_000_000L
-        testApplication {
-            application { module(testConfig, testDependencies(db, now = { now })) }
-            val ws = createClient { install(WebSockets) }
-            val ana = ws.register("ana")
-            val first = ws.newDocument(ana)
-            val second = ws.newDocument(ana)
+    fun `a ticket opens one socket, for its document, once`() =
+        withServer { ws ->
+            val ana = client.register("ana")
+            val id = client.newDocument(ana)
+            val other = client.newDocument(ana)
+            val path = client.socketPath(ana, id)
+            assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode(path.replace(id, other)), "another document")
+            val fresh = client.socketPath(ana, id)
+            ws.webSocket(fresh) { handshake() }
+            assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode(fresh), "used")
+            val role = Json.parseToJsonElement(client.ticket(ana, id).bodyAsText()).jsonObject["role"]!!.jsonPrimitive.content
+            assertEquals("owner", role)
+        }
 
-            val ticket = ws.ticket(ana, first)
-            assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$second?ticket=$ticket"))
-            // The wrong-document attempt spent it.
-            assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$first?ticket=$ticket"))
-
-            val used = ws.ticket(ana, first)
-            ws.webSocket("/ws/docs/$first?ticket=$used") { handshake() }
-            assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$first?ticket=$used"))
-
-            val stale = ws.ticket(ana, first)
+    @Test
+    fun `tickets expire after 30 s`() {
+        var now = 0L
+        val auth = AuthIntents(db.auth, now = { now })
+        kotlinx.coroutines.runBlocking {
+            val user = db.auth.createUser("ana", ByteArray(44), 0)!!.first
+            val ticket = auth.issueTicket(user, "doc")
             now += 31_000
-            assertEquals(CollabCloseCode.UNAUTHENTICATED, ws.closeCode("/ws/docs/$first?ticket=$stale"))
+            assertEquals(null, auth.redeemTicket(ticket, "doc"))
         }
     }
 
     @Test
-    fun `a role change closes the open socket, and the reconnect gets the new role`() =
+    fun `a role change applies to an open session at once`() =
         withServer { ws ->
             val ana = client.register("ana")
             val bo = client.register("bo")
             val id = client.newDocument(ana)
-            client.share(ana, id, "bo", "editor")
+            client.share(ana, id, "bo", "viewer")
 
-            ws.docSocket(id, bo) {
+            ws.webSocket(client.socketPath(bo, id)) {
+                handshake()
+                // As a viewer, bo's edit is dropped.
+                send(Frame.Binary(true, YProtocol.update(u(66))))
+                awaitHandled()
+                client.share(ana, id, "bo", "editor")
+                // The server closes with a code y-websocket reconnects after.
+                val code = withTimeout(5_000) { closeReason.await()?.code }
+                assertEquals(CollabCloseCode.ROLE_CHANGED, code)
+            }
+            // The reconnect (with a new ticket) gets the new role: now bo's edit is kept.
+            ws.webSocket(client.socketPath(bo, id)) {
                 handshake()
                 answerStateRequest(YProtocol.EMPTY_UPDATE)
-                assertEquals(HttpStatusCode.NoContent, client.share(ana, id, "bo", "viewer").status)
-                assertEquals(CollabCloseCode.ROLE_CHANGED, closedWith())
-            }
-            // Not in the no-reconnect range: y-websocket reconnects by itself.
-            assertTrue(CollabCloseCode.ROLE_CHANGED !in 4400..4499)
-
-            ws.docSocket(id, bo) {
-                handshake()
-                send(Frame.Binary(true, YProtocol.update(u(9))))
+                send(Frame.Binary(true, YProtocol.update(u(1))))
                 awaitHandled()
             }
-            ws.docSocket(id, ana) { assertEquals(emptyList(), handshake().map { it.toList() }) }
+            ws.webSocket(client.socketPath(ana, id)) {
+                assertEquals(listOf(listOf<Byte>(1)), handshake().map { it.toList() })
+            }
         }
 
     @Test
-    fun `removing a member closes their socket for good and keeps them out`() =
+    fun `removing a member ends their session for good`() =
         withServer { ws ->
             val ana = client.register("ana")
             val bo = client.register("bo")
             val id = client.newDocument(ana)
             client.share(ana, id, "bo", "editor")
-
-            ws.docSocket(id, bo) {
+            ws.webSocket(client.socketPath(bo, id)) {
                 handshake()
-                val removed = client.delete("/api/docs/$id/members/bo") { bearerAuth(ana) }
-                assertEquals(HttpStatusCode.NoContent, removed.status)
-                assertEquals(CollabCloseCode.FORBIDDEN, closedWith())
+                assertEquals(HttpStatusCode.NoContent, client.delete("/api/docs/$id/members/BO") { bearerAuth(ana) }.status)
+                assertEquals(CollabCloseCode.FORBIDDEN, withTimeout(5_000) { closeReason.await()?.code })
             }
-            assertEquals(HttpStatusCode.Forbidden, ws.postJson("/api/ws-ticket", """{"docId":"$id"}""", bo).status)
+            assertEquals(HttpStatusCode.Forbidden, client.ticket(bo, id).status)
         }
 
     @Test
-    fun `deleting an account closes its sockets`() =
+    fun `deleting a document ends every session until it is restored`() =
         withServer { ws ->
             val ana = client.register("ana")
+            val bo = client.register("bo")
             val id = client.newDocument(ana)
-            ws.docSocket(id, ana) {
+            client.share(ana, id, "bo", "editor")
+            ws.webSocket(client.socketPath(bo, id)) {
                 handshake()
-                client.delete("/api/me") { bearerAuth(ana) }
-                assertEquals(CollabCloseCode.UNAUTHENTICATED, closedWith())
+                assertEquals(HttpStatusCode.NoContent, client.delete("/api/docs/$id") { bearerAuth(ana) }.status)
+                assertEquals(CollabCloseCode.NOT_FOUND, withTimeout(5_000) { closeReason.await()?.code })
             }
+            assertEquals(HttpStatusCode.NotFound, client.ticket(bo, id).status)
+            assertEquals(HttpStatusCode.NoContent, client.postJson("/api/docs/$id/restore", "{}", ana).status)
+            assertEquals(HttpStatusCode.OK, client.ticket(bo, id).status)
+        }
+
+    @Test
+    fun `deleting an account closes its documents and its sessions`() =
+        withServer { ws ->
+            val ana = client.register("ana")
+            val bo = client.register("bo")
+            val anas = client.newDocument(ana)
+            val bos = client.newDocument(bo)
+            client.share(ana, anas, "bo", "editor")
+            client.share(bo, bos, "ana", "editor")
+            ws.webSocket(client.socketPath(bo, anas)) {
+                handshake()
+                ws.webSocket(client.socketPath(ana, bos)) {
+                    handshake()
+                    assertEquals(HttpStatusCode.NoContent, client.delete("/api/me") { bearerAuth(ana) }.status)
+                    assertEquals(CollabCloseCode.UNAUTHENTICATED, withTimeout(5_000) { closeReason.await()?.code })
+                }
+                assertEquals(CollabCloseCode.NOT_FOUND, withTimeout(5_000) { closeReason.await()?.code })
+            }
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/api/auth/me") { bearerAuth(ana) }.status)
+            assertEquals(HttpStatusCode.NotFound, client.ticket(bo, anas).status, "ana's document went with her")
+            assertEquals(HttpStatusCode.OK, client.ticket(bo, bos).status, "bo's stays")
         }
 
     @Test
@@ -231,7 +261,7 @@ class CollabRoutesTest {
             val id = client.newDocument(ana)
             client.share(ana, id, "bo", "editor")
 
-            ws.docSocket(id, ana) {
+            ws.webSocket(client.socketPath(ana, id)) {
                 handshake()
                 answerStateRequest(YProtocol.EMPTY_UPDATE)
                 send(Frame.Binary(true, YProtocol.update(YjsFixtures.ana1)))
@@ -239,7 +269,7 @@ class CollabRoutesTest {
                 awaitHandled()
 
                 // bo edited offline. It joins, gets ana's edits, and answers with its full state.
-                ws.docSocket(id, bo) {
+                ws.webSocket(client.socketPath(bo, id)) {
                     val replayed = handshake().map { it.toList() }
                     assertEquals(listOf(YjsFixtures.ana1.toList(), YjsFixtures.ana2.toList()), replayed)
                     answerStateRequest(YjsFixtures.boFull)
@@ -251,7 +281,7 @@ class CollabRoutesTest {
             }
 
             // A fresh client gets the compacted log: bo's snapshot, then ana's later edit.
-            ws.docSocket(id, ana) {
+            ws.webSocket(client.socketPath(ana, id)) {
                 assertEquals(listOf(YjsFixtures.boFull.toList(), YjsFixtures.ana3.toList()), handshake().map { it.toList() })
             }
         }
@@ -264,10 +294,10 @@ class CollabRoutesTest {
             val id = client.newDocument(ana)
             client.share(ana, id, "cy", "viewer")
 
-            ws.docSocket(id, ana) {
+            ws.webSocket(client.socketPath(ana, id)) {
                 handshake()
                 answerStateRequest(YProtocol.EMPTY_UPDATE)
-                ws.docSocket(id, cyToken) {
+                ws.webSocket(client.socketPath(cyToken, id)) {
                     handshake()
                     send(Frame.Binary(true, YProtocol.update(u(66))))
                     send(Frame.Binary(true, YProtocol.syncStep2(u(67))))
@@ -276,7 +306,7 @@ class CollabRoutesTest {
                 send(Frame.Binary(true, YProtocol.update(u(1))))
                 awaitHandled()
             }
-            ws.docSocket(id, ana) {
+            ws.webSocket(client.socketPath(ana, id)) {
                 assertEquals(listOf(listOf<Byte>(1)), handshake().map { it.toList() })
             }
         }
@@ -286,7 +316,7 @@ class CollabRoutesTest {
         withServer { ws ->
             val ana = client.register("ana")
             val id = client.newDocument(ana)
-            ws.docSocket(id, ana) {
+            ws.webSocket(client.socketPath(ana, id)) {
                 handshake()
                 val presence = YProtocol.awareness(listOf(YProtocol.AwarenessEntry(5, 1, """{"user":{"name":"ana"}}""")))
                 send(Frame.Binary(true, presence))

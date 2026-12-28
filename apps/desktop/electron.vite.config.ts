@@ -3,15 +3,15 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
 
-export default defineConfig(() => {
-  return {
-    main: {},
-    preload: {},
-    renderer: {
-      resolve: { alias: { '@': resolve('src/renderer/src') } },
-      // No <meta> CSP: main sets the policy as a response header, because its `connect-src`
-      // follows the server the user chose at runtime.
-      plugins: [react(), tailwindcss()],
-    },
-  }
+// The CSP is a response header set by main (see src/main/csp.ts), so it can follow the server
+// chosen at runtime.
+export default defineConfig({
+  main: {},
+  preload: {},
+  renderer: {
+    resolve: { alias: { '@': resolve('src/renderer/src') } },
+    plugins: [react(), tailwindcss()],
+    // The CSP allows fonts from the app itself, not inlined as data: URLs.
+    build: { assetsInlineLimit: 0 },
+  },
 })

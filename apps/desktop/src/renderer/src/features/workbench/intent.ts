@@ -1,11 +1,12 @@
-import type { Capabilities } from '@co-write/shared'
-import { capabilitiesOfState, useDocument } from '@/features/document/model'
+import { columnsOf, type ContentColumns } from '@co-write/shared'
+import { kindOf, useDocument } from '@/features/document/model'
 import {
   DEFAULT_COLUMNS,
   useWorkbench,
   type Column,
   type Columns,
   type DialogKind,
+  type SidebarView,
   type Workbench,
 } from './model'
 import { workbenchRepository, type WorkbenchRepository } from './repository'
@@ -17,29 +18,25 @@ export function canHide(columns: Columns, column: Column): boolean {
 }
 
 /**
- * The columns the window actually shows: the user's choice, limited to what the open file has.
- * A PDF has no source, a JSON file no preview; if the user's choice would leave nothing, the
- * file's own columns show instead. Their layout choice itself is left alone.
+ * The columns that show: those the user wants, if the open file has something for them. All that it
+ * has if that leaves none.
  */
-export function effectiveColumns(columns: Columns, capabilities: Capabilities | null): Columns {
-  if (!capabilities) return columns
-  const source = columns.source && capabilities.source
-  const preview = columns.preview && capabilities.preview
-  if (!source && !preview) {
-    return { ...columns, source: capabilities.source, preview: capabilities.preview }
-  }
-  return { ...columns, source, preview }
+export function shownColumns(wanted: Columns, has: ContentColumns): Columns {
+  const source = wanted.source && has.source
+  const preview = wanted.preview && has.preview
+  return { files: wanted.files, ...(source || preview ? { source, preview } : has) }
 }
 
-/** Why a column's toggle does nothing for the open file: it has no such column, or it is the last. */
+/** Why a column can't be toggled: the open file has nothing for it, or for no other, or no other shows. */
 export function lockOf(
-  columns: Columns,
-  capabilities: Capabilities | null,
+  wanted: Columns,
+  has: ContentColumns,
   column: Column,
-): 'unavailable' | 'last' | null {
+): 'missing' | 'only' | 'last' | null {
   if (column === 'files') return null
-  if (capabilities && !capabilities[column]) return 'unavailable'
-  const shown = effectiveColumns(columns, capabilities)
+  if (!has[column]) return 'missing'
+  if (!has[column === 'source' ? 'preview' : 'source']) return 'only'
+  const shown = shownColumns(wanted, has)
   return shown[column] && !canHide(shown, column) ? 'last' : null
 }
 
@@ -49,24 +46,24 @@ const sane = (columns: Columns): Columns =>
 export interface WorkbenchDeps {
   readonly model: typeof useWorkbench
   readonly repository: WorkbenchRepository
-  /** The columns the open file uses; null when nothing is open. */
-  readonly capabilities?: () => Capabilities | null
+  /** What the open file has something to show in. */
+  readonly openColumns: () => ContentColumns
 }
 
-export function createWorkbenchIntents({
-  model,
-  repository,
-  capabilities = () => null,
-}: WorkbenchDeps) {
+export function createWorkbenchIntents({ model, repository, openColumns }: WorkbenchDeps) {
+  /** The layout to restore next time: excludes changes made with `remember: false`. */
+  let remembered = DEFAULT_COLUMNS
   const ready = (): Extract<Workbench, { tag: 'ready' }> => {
     const state = model.getState().state
     if (state.tag === 'ready') return state
     const next = {
       tag: 'ready' as const,
       columns: sane({ ...DEFAULT_COLUMNS, ...repository.loadColumns() }),
+      sidebar: 'files' as const,
       dialog: null,
     }
     model.getState().go(next)
+    remembered = next.columns
     return next
   }
 
@@ -76,22 +73,29 @@ export function createWorkbenchIntents({
       ready()
     },
 
+    /** Whether the column is on screen. */
+    shows: (column: Column): boolean => shownColumns(ready().columns, openColumns())[column],
+
+    /** Whether the column has to stay as it is. */
+    locked: (column: Column): boolean => lockOf(ready().columns, openColumns(), column) !== null,
+
     toggle(column: Column): void {
-      const state = ready()
-      if (lockOf(state.columns, capabilities(), column) !== null) return
-      this.setVisible(column, !effectiveColumns(state.columns, capabilities())[column])
+      if (!this.locked(column)) this.setVisible(column, !this.shows(column))
     },
 
     setVisible(column: Column, visible: boolean, { remember = true } = {}): void {
       const state = ready()
-      if (state.columns[column] === visible) return
-      if (!visible && !canHide(state.columns, column)) {
+      if (visible ? state.columns[column] : !this.shows(column)) return
+      if (!visible && this.locked(column)) {
         // Re-issue the current state so a column dragged shut springs back open.
         return model.getState().go({ ...state, columns: { ...state.columns } })
       }
       const columns = { ...state.columns, [column]: visible }
       model.getState().go({ ...state, columns })
-      if (remember) repository.storeColumns(columns)
+      if (remember) {
+        remembered = { ...remembered, [column]: visible }
+        repository.storeColumns(remembered)
+      }
     },
 
     /** Makes a column visible (e.g. opening a file brings the source back). */
@@ -99,33 +103,34 @@ export function createWorkbenchIntents({
       this.setVisible(column, true)
     },
 
-    openDialog(kind: DialogKind): void {
-      model.getState().go({ ...ready(), dialog: { kind, busy: false, error: null } })
+    /** Shows `view` in the files column, and that column if it is hidden. */
+    showSidebar(sidebar: SidebarView): void {
+      model.getState().go({ ...ready(), sidebar })
+      this.reveal('files')
+    },
+
+    openDialog(kind: DialogKind, path: string | null = null): void {
+      model.getState().go({ ...ready(), dialog: { kind, path, busy: false, error: null } })
     },
 
     /**
-     * Runs a dialog's action: busy while it runs, closed when it returns null, kept open with the
-     * returned message when it returns one, and kept open with a notice when it returns
-     * `{ notice }` (the action worked but there is more to do in the dialog).
+     * Runs a dialog's action: busy while it runs, closed when it returns null (unless
+     * `keepOpen`: actions inside a dialog), kept open with the returned message otherwise.
      */
-    async submitDialog(action: () => Promise<string | null | { notice: string }>): Promise<void> {
+    async submitDialog(
+      action: () => Promise<string | null>,
+      { keepOpen = false } = {},
+    ): Promise<void> {
       const before = ready().dialog
       if (!before || before.busy) return
-      model
-        .getState()
-        .go({ ...ready(), dialog: { ...before, busy: true, error: null, notice: null } })
-      const outcome = await action().catch((e: unknown) =>
+      model.getState().go({ ...ready(), dialog: { ...before, busy: true, error: null } })
+      const error = await action().catch((e: unknown) =>
         e instanceof Error ? e.message : String(e),
       )
       const now = ready()
       if (now.dialog?.kind !== before.kind) return // closed or replaced meanwhile
-      const dialog =
-        outcome === null
-          ? null
-          : typeof outcome === 'string'
-            ? { ...now.dialog, busy: false, error: outcome, notice: null }
-            : { ...now.dialog, busy: false, error: null, notice: outcome.notice }
-      model.getState().go({ ...now, dialog })
+      const stay = error !== null || keepOpen
+      model.getState().go({ ...now, dialog: stay ? { ...now.dialog, busy: false, error } : null })
     },
 
     closeDialog(): void {
@@ -138,5 +143,5 @@ export function createWorkbenchIntents({
 export const workbenchIntents = createWorkbenchIntents({
   model: useWorkbench,
   repository: workbenchRepository,
-  capabilities: () => capabilitiesOfState(useDocument.getState().state),
+  openColumns: () => columnsOf(kindOf(useDocument.getState().state)),
 })

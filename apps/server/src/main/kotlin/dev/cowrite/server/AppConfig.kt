@@ -1,30 +1,13 @@
 package dev.cowrite.server
 
 /**
- * How the instance decides who a request is from.
- *
- *  - [ACCOUNTS] (the default): key-based accounts, optional OAuth, per-document roles.
- *  - [NONE]: no accounts and no sign-in. Everyone who can reach the server is an editor of every
- *    document. For a home server, a LAN or a VPN; never expose it to the internet.
+ * An OAuth provider this instance registered an app with. [issuer] is set for the generic OpenID
+ * Connect provider (`oidc`), whose endpoints come from the issuer's discovery document.
  */
-enum class AuthMode(
-    val wire: String,
-) {
-    NONE("none"),
-    ACCOUNTS("accounts"),
-    ;
-
-    companion object {
-        fun parse(value: String): AuthMode =
-            entries.firstOrNull { it.wire == value.trim().lowercase() }
-                ?: throw IllegalArgumentException("AUTH must be 'none' or 'accounts', not '$value'")
-    }
-}
-
-/** An OAuth provider this instance offers. `issuer` is set for the generic OIDC provider only. */
-data class OAuthConfig(
+data class OAuthProviderConfig(
     val id: String,
-    val label: String,
+    /** Shown on the sign-in button. */
+    val name: String,
     val clientId: String,
     val clientSecret: String,
     val issuer: String? = null,
@@ -40,34 +23,27 @@ data class AppConfig(
     val corsAllowedHosts: List<String>,
     /** Stored updates per document before the server asks a client for a compacted snapshot. */
     val compactAfter: Int,
-    val authMode: AuthMode = AuthMode.ACCOUNTS,
     /**
-     * The URL clients reach this server at (`https://write.example.com`). Signatures are bound to it,
-     * and OAuth callbacks are built from it. Unset: taken from each request (and `X-Forwarded-*`
-     * headers when [trustProxy] is on).
+     * `AUTH=accounts` (the default): accounts, sessions and per-document roles. `AUTH=none`: no
+     * accounts, everyone who reaches the server edits every document. Private networks only.
      */
-    val publicUrl: String? = null,
-    /** Behind a reverse proxy: read the client IP and scheme from `X-Forwarded-*` headers. */
+    val accounts: Boolean,
+    /**
+     * This server's public origin (`PUBLIC_URL`, e.g. `https://write.example.org`). Sign-in
+     * signatures must name it, so they cannot be replayed against another server. Unset, the
+     * origin a client signed only has to match the Host it sent the request to.
+     */
+    val publicOrigin: String?,
+    /** Configured OAuth providers; they need [publicOrigin] for their callback URL. */
+    val oauth: List<OAuthProviderConfig> = emptyList(),
+    /** Behind a reverse proxy (`TRUST_PROXY`): the client's IP is the last `X-Forwarded-For` entry. */
     val trustProxy: Boolean = false,
-    /** Requests per minute and client IP on the sign-in, OAuth and ticket endpoints. */
-    val rateLimitPerMinute: Int = 30,
-    val oauth: List<OAuthConfig> = emptyList(),
+    /** Sign-in requests per minute per client IP (`RATE_LIMIT`); WebSocket tickets get four times as many. */
+    val rateLimit: Int = 30,
 ) {
     companion object {
-        fun fromEnv(env: Map<String, String> = System.getenv()): AppConfig {
-            val authMode = AuthMode.parse(env["AUTH"] ?: "accounts")
-            fun value(name: String) = env[name]?.trim()?.takeIf { it.isNotEmpty() }
-            val github =
-                listOfNotNull(value("OAUTH_GITHUB_CLIENT_ID"), value("OAUTH_GITHUB_CLIENT_SECRET"))
-                    .takeIf { it.size == 2 }
-                    ?.let { (id, secret) -> OAuthConfig("github", "GitHub", id, secret) }
-            val oidc =
-                listOfNotNull(value("OAUTH_OIDC_ISSUER"), value("OAUTH_OIDC_CLIENT_ID"), value("OAUTH_OIDC_CLIENT_SECRET"))
-                    .takeIf { it.size == 3 }
-                    ?.let { (issuer, id, secret) ->
-                        OAuthConfig("oidc", value("OAUTH_OIDC_NAME") ?: "Single sign-on", id, secret, issuer.trimEnd('/'))
-                    }
-            return AppConfig(
+        fun fromEnv(env: Map<String, String> = System.getenv()): AppConfig =
+            AppConfig(
                 port = env["PORT"]?.toInt() ?: 8080,
                 version = env["APP_VERSION"] ?: "0.0.0-dev",
                 databaseUrl = env["DATABASE_URL"] ?: "jdbc:postgresql://localhost:5432/cowrite",
@@ -79,13 +55,49 @@ data class AppConfig(
                         .map { it.trim() }
                         .filter { it.isNotEmpty() },
                 compactAfter = env["COMPACT_AFTER"]?.toInt() ?: 200,
-                authMode = authMode,
-                publicUrl = value("PUBLIC_URL"),
-                trustProxy = env["TRUST_PROXY"]?.trim()?.lowercase() == "true",
-                rateLimitPerMinute = env["RATE_LIMIT_PER_MINUTE"]?.toInt() ?: 30,
-                // OAuth is the only outbound traffic there is, and AUTH=none makes none.
-                oauth = if (authMode == AuthMode.NONE) emptyList() else listOfNotNull(github, oidc),
+                accounts =
+                    when (val value = env["AUTH"]?.trim()?.lowercase().orEmpty()) {
+                        "", "accounts" -> true
+                        "none" -> false
+                        else -> throw IllegalArgumentException("AUTH must be 'none' or 'accounts', not '$value'")
+                    },
+                publicOrigin =
+                    env["PUBLIC_URL"]?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
+                        val url = runCatching { java.net.URI(value) }.getOrNull()
+                        require(url != null && url.scheme in setOf("http", "https") && url.host != null) {
+                            "PUBLIC_URL must be an http(s) URL, not '$value'"
+                        }
+                        val port = if (url.port == -1) "" else ":${url.port}"
+                        "${url.scheme}://${url.host.lowercase()}$port"
+                    },
+                oauth = listOfNotNull(oauthProvider(env, "GITHUB", "github") { "GitHub" }, oidcProvider(env)),
+                trustProxy = env["TRUST_PROXY"]?.trim()?.lowercase() in setOf("true", "1", "yes"),
+                rateLimit = env["RATE_LIMIT"]?.trim()?.takeIf { it.isNotEmpty() }?.toInt() ?: 30,
             )
+
+        /** Both halves of a client, or neither: half a configuration is a mistake worth stopping for. */
+        private fun oauthProvider(
+            env: Map<String, String>,
+            prefix: String,
+            id: String,
+            name: () -> String,
+        ): OAuthProviderConfig? {
+            val clientId = env["OAUTH_${prefix}_CLIENT_ID"]?.trim().orEmpty()
+            val secret = env["OAUTH_${prefix}_CLIENT_SECRET"]?.trim().orEmpty()
+            require(clientId.isEmpty() == secret.isEmpty()) {
+                "Set both OAUTH_${prefix}_CLIENT_ID and OAUTH_${prefix}_CLIENT_SECRET, or neither"
+            }
+            return if (clientId.isEmpty()) null else OAuthProviderConfig(id, name(), clientId, secret)
+        }
+
+        private fun oidcProvider(env: Map<String, String>): OAuthProviderConfig? {
+            val client = oauthProvider(env, "OIDC", "oidc") { env["OAUTH_OIDC_NAME"]?.trim()?.ifEmpty { null } ?: "Single sign-on" }
+            val issuer = env["OAUTH_OIDC_ISSUER"]?.trim()?.trimEnd('/').orEmpty()
+            require((client == null) == issuer.isEmpty()) { "Set OAUTH_OIDC_ISSUER together with the OIDC client id and secret" }
+            require(issuer.isEmpty() || issuer.startsWith("https://") || issuer.startsWith("http://")) {
+                "OAUTH_OIDC_ISSUER must be an http(s) URL"
+            }
+            return client?.copy(issuer = issuer)
         }
     }
 }

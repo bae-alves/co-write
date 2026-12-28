@@ -6,22 +6,20 @@ import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class OAuthProviderResponse(
+data class ProviderResponse(
     val id: String,
-    val label: String,
+    val name: String,
 )
 
+/** What the desktop needs to know before it connects: how people sign in here. */
 @Serializable
 data class InstanceResponse(
+    /** `accounts` or `none`. */
     val auth: String,
-    val oauth: List<OAuthProviderResponse>,
-    val version: String,
+    val oauth: List<ProviderResponse>,
 )
 
-/** `GET /api/instance`: `{ auth: "none" | "accounts", oauth: [...] }`. Needs no sign-in. */
-fun Route.instanceRoutes(intents: InstanceIntents) {
-    get("/api/instance") {
-        val info = intents.describe()
-        call.respond(InstanceResponse(info.auth.wire, info.oauth.map { OAuthProviderResponse(it.id, it.label) }, info.version))
-    }
+/** `GET /api/instance`: public, so the desktop can ask before anyone signs in. */
+fun Route.instanceRoutes(instance: InstanceResponse) {
+    get("/api/instance") { call.respond(instance) }
 }

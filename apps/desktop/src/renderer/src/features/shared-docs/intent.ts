@@ -1,30 +1,29 @@
-import {
-  isMarkdownFile,
-  type DocumentSummary,
-  type MemberRequest,
-  type Role,
-} from '@co-write/shared'
+import type { DocRef, DocumentSummary, MemberRequest, Role } from '@co-write/shared'
 import { accountIntents } from '@/features/account/intent'
 import { useAccount } from '@/features/account/model'
-import { documentIntents } from '@/features/document/intent'
+import { documentIntents, type SharedFile } from '@/features/document/intent'
 import { isRemoteOpen, useDocument } from '@/features/document/model'
 import { workbenchIntents } from '@/features/workbench/intent'
 import { ApiError } from '@/server/repository'
-import { useSharedDocs, type SharedDocs } from './model'
+import { useSharedDocs, useTrash, type SharedDocs } from './model'
 import { sharedDocsRepository, type SharedDocsRepository } from './repository'
 
 export interface SharedDocsDeps {
   readonly model: typeof useSharedDocs
+  readonly trash: typeof useTrash
   readonly repository: SharedDocsRepository
   readonly account: typeof useAccount
   readonly document: typeof useDocument
   readonly documents: {
-    openRemote(docId: string, title: string, role: Role, seed?: string): Promise<void>
+    openRemote(docId: string, title: string, role: Role, seed?: SharedFile): Promise<void>
     text(): string | null
-    closeRemote(): Promise<void>
+    closeDocument(ref: DocRef): Promise<boolean>
+    /** Closes all documents of the server. */
+    closeShared(): Promise<void>
   }
   readonly sessionRejected: () => void
   readonly revealSource: () => void
+  readonly openDialog: (kind: 'delete-shared' | 'trash') => void
 }
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -36,40 +35,35 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
     const now = model.getState().state
     return now.tag === 'hidden' ? [] : now.docs
   }
-  // On an open instance there is no token (and no header); the list is still the user's to see.
-  const token = (): string | null => {
+  /** The signed-in user; `token` is null on servers without accounts. */
+  const session = () => {
     const account = deps.account.getState().state
-    if (account.tag === 'anonymous') return ''
-    return account.tag === 'signedIn' ? account.token : null
+    return account.tag === 'signedIn' ? account : null
   }
-  const username = (): string | null => {
-    const account = deps.account.getState().state
-    if (account.tag === 'anonymous') return '@open'
-    return account.tag === 'signedIn' ? account.username : null
-  }
+  const username = (): string | null => session()?.username ?? null
 
   /** Runs a server call; a 401 signs the user out. Returns the error message on failure. */
   async function call<T>(
-    run: (token: string) => Promise<T>,
+    run: (token: string | null) => Promise<T>,
   ): Promise<{ ok: T } | { error: string }> {
-    const current = token()
-    if (current === null) return { error: 'Sign in first.' }
+    const current = session()
+    if (!current) return { error: 'Sign in first.' }
     try {
-      return { ok: await run(current) }
+      return { ok: await run(current.token) }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) deps.sessionRejected()
       return { error: message(error) }
     }
   }
 
-  async function openSummary(doc: DocumentSummary, seed?: string): Promise<void> {
+  async function openSummary(doc: DocumentSummary, seed?: SharedFile): Promise<void> {
     deps.revealSource()
     await deps.documents.openRemote(doc.id, doc.title, doc.role, seed)
   }
 
   return {
     async refresh(): Promise<void> {
-      if (token() === null) {
+      if (!session()) {
         if (model.getState().state.tag !== 'hidden') go({ tag: 'hidden' })
         return
       }
@@ -78,7 +72,8 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
       const known = docsNow()
       go({ tag: 'loading', docs: known.length > 0 ? known : repository.cachedList(user) })
       const result = await call((t) => repository.list(t))
-      if (model.getState().state.tag !== 'loading') return // signed out meanwhile
+      // Signed out meanwhile, or in as someone else (whose own refresh is under way).
+      if (model.getState().state.tag !== 'loading' || username() !== user) return
       if ('ok' in result) {
         const docs = [...result.ok].sort((a, b) => b.updatedAt - a.updatedAt)
         repository.cacheList(user, docs)
@@ -104,58 +99,84 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
       const document = deps.document.getState().state
       const text = deps.documents.text()
       if (document.tag !== 'local' || text === null) return 'Open a local file to share it.'
-      // Markdown loses its extension (the default); other formats keep it, so the shared copy
-      // opens with the same editor.
-      const title = isMarkdownFile(document.title)
-        ? document.title.replace(/\.[^.]+$/, '')
-        : document.title
+      // Shared documents are Markdown, unless they say that they were made of another file.
+      const name = document.kind === 'markdown' ? null : document.title
+      const title = name ?? document.title.replace(/\.(md|markdown|mdown|mkd)$/i, '')
       const result = await call((t) => repository.create(t, title))
       if ('error' in result) return result.error
-      await openSummary(result.ok, text)
+      await openSummary(result.ok, { text, name })
       void this.refresh()
       return null
     },
 
-    /** Gives `username` access to the open shared document. Returns an error message, or null. */
-    async invite(username: string, role: MemberRequest['role']): Promise<string | null> {
+    /**
+     * Gives `username` a role on the open shared document, hands it over (`owner`), or takes
+     * their access away (`none`). Returns an error message, or null.
+     */
+    async invite(username: string, role: MemberRequest['role'] | 'none'): Promise<string | null> {
       const document = deps.document.getState().state
       if (!isRemoteOpen(document)) return 'Open a shared document first.'
       if (document.role !== 'owner') return 'Only the owner can share this document.'
       const name = username.trim()
       if (!name) return 'Enter a username.'
+      const docId = document.ref.docId
       const result = await call((t) =>
-        repository.addMember(t, document.ref.docId, { username: name, role }),
+        role === 'none'
+          ? repository.removeMember(t, docId, name)
+          : repository.addMember(t, docId, { username: name, role }),
       )
-      return 'error' in result ? result.error : null
+      if ('error' in result) return result.error
+      // Handed over: the list shows the new owner (the open document learns it on reconnecting).
+      if (role === 'owner') void this.refresh()
+      return null
     },
 
-    /** Gives the document to another user: they become its owner, you stay on as an editor. */
-    async transferOwnership(docId: string, username: string): Promise<string | null> {
-      const name = username.trim()
-      if (!name) return 'Enter a username.'
-      const result = await call((t) => repository.transferOwner(t, docId, name))
+    /** Opens the document, so its owner sees what they are about to delete, and asks to confirm. */
+    async askToDelete(doc: DocumentSummary): Promise<void> {
+      await openSummary(doc)
+      deps.openDialog('delete-shared')
+    },
+
+    /**
+     * Moves the open shared document to the server's trash, once `confirmation` repeats its
+     * title. Everyone loses it at once; the owner can restore it for `TRASH_DAYS`.
+     */
+    async remove(confirmation: string): Promise<string | null> {
+      const document = deps.document.getState().state
+      if (!isRemoteOpen(document)) return 'Open a shared document first.'
+      if (confirmation.trim() !== document.title.trim()) return 'Type the title exactly as shown.'
+      const docId = document.ref.docId
+      const result = await call((t) => repository.trash(t, docId))
       if ('error' in result) return result.error
+      await deps.documents.closeDocument(document.ref)
       void this.refresh()
       return null
     },
 
-    /** Takes `username` off the open shared document. Returns an error message, or null. */
-    async removeMember(username: string): Promise<string | null> {
-      const document = deps.document.getState().state
-      if (!isRemoteOpen(document)) return 'Open a shared document first.'
-      if (document.role !== 'owner') return 'Only the owner can remove people.'
-      const name = username.trim()
-      if (!name) return 'Enter a username.'
-      const result = await call((t) => repository.removeMember(t, document.ref.docId, name))
-      return 'error' in result ? result.error : null
+    async openTrash(): Promise<void> {
+      deps.openDialog('trash')
+      await this.loadTrash()
     },
 
-    /** Deletes the signed-in account, and with it the documents it owns. Returns an error, or null. */
-    async deleteAccount(): Promise<string | null> {
-      const result = await call((t) => repository.deleteAccount(t))
+    async loadTrash(): Promise<void> {
+      if (deps.trash.getState().state.tag === 'loading') return
+      deps.trash.getState().go({ tag: 'loading' })
+      const result = await call((t) => repository.listTrash(t))
+      deps.trash
+        .getState()
+        .go(
+          'ok' in result
+            ? { tag: 'ready', docs: result.ok }
+            : { tag: 'failed', reason: result.error },
+        )
+    },
+
+    /** Brings a document back from the trash, with its members and content. */
+    async restore(docId: string): Promise<string | null> {
+      const result = await call((t) => repository.restore(t, docId))
       if ('error' in result) return result.error
-      go({ tag: 'hidden' })
-      void deps.documents.closeRemote()
+      void this.loadTrash()
+      void this.refresh()
       return null
     },
 
@@ -163,10 +184,10 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
     listen(): () => void {
       return deps.account.subscribe((next, previous) => {
         if (next.state.tag === previous.state.tag) return
-        if (next.state.tag === 'signedIn' || next.state.tag === 'anonymous') void this.refresh()
+        if (next.state.tag === 'signedIn') void this.refresh()
         if (next.state.tag === 'signedOut') {
           if (model.getState().state.tag !== 'hidden') go({ tag: 'hidden' })
-          void deps.documents.closeRemote()
+          void deps.documents.closeShared()
         }
       })
     },
@@ -175,10 +196,12 @@ export function createSharedDocsIntents(deps: SharedDocsDeps) {
 
 export const sharedDocsIntents = createSharedDocsIntents({
   model: useSharedDocs,
+  trash: useTrash,
   repository: sharedDocsRepository,
   account: useAccount,
   document: useDocument,
   documents: documentIntents,
   sessionRejected: () => void accountIntents.sessionRejected(),
   revealSource: () => workbenchIntents.reveal('source'),
+  openDialog: (kind) => workbenchIntents.openDialog(kind),
 })

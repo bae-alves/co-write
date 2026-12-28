@@ -18,9 +18,11 @@ import kotlinx.serialization.Serializable
 data class DocumentResponse(
     val id: String,
     val title: String,
-    val owner: String,
+    val owner: String?,
     val role: String,
     val updatedAt: Long,
+    /** Only for documents in the trash. */
+    val deletedAt: Long? = null,
 )
 
 @Serializable
@@ -34,18 +36,11 @@ data class MemberRequest(
     val role: String,
 )
 
-@Serializable
-data class OwnerRequest(
-    val username: String,
-)
+private fun Document.toResponse() = DocumentResponse(id, title, owner, role.wire, updatedAt, deletedAt)
 
-private fun Document.toResponse() = DocumentResponse(id, title, owner, role.wire, updatedAt)
-
-/** Document routes. With `manageMembers` off (`AUTH=none`) the member and owner routes are not mounted. */
 fun Route.documentsRoutes(
     intents: DocumentsIntents,
     auth: AuthIntents,
-    manageMembers: Boolean = true,
 ) {
     route("/api/docs") {
         get {
@@ -60,43 +55,51 @@ fun Route.documentsRoutes(
                 is CreateResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(result.reason))
             }
         }
-        if (manageMembers) put("/{id}/members") {
-            val user = call.requireUser(auth) ?: return@put
-            val body = call.receiveOrBadRequest<MemberRequest>() ?: return@put
-            val id = call.parameters["id"].orEmpty()
-            when (val result = intents.invite(user, id, body.username, body.role)) {
-                InviteResult.Done -> call.respond(HttpStatusCode.NoContent)
-                InviteResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such document."))
-                InviteResult.Forbidden ->
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("Only the owner can share this document."))
-                InviteResult.UnknownUser -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No user with that name."))
-                is InviteResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(result.reason))
+        get("/trash") {
+            val user = call.requireUser(auth) ?: return@get
+            call.respond(intents.trashed(user).map { it.toResponse() })
+        }
+        delete("/{id}") {
+            val user = call.requireUser(auth) ?: return@delete
+            when (intents.trash(user, call.parameters["id"].orEmpty())) {
+                TrashResult.Done -> call.respond(HttpStatusCode.NoContent)
+                TrashResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such document."))
+                TrashResult.Forbidden -> call.respond(HttpStatusCode.Forbidden, ErrorResponse("Only the owner can delete this document."))
             }
         }
-        if (manageMembers) {
+        post("/{id}/restore") {
+            val user = call.requireUser(auth) ?: return@post
+            when (intents.restore(user, call.parameters["id"].orEmpty())) {
+                TrashResult.Done -> call.respond(HttpStatusCode.NoContent)
+                TrashResult.NotFound, TrashResult.Forbidden ->
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("That document is not in your trash any more."))
+            }
+        }
+        // Without accounts there is nobody to invite: the route does not exist (404).
+        if (auth.accounts) {
+            put("/{id}/members") {
+                val user = call.requireUser(auth) ?: return@put
+                val body = call.receiveOrBadRequest<MemberRequest>() ?: return@put
+                val id = call.parameters["id"].orEmpty()
+                when (val result = intents.invite(user, id, body.username, body.role)) {
+                    InviteResult.Done -> call.respond(HttpStatusCode.NoContent)
+                    InviteResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such document."))
+                    InviteResult.Forbidden ->
+                        call.respond(HttpStatusCode.Forbidden, ErrorResponse("Only the owner can share this document."))
+                    InviteResult.UnknownUser -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No user with that name."))
+                    is InviteResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(result.reason))
+                }
+            }
             delete("/{id}/members/{username}") {
                 val user = call.requireUser(auth) ?: return@delete
                 val id = call.parameters["id"].orEmpty()
-                val member = call.parameters["username"].orEmpty()
-                when (val result = intents.removeMember(user, id, member)) {
-                    RemoveMemberResult.Done -> call.respond(HttpStatusCode.NoContent)
-                    RemoveMemberResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such member."))
-                    RemoveMemberResult.Forbidden ->
-                        call.respond(HttpStatusCode.Forbidden, ErrorResponse("Only the owner can remove members."))
-                    is RemoveMemberResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(result.reason))
-                }
-            }
-            put("/{id}/owner") {
-                val user = call.requireUser(auth) ?: return@put
-                val body = call.receiveOrBadRequest<OwnerRequest>() ?: return@put
-                val id = call.parameters["id"].orEmpty()
-                when (val result = intents.transferOwnership(user, id, body.username)) {
-                    TransferResult.Done -> call.respond(HttpStatusCode.NoContent)
-                    TransferResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such document."))
-                    TransferResult.Forbidden ->
-                        call.respond(HttpStatusCode.Forbidden, ErrorResponse("Only the owner can transfer this document."))
-                    TransferResult.UnknownUser -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No user with that name."))
-                    is TransferResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(result.reason))
+                when (val result = intents.removeMember(user, id, call.parameters["username"].orEmpty())) {
+                    InviteResult.Done -> call.respond(HttpStatusCode.NoContent)
+                    InviteResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such document."))
+                    InviteResult.Forbidden ->
+                        call.respond(HttpStatusCode.Forbidden, ErrorResponse("Only the owner can share this document."))
+                    InviteResult.UnknownUser -> call.respond(HttpStatusCode.NotFound, ErrorResponse("That user has no access."))
+                    is InviteResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(result.reason))
                 }
             }
         }

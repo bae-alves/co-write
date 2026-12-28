@@ -11,13 +11,13 @@ import kotlinx.coroutines.sync.withLock
 interface Peer {
     val id: Long
 
-    /** The user behind the connection; null on an `AUTH=none` instance, where there are no users. */
-    val userId: Long?
+    /** Whose connection it is ([dev.cowrite.server.features.auth.User.id]). */
+    val userId: Long
 
     /** Queues a frame for this connection. Must not block: it is called with the room locked. */
     fun send(frame: ByteArray)
 
-    /** Closes the connection with `code`. Must not block: it is called with the room locked. */
+    /** Ends the connection with a close code. Must not block either. */
     fun close(
         code: Short,
         reason: String,
@@ -74,24 +74,6 @@ class CollabIntents(
     }
 
     private suspend fun room(documentId: String): Room? = registry.withLock { rooms[documentId] }
-
-    /**
-     * Closes every open connection of `userId` (on one document, or on all of them). The client
-     * decides from the code whether to reconnect, and a reconnect is authorised afresh.
-     */
-    suspend fun disconnect(
-        userId: Long,
-        code: Short,
-        reason: String,
-        documentId: String? = null,
-    ) {
-        val open = registry.withLock { rooms.values.filter { documentId == null || it.documentId == documentId } }
-        for (room in open) {
-            room.lock.withLock {
-                room.connections.values.filter { it.userId == userId }.forEach { it.close(code, reason) }
-            }
-        }
-    }
 
     /** Every stored update, then an empty sync step 2 so the client knows it is in sync. */
     private fun replay(
@@ -243,6 +225,31 @@ class CollabIntents(
         room.broadcast(frame)
         val clientIds = me.clientIds + entries.filterNot { it.removed }.map { it.clientId }
         return state.copy(awareness = awareness, peers = state.peers + (peer.id to me.copy(clientIds = clientIds)))
+    }
+
+    /**
+     * Ends connections whose access changed: `userId`'s in the document, or everyone's when null.
+     * With a reconnectable code the client comes back and gets its new role.
+     */
+    suspend fun revoke(
+        documentId: String,
+        userId: Long?,
+        code: Short,
+        reason: String,
+    ) {
+        val room = room(documentId) ?: return
+        room.lock.withLock {
+            room.connections.values.filter { userId == null || it.userId == userId }.forEach { it.close(code, reason) }
+        }
+    }
+
+    /** Ends every connection of `userId`, in every room (their account is gone). */
+    suspend fun revokeUser(
+        userId: Long,
+        code: Short,
+        reason: String,
+    ) {
+        registry.withLock { rooms.keys.toList() }.forEach { revoke(it, userId, code, reason) }
     }
 
     suspend fun leave(

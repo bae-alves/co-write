@@ -1,7 +1,6 @@
 #!/bin/sh
 # Installs the packaged app for the current user (no root): ~/.local/opt/co-write, a `co-write`
-# command, a launcher entry with the icon, and co-write as the default app for Markdown (it is
-# offered under "Open with" for the other formats, but never made their default).
+# command, a launcher entry with the icon, and co-write as the default app for Markdown.
 # Run `pnpm install:local` from apps/desktop; re-run it to update.
 set -eu
 
@@ -9,6 +8,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 opt=$HOME/.local/opt/co-write
 
+pnpm --dir "$here" dictionaries
 pnpm --dir "$here" exec electron-vite build
 pnpm --dir "$here" exec electron-builder --linux dir
 

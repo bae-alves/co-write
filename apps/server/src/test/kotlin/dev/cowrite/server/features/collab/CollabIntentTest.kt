@@ -14,20 +14,20 @@ import kotlin.test.assertTrue
 /** A connection that records what the room sends it. Updates are opaque, so any bytes will do. */
 private class FakePeer(
     override val id: Long,
-    override val userId: Long? = id,
+    override val userId: Long = id,
 ) : Peer {
     val inbox = mutableListOf<Message>()
-    val closedWith = mutableListOf<Pair<Short, String>>()
+    var closedWith: Short? = null
+
+    override fun send(frame: ByteArray) {
+        inbox += YProtocol.decode(frame)
+    }
 
     override fun close(
         code: Short,
         reason: String,
     ) {
-        closedWith += code to reason
-    }
-
-    override fun send(frame: ByteArray) {
-        inbox += YProtocol.decode(frame)
+        closedWith = code
     }
 
     fun take(): List<Message> = inbox.toList().also { inbox.clear() }
@@ -224,26 +224,22 @@ class CollabIntentTest {
         }
 
     @Test
-    fun `disconnects a user's connections on one document or on all, and nobody else's`() =
+    fun `revokes one user's connections, or everyone's`() =
         runBlocking {
-            val intents = CollabIntents(db.collab)
+            val collab = CollabIntents(db.collab)
             val ana = FakePeer(1, userId = 10)
             val anaAgain = FakePeer(2, userId = 10)
             val bo = FakePeer(3, userId = 20)
-            val elsewhere = FakePeer(4, userId = 10)
-            intents.join(doc, ana, canWrite = true)
-            intents.join(doc, anaAgain, canWrite = true)
-            intents.join(doc, bo, canWrite = true)
-            intents.join("doc2", elsewhere, canWrite = true)
+            listOf(ana, anaAgain, bo).forEach { collab.join(doc, it, canWrite = true) }
+            collab.revoke(doc, 10, CollabCloseCode.ROLE_CHANGED, "Your role changed.")
+            assertEquals(listOf<Short?>(4000, 4000, null), listOf(ana, anaAgain, bo).map { it.closedWith })
+            collab.revoke(doc, null, CollabCloseCode.NOT_FOUND, "Deleted.")
+            assertEquals(CollabCloseCode.NOT_FOUND, bo.closedWith)
 
-            intents.disconnect(10, 4001, "role changed", documentId = doc)
-            assertEquals(listOf(4001.toShort() to "role changed"), ana.closedWith)
-            assertEquals(1, anaAgain.closedWith.size)
-            assertTrue(bo.closedWith.isEmpty())
-            assertTrue(elsewhere.closedWith.isEmpty(), "another document is left alone")
-
-            intents.disconnect(10, 4401, "account deleted")
-            assertEquals(1, elsewhere.closedWith.size)
-            assertTrue(bo.closedWith.isEmpty())
+            val elsewhere = FakePeer(4, userId = 20)
+            collab.join("doc2", elsewhere, canWrite = true)
+            collab.revokeUser(20, CollabCloseCode.UNAUTHENTICATED, "Gone.")
+            assertEquals(CollabCloseCode.UNAUTHENTICATED, elsewhere.closedWith)
+            collab.revoke("no-such-room", null, CollabCloseCode.NOT_FOUND, "Nothing to do.")
         }
 }

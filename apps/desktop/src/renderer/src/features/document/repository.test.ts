@@ -1,13 +1,23 @@
 // @vitest-environment jsdom
 import type { CoWriteApi, DocRef } from '@co-write/shared'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '@/server/repository'
-import { connectWithTickets, createDocumentRepository, type TicketedProvider } from './repository'
+import * as Y from 'yjs'
+import { createDocumentRepository } from './repository'
+
+/** A server that is not there: what these tests are about happens in the document itself. */
+vi.mock('y-websocket', () => ({
+  WebsocketProvider: class {
+    on = vi.fn()
+    off = vi.fn()
+    destroy = vi.fn()
+  },
+}))
 
 const user = { name: 'ana', color: '#FFB0CB' }
 
 let files: Map<string, string>
 let states: Map<string, Uint8Array>
+const saveFileAs = vi.fn<CoWriteApi['saveFileAs']>()
 const key = (ref: DocRef) => (ref.kind === 'local' ? `l:${ref.path}` : `r:${ref.docId}`)
 
 beforeEach(() => {
@@ -16,7 +26,12 @@ beforeEach(() => {
   states = new Map()
   const api: Partial<CoWriteApi> = {
     readFile: async (path) => files.get(path) ?? Promise.reject(new Error('ENOENT')),
-    saveFile: async (path, content) => void files.set(path, content),
+    saveFile: async (path, content, base) => {
+      if (base !== null && files.get(path) !== base) return false
+      files.set(path, content)
+      return true
+    },
+    saveFileAs,
     loadDocState: async (ref) => states.get(key(ref)) ?? null,
     storeDocState: async (ref, state) => void states.set(key(ref), state),
   }
@@ -69,6 +84,121 @@ describe('local sessions', () => {
     await session.close()
   })
 
+  it('saves only over the text it knows when nobody asked it to', async () => {
+    const session = await repository.openLocal('a.md', user)
+    session.binding.ytext.insert(0, '> ')
+    expect(await session.saveUnchanged()).toBe(true)
+    expect([files.get('a.md'), session.baseText()]).toEqual(['> # disk', '> # disk'])
+    session.binding.ytext.insert(0, '> ')
+    files.set('a.md', 'edited elsewhere')
+    expect(await session.saveUnchanged()).toBe(false)
+    expect([files.get('a.md'), session.baseText()]).toEqual(['edited elsewhere', '> # disk'])
+    await session.save()
+    expect(files.get('a.md')).toBe('> > # disk')
+    await session.close()
+  })
+
+  it('can be closed while it saves', async () => {
+    const first = await repository.openLocal('a.md', user)
+    first.binding.ytext.insert(0, '> ')
+    await Promise.all([first.saveUnchanged(), first.close()])
+    const second = await repository.openLocal('a.md', user)
+    expect([second.text(), second.baseText()]).toEqual(['> # disk', '> # disk'])
+    await second.close()
+  })
+
+  it('hands its text over to be saved elsewhere, with the draft written before', async () => {
+    const session = await repository.openLocal('a.md', user)
+    session.binding.ytext.insert(6, ' draft')
+    const copy = { path: 'b.md', project: { name: 'x', tree: [] } }
+    let written = 0
+    saveFileAs.mockImplementationOnce(async () => {
+      written = states.size
+      return copy
+    })
+    expect(await session.saveAs()).toBe(copy)
+    expect(saveFileAs).toHaveBeenCalledExactlyOnceWith('a.md', '# disk draft')
+    expect(written).toBe(1)
+    expect(files.get('a.md')).toBe('# disk')
+    states.clear()
+    await session.close() // nothing is left to write: the draft is dropped with the original
+    expect(states.size).toBe(0)
+  })
+
+  it('reverts to the text on disk, which can be undone', async () => {
+    const session = await repository.openLocal('a.md', user)
+    const { ytext, undoManager } = session.binding
+    undoManager.addTrackedOrigin('typing')
+    const type = (text: string) =>
+      ytext.doc!.transact(() => ytext.insert(ytext.length, text), 'typing')
+    type(' draft')
+    session.revert('# newer')
+    expect([session.text(), session.baseText()]).toEqual(['# newer', '# newer'])
+    type('!')
+    undoManager.undo()
+    expect(session.text()).toBe('# newer')
+    undoManager.undo()
+    expect([session.text(), session.baseText()]).toEqual(['# disk draft', '# newer'])
+    undoManager.undo()
+    expect(session.text()).toBe('# disk')
+    await session.close()
+  })
+
+  describe('of a file with Windows line endings', () => {
+    const windows = '# one\r\ntwo\r\n'
+    beforeEach(() => void files.set('a.md', windows))
+
+    it('has plain ones for the editor, and is not changed by that', async () => {
+      const session = await repository.openLocal('a.md', user)
+      expect(session.text()).toBe('# one\ntwo\n')
+      expect(session.isDirty()).toBe(false)
+      expect(session.baseText()).toBe(windows)
+      await session.close()
+    })
+
+    it('saves with those of the file', async () => {
+      const session = await repository.openLocal('a.md', user)
+      session.binding.ytext.insert(6, 'and ')
+      expect(session.isDirty()).toBe(true)
+      expect(await session.saveUnchanged()).toBe(true)
+      expect(files.get('a.md')).toBe('# one\r\nand two\r\n')
+      expect(session.isDirty()).toBe(false)
+      session.binding.ytext.insert(6, 'x\n')
+      await session.save()
+      expect(files.get('a.md')).toBe('# one\r\nx\r\nand two\r\n')
+      await session.close()
+    })
+
+    it('saves a copy with them, too', async () => {
+      const session = await repository.openLocal('a.md', user)
+      saveFileAs.mockResolvedValueOnce(null)
+      await session.saveAs()
+      expect(saveFileAs).toHaveBeenLastCalledWith('a.md', windows)
+      await session.close()
+    })
+
+    it('has plain ones after reloading and reverting', async () => {
+      const session = await repository.openLocal('a.md', user)
+      session.reload('three\r\nfour')
+      expect([session.text(), session.isDirty()]).toEqual(['three\nfour', false])
+      session.revert('five\r\nsix')
+      expect([session.text(), session.isDirty()]).toEqual(['five\nsix', false])
+      expect(session.baseText()).toBe('five\r\nsix')
+      await session.close()
+    })
+
+    it('has plain ones in a draft that was kept with others', async () => {
+      const doc = new Y.Doc()
+      doc.getText('content').insert(0, '# one\r\ntwo\r\ndraft')
+      doc.getMap('meta').set('base', windows)
+      states.set('l:a.md', Y.encodeStateAsUpdate(doc))
+      const session = await repository.openLocal('a.md', user)
+      expect([session.text(), session.isDirty()]).toEqual(['# one\ntwo\ndraft', true])
+      expect(session.binding.undoManager.undoStack).toHaveLength(0)
+      await session.close()
+    })
+  })
+
   it('persists in the background, debounced', async () => {
     const session = await repository.openLocal('a.md', user)
     session.binding.ytext.insert(0, 'x')
@@ -88,117 +218,48 @@ describe('local sessions', () => {
   })
 })
 
-/** A provider that records what it is told, and lets the test play the server's part. */
-function fakeProvider() {
-  const handlers = new Map<string, ((...args: never[]) => void)[]>()
-  const provider = {
-    params: {} as Record<string, string>,
-    shouldConnect: true,
-    connects: [] as Record<string, string>[],
-    emitted: [] as [string, unknown[]][],
-    connect() {
-      provider.shouldConnect = true
-      provider.connects.push(provider.params)
-    },
-    on: (event: string, handler: (...args: never[]) => void) =>
-      void handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    off: (event: string, handler: (...args: never[]) => void) =>
-      void handlers.set(
-        event,
-        (handlers.get(event) ?? []).filter((h) => h !== handler),
-      ),
-    emit: (event: string, args: unknown[]) => {
-      provider.emitted.push([event, args])
-      ;(handlers.get(event) ?? []).forEach((handler) =>
-        (handler as (...a: unknown[]) => void)(...args),
-      )
-    },
-    drop: (code = 1006) => provider.emit('connection-close', [{ code }, provider]),
-  }
-  return provider
-}
+describe('remote sessions', () => {
+  it('know what file they were made of, which syncs with the text', async () => {
+    const [owner, reader] = [
+      await repository.openRemote('d1', null, user),
+      await repository.openRemote('d1', null, user),
+    ]
+    const named = vi.fn()
+    reader.onFileName(named)
+    expect(owner.fileName()).toBeNull()
+    owner.fill({ text: 'print()', name: 'main.py' })
+    expect(owner.text()).toBe('print()')
+    expect(owner.fileName()).toBe('main.py')
 
-const settle = () => vi.advanceTimersByTimeAsync(0)
+    const update = Y.encodeStateAsUpdate(owner.binding.ytext.doc!)
+    Y.applyUpdate(reader.binding.ytext.doc!, update)
+    expect(named).toHaveBeenCalledOnce()
+    expect(reader.text()).toBe('print()')
+    expect(reader.fileName()).toBe('main.py')
+    owner.binding.undoManager.undo()
+    expect(owner.text()).toBe('print()')
+    await owner.close()
+    await reader.close()
 
-describe('connectWithTickets', () => {
-  it('connects with a fresh ticket, and again with another after every drop', async () => {
-    const provider = fakeProvider()
-    let n = 0
-    connectWithTickets(provider as unknown as TicketedProvider, async () => `ticket-${++n}`)
-    await settle()
-    expect(provider.connects).toEqual([{ ticket: 'ticket-1' }])
-
-    provider.drop()
-    expect(provider.shouldConnect).toBe(false) // y-websocket's own reconnect is switched off
-    await vi.advanceTimersByTimeAsync(400)
-    expect(provider.connects).toEqual([{ ticket: 'ticket-1' }, { ticket: 'ticket-2' }])
+    const offline = await repository.openRemote('d1', null, user)
+    expect(offline.fileName()).toBe('main.py')
+    await offline.close()
   })
 
-  it('needs no ticket on an open instance', async () => {
-    const provider = fakeProvider()
-    connectWithTickets(provider as unknown as TicketedProvider, async () => null)
-    await settle()
-    expect(provider.connects).toEqual([{}])
-  })
-
-  it('does not reconnect after a final close code, and leaves the report to y-websocket', async () => {
-    const provider = fakeProvider()
-    connectWithTickets(provider as unknown as TicketedProvider, async () => 't')
-    await settle()
-    provider.drop(4403)
-    await vi.advanceTimersByTimeAsync(20_000)
-    expect(provider.connects).toHaveLength(1)
-    expect(provider.shouldConnect).toBe(false)
-  })
-
-  it('reconnects after a role change, which is not final', async () => {
-    const provider = fakeProvider()
-    connectWithTickets(provider as unknown as TicketedProvider, async () => 't')
-    await settle()
-    provider.drop(4001)
-    await vi.advanceTimersByTimeAsync(400)
-    expect(provider.connects).toHaveLength(2)
-  })
-
-  it('backs off while the server is down, and reports offline', async () => {
-    const provider = fakeProvider()
-    let up = false
-    connectWithTickets(provider as unknown as TicketedProvider, async () => {
-      if (!up) throw new ApiError(0, 'Server unreachable')
-      return 't'
-    })
-    await settle()
-    expect(provider.connects).toHaveLength(0)
-    expect(provider.emitted.filter(([event]) => event === 'status').length).toBeGreaterThan(0)
-    up = true
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(provider.connects).toHaveLength(1)
-  })
-
-  it('treats a ticket refused with 401, 403 or 404 as a final close', async () => {
-    for (const [status, code] of [
-      [401, 4401],
-      [403, 4403],
-      [404, 4404],
-    ] as const) {
-      const provider = fakeProvider()
-      connectWithTickets(provider as unknown as TicketedProvider, async () => {
-        throw new ApiError(status, 'nope')
-      })
-      await settle()
-      expect(provider.connects).toHaveLength(0)
-      const closed = provider.emitted.find(([event]) => event === 'closed')!
-      expect(closed[1][0]).toEqual({ code, reason: 'nope' })
-    }
-  })
-
-  it('stops for good when asked', async () => {
-    const provider = fakeProvider()
-    const connection = connectWithTickets(provider as unknown as TicketedProvider, async () => 't')
-    await settle()
-    connection.stop()
-    provider.drop()
-    await vi.advanceTimersByTimeAsync(20_000)
-    expect(provider.connects).toHaveLength(1)
+  it('leave Markdown unmarked, and believe nothing that is no name', async () => {
+    const session = await repository.openRemote('d2', null, user)
+    const { doc } = session.binding.ytext
+    const named = vi.fn()
+    const stop = session.onFileName(named)
+    session.fill({ text: '# a', name: null })
+    expect(session.fileName()).toBeNull()
+    expect(named).not.toHaveBeenCalled()
+    doc!.getMap('meta').set('file', { evil: true })
+    expect(session.fileName()).toBeNull()
+    stop()
+    named.mockClear()
+    doc!.getMap('meta').set('file', 'a.json')
+    expect(named).not.toHaveBeenCalled()
+    await session.close()
   })
 })

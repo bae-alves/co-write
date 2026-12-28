@@ -5,7 +5,8 @@
  *   CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm --filter @co-write/desktop test:e2e
  */
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { normalizeOrigin, signedMessage } from '@co-write/shared'
+import { ticketSocket } from '@/features/document/repository'
+import { ApiError } from '@/server/repository'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -29,43 +30,48 @@ async function api<T>(path: string, body?: unknown, token?: string, method = 'PO
 
 const unique = () => Math.random().toString(36).slice(2, 10)
 
-/** Registers a new account the way the desktop does: an Ed25519 key signs a single-use challenge. */
+/** Registers a user the way the desktop does: a fresh Ed25519 key signs the server's nonce. */
 async function user(): Promise<string> {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const username = `e2e-${unique()}`
-  const { nonce } = await api<{ nonce: string }>('/api/auth/challenge', {})
-  const text = signedMessage({
-    purpose: 'register',
-    origin: normalizeOrigin(SERVER)!,
-    nonce,
-    username,
-  })
+  const { nonce } = await api<{ nonce: string }>('/api/auth/challenge')
+  const origin = new URL(SERVER).origin
+  const signature = sign(null, Buffer.from(`co-write-login\n${origin}\n${nonce}`), privateKey)
   const { token } = await api<{ token: string }>('/api/auth/register', {
-    username,
-    publicKey: publicKey.export({ type: 'spki', format: 'pem' }),
+    username: `e2e-${unique()}`,
+    publicKey: publicKey.export({ format: 'pem', type: 'spki' }),
     nonce,
-    signature: sign(null, Buffer.from(text), privateKey).toString('base64url'),
+    origin,
+    signature: signature.toString('base64'),
   })
   return token
 }
 
-/** A ticket works once, so every (re)connect fetches its own. */
-const ticketFor = async (docId: string, token: string) =>
-  (await api<{ ticket: string }>('/api/ws-ticket', { docId }, token)).ticket
+/** Every (re)connect trades the session for a fresh single-use ticket, as the desktop does. */
+function ticketFor(docId: string, token: string, roles: string[] = []) {
+  return ticketSocket(async () => {
+    const response = await fetch(`${SERVER}/api/ws-ticket`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ documentId: docId }),
+    })
+    if (!response.ok) throw new ApiError(response.status, await response.text())
+    const { ticket, role } = (await response.json()) as { ticket: string; role: string }
+    roles.push(role)
+    return ticket
+  })
+}
 
-function connect(docId: string, token: string, doc = new Y.Doc()) {
-  const provider = new WebsocketProvider(WS, docId, doc, { disableBc: true, connect: false })
+function connect(docId: string, token: string, doc = new Y.Doc(), roles: string[] = []) {
+  const provider = new WebsocketProvider(WS, docId, doc, {
+    WebSocketPolyfill: ticketFor(docId, token, roles) as unknown as typeof WebSocket,
+    disableBc: true,
+  })
   providers.push(provider)
-  const reconnect = async () => {
-    provider.params = { ticket: await ticketFor(docId, token) }
-    provider.connect()
-  }
   const synced = new Promise<void>((resolve) => {
     const check = (isSynced: boolean) => isSynced && resolve()
     provider.on('sync', check)
   })
-  void reconnect()
-  return { doc, text: doc.getText('content'), provider, synced, reconnect }
+  return { doc, text: doc.getText('content'), provider, synced }
 }
 
 const until = async (condition: () => boolean, ms = 5_000) => {
@@ -101,7 +107,7 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
     b.provider.disconnect()
     b.text.insert(0, '> offline\n')
     a.text.insert(a.text.length, '- from ana\n')
-    await b.reconnect()
+    b.provider.connect()
     await until(
       () => a.text.toString() === b.text.toString() && a.text.toString().includes('offline'),
     )
@@ -136,49 +142,28 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
     await until(() => later.text.toString() === 'owner text')
   })
 
-  it('closes for good without a valid ticket, and the session token is no longer a way in', async () => {
+  it('applies a role change to an open session: the viewer reconnects as an editor', async () => {
     const ana = await user()
+    const cy = await user()
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
-    const attempts: Record<string, string>[] = [{ ticket: 'not-a-ticket' }, { token: ana }, {}]
-    for (const params of attempts) {
-      const doc = new Y.Doc()
-      const provider = new WebsocketProvider(WS, id, doc, { disableBc: true, params })
-      providers.push(provider)
-      const closed = await new Promise<number>((resolve) =>
-        provider.on('closed', ({ code }) => resolve(code)),
-      )
-      expect(closed).toBe(4401)
-      expect(provider.shouldConnect).toBe(false)
-    }
-  })
-
-  it('applies a role change at once: the socket closes, and the next connection has the new role', async () => {
-    const ana = await user()
-    const bo = await user()
-    const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
-    const boName = (await api<{ username: string }>('/api/auth/me', undefined, bo, 'GET')).username
-    await api(`/api/docs/${id}/members`, { username: boName, role: 'editor' }, ana, 'PUT')
+    const cyName = (await api<{ username: string }>('/api/auth/me', undefined, cy, 'GET')).username
+    await api(`/api/docs/${id}/members`, { username: cyName, role: 'viewer' }, ana, 'PUT')
 
     const a = connect(id, ana)
-    const b = connect(id, bo)
-    await Promise.all([a.synced, b.synced])
-    const dropped = new Promise<number>((resolve) =>
-      b.provider.on('connection-close', (event: { code: number } | null) =>
-        resolve(event?.code ?? 0),
-      ),
-    )
-    await api(`/api/docs/${id}/members`, { username: boName, role: 'viewer' }, ana, 'PUT')
-    expect(await dropped).toBe(4001)
+    const roles: string[] = []
+    const c = connect(id, cy, new Y.Doc(), roles)
+    await Promise.all([a.synced, c.synced])
+    expect(roles).toEqual(['viewer'])
 
-    await b.reconnect()
-    await until(() => b.provider.synced)
-    b.text.insert(0, 'viewers cannot write')
-    a.text.insert(0, 'owner ')
-    await until(() => b.text.toString().includes('owner'))
-    expect(a.text.toString()).toBe('owner ')
+    await api(`/api/docs/${id}/members`, { username: cyName, role: 'editor' }, ana, 'PUT')
+    await until(() => roles.length === 2 && c.provider.synced)
+    expect(roles).toEqual(['viewer', 'editor'])
+    c.text.insert(0, 'now I can write')
+    await until(() => a.text.toString() === 'now I can write')
+    expect(c.provider.shouldConnect).toBe(true)
   })
 
-  it('shuts a removed member out for good', async () => {
+  it('closes for good once access is gone', async () => {
     const ana = await user()
     const bo = await user()
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
@@ -191,6 +176,44 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
     )
     await api(`/api/docs/${id}/members/${boName}`, undefined, ana, 'DELETE')
     expect(await closed).toBe(4403)
-    await expect(ticketFor(id, bo)).rejects.toThrow('403')
+  })
+
+  it('deleting closes every session for good, and restoring brings the content back', async () => {
+    const ana = await user()
+    const bo = await user()
+    const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
+    const boName = (await api<{ username: string }>('/api/auth/me', undefined, bo, 'GET')).username
+    await api(`/api/docs/${id}/members`, { username: boName, role: 'editor' }, ana, 'PUT')
+    const b = connect(id, bo)
+    await b.synced
+    b.text.insert(0, 'keep me')
+    const a = connect(id, ana)
+    await a.synced
+    await until(() => a.text.toString() === 'keep me')
+
+    const closed = new Promise<number>((resolve) =>
+      b.provider.on('closed', ({ code }) => resolve(code)),
+    )
+    await api(`/api/docs/${id}`, undefined, ana, 'DELETE')
+    expect(await closed).toBe(4404)
+    expect(b.provider.shouldConnect).toBe(false)
+    const trash = await api<{ id: string }[]>('/api/docs/trash', undefined, ana, 'GET')
+    expect(trash.map((doc) => doc.id)).toEqual([id])
+
+    await api(`/api/docs/${id}/restore`, undefined, ana)
+    const back = connect(id, bo)
+    await back.synced
+    await until(() => back.text.toString() === 'keep me')
+  })
+
+  it('closes for good on a bad token', async () => {
+    const ana = await user()
+    const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
+    const c = connect(id, 'not-a-token')
+    const closed = await new Promise<number>((resolve) =>
+      c.provider.on('closed', ({ code }) => resolve(code)),
+    )
+    expect(closed).toBe(4401)
+    expect(c.provider.shouldConnect).toBe(false)
   })
 })

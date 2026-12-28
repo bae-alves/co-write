@@ -1,16 +1,24 @@
+import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { xml } from '@codemirror/lang-xml'
 import {
   bracketMatching,
+  foldGutter,
+  foldKeymap,
   HighlightStyle,
   indentOnInput,
-  LanguageDescription,
-  StreamLanguage,
+  indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import type { Extension } from '@codemirror/state'
+import {
+  gotoLine,
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from '@codemirror/search'
+import { Compartment, EditorSelection, EditorState, Prec, type Extension } from '@codemirror/state'
 import {
   crosshairCursor,
   drawSelection,
@@ -18,12 +26,17 @@ import {
   EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
+  highlightSpecialChars,
   keymap,
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view'
-import type { PreviewKind } from '@co-write/shared'
+import type { TextKind } from '@co-write/shared'
 import { tags as t } from '@lezer/highlight'
+import { formulaSyntax } from './formula-syntax'
+import { grammarFor, grammarOfFile } from './highlight'
+import { rtfSyntax } from './rtf-syntax'
+import type { Settings } from './settings'
 
 /** WolfRose Dark, from the VS Code theme's `colors`. */
 const palette = {
@@ -48,7 +61,6 @@ const wolfRoseTheme = EditorView.theme(
       color: palette.foreground,
       backgroundColor: palette.background,
       height: '100%',
-      fontSize: '14px',
     },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': {
@@ -72,6 +84,13 @@ const wolfRoseTheme = EditorView.theme(
     },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: palette.subtle },
     '.cm-lineNumbers .cm-gutterElement': { minWidth: '3ch' },
+    '.cm-foldGutter .cm-gutterElement': { cursor: 'pointer' },
+    '.cm-foldPlaceholder': {
+      backgroundColor: palette.raised,
+      color: palette.subtle,
+      border: 'none',
+      padding: '0 6px',
+    },
     '&.cm-focused .cm-matchingBracket': {
       backgroundColor: palette.raised,
       outline: `1px solid ${palette.subtle}`,
@@ -79,16 +98,16 @@ const wolfRoseTheme = EditorView.theme(
     '.cm-panels': { backgroundColor: palette.surface, color: palette.foreground, border: 'none' },
     '.cm-panels.cm-panels-top': { borderBottom: 'none' },
     '.cm-panels.cm-panels-bottom': { borderTop: 'none' },
-    '.cm-panel.cm-search': { padding: '6px 10px' },
-    '.cm-panel.cm-search input, .cm-panel.cm-search button': {
+    '.cm-panel.cm-search, .cm-panel.cm-dialog': { padding: '6px 10px' },
+    '.cm-panel input, .cm-panel button': {
       backgroundColor: palette.raised,
       color: palette.foreground,
       border: 'none',
       borderRadius: '4px',
       backgroundImage: 'none',
     },
-    '.cm-panel.cm-search input:focus': { outline: `1px solid ${palette.pink}` },
-    '.cm-panel.cm-search label': { color: palette.subtle },
+    '.cm-panel input:focus': { outline: `1px solid ${palette.pink}` },
+    '.cm-panel label': { color: palette.subtle },
     '.cm-tooltip': { backgroundColor: palette.raised, color: palette.foreground, border: 'none' },
     '.cm-ySelectionInfo': {
       fontFamily: 'var(--font-sans, system-ui)',
@@ -161,58 +180,135 @@ const wolfRoseHighlight = HighlightStyle.define([
   },
 ])
 
-/** RTF control words, escapes and braces, so the markup reads apart from the text. */
-const rtfLanguage = StreamLanguage.define({
-  token(stream) {
-    if (stream.match(/\\[a-zA-Z]+-?\d* ?/)) return 'keyword'
-    if (stream.match(/\\'[0-9a-fA-F]{2}/) || stream.match(/\\./)) return 'string'
-    if (stream.eat(/[{}]/)) return 'bracket'
-    stream.eatWhile(/[^\\{}]/)
-    return null
-  },
+const settingsCompartment = new Compartment()
+
+function settingsExtensions(settings: Settings): Extension[] {
+  return [
+    EditorView.editorAttributes.of({ style: `font-size: ${settings.fontSize}px` }),
+    // CodeMirror turns the browser's spellcheck off by default.
+    EditorView.contentAttributes.of({ spellcheck: String(settings.spellcheck) }),
+    EditorState.tabSize.of(settings.tabSize),
+    indentUnit.of(settings.insertSpaces ? ' '.repeat(settings.tabSize) : '\t'),
+    ...(settings.lineNumbers ? [lineNumbers()] : []),
+    ...(settings.wrap ? [EditorView.lineWrapping] : []),
+  ]
+}
+
+/** Applies changed settings to an open editor; text, cursors and history stay as they are. */
+export function applyEditorSettings(view: EditorView, settings: Settings): void {
+  view.dispatch({ effects: settingsCompartment.reconfigure(settingsExtensions(settings)) })
+}
+
+/** Ctrl+H: the search panel, in its replace field. Read-only documents only have a find field. */
+export function openReplacePanel(view: EditorView): boolean {
+  openSearchPanel(view)
+  const field = (name: string) =>
+    view.dom.querySelector<HTMLInputElement>(`.cm-search input[name=${name}]`)
+  const target = field('replace') ?? field('search')
+  target?.focus()
+  target?.select()
+  return true
+}
+
+/** Brackets that close themselves in prose. No `'`: it is an apostrophe far more often. */
+const markdownBrackets = markdownLanguage.data.of({
+  closeBrackets: { brackets: ['(', '[', '{', '"', '`', '*', '_'] },
 })
 
-/** Everything an editor needs except the language and the Yjs binding (added per document). */
-export function baseEditorExtensions(): Extension[] {
+/**
+ * A space typed in an empty `*|*` or `_|_` drops the closer that was added: this is a bullet or a
+ * product, since emphasis never starts with a space.
+ */
+const dropUnusedCloser = EditorView.inputHandler.of((view, _from, _to, text) => {
+  const { state } = view
+  const char = (at: number) => (at < 0 ? '' : state.sliceDoc(at, at + 1))
+  const inEmptyPair = state.selection.ranges.every(({ empty, head }) => {
+    const marker = char(head - 1)
+    return (
+      empty &&
+      (marker === '*' || marker === '_') &&
+      char(head) === marker &&
+      char(head - 2) !== marker &&
+      char(head + 1) !== marker
+    )
+  })
+  if (text !== ' ' || state.readOnly || !inEmptyPair) return false
+  view.dispatch(
+    state.changeByRange(({ head }) => ({
+      changes: { from: head, to: head + 1, insert: ' ' },
+      range: EditorSelection.cursor(head + 1),
+    })),
+    { userEvent: 'input.type', scrollIntoView: true },
+  )
+  return true
+})
+
+/** Whatever the settings say. */
+const neverSpellchecked = Prec.highest(EditorView.contentAttributes.of({ spellcheck: 'false' }))
+
+/** Of files of kind `text`, which come with all sorts. */
+const fileLanguage = new Compartment()
+
+/** Colours a file of kind `text` by what its name says, once the grammar for that is loaded. */
+export async function colorFile(view: EditorView, path: string): Promise<void> {
+  const support = await grammarOfFile(path)
+    ?.load()
+    .catch(() => null)
+  if (support) {
+    view.dispatch({ effects: fileLanguage.reconfigure([support, neverSpellchecked]) })
+  }
+}
+
+const languages: Record<TextKind, Extension[]> = {
+  markdown: [
+    dropUnusedCloser,
+    markdownBrackets,
+    // Raw HTML never reaches the preview, so completing its tags would only mislead.
+    markdown({
+      base: markdownLanguage,
+      extensions: formulaSyntax,
+      codeLanguages: grammarFor,
+      completeHTMLTags: false,
+    }),
+  ],
+  mermaid: [neverSpellchecked],
+  plantuml: [neverSpellchecked],
+  svg: [xml(), neverSpellchecked],
+  rtf: [rtfSyntax, neverSpellchecked],
+  text: [fileLanguage.of([])],
+}
+
+/** Everything the editor needs except the Yjs binding (added per document). */
+export function editorExtensions(kind: TextKind, settings: Settings): Extension[] {
   return [
-    lineNumbers(),
+    settingsCompartment.of(settingsExtensions(settings)),
+    foldGutter(),
     highlightActiveLineGutter(),
     highlightActiveLine(),
+    highlightSpecialChars(),
     drawSelection(),
     dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
     rectangularSelection(),
     crosshairCursor(),
     indentOnInput(),
     bracketMatching(),
+    // Before closeBrackets, which would take the space it handles.
+    languages[kind],
+    closeBrackets(),
+    autocompletion(),
     highlightSelectionMatches(),
     search({ top: true }),
-    EditorView.lineWrapping,
     syntaxHighlighting(wolfRoseHighlight),
     wolfRoseTheme,
-    keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
+    keymap.of([
+      { key: 'Mod-g', run: gotoLine },
+      { key: 'Mod-h', run: openReplacePanel },
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...searchKeymap,
+      ...foldKeymap,
+      indentWithTab,
+    ]),
   ]
-}
-
-/** Markdown is in the bundle, so a Markdown file is highlighted from the first paint. */
-export function markdownExtension(): Extension {
-  return markdown({ base: markdownLanguage, codeLanguages: languages })
-}
-
-/**
- * The language extension for `fileName`, loaded on demand (YAML, TOML, XML, JSON, … each come as
- * their own chunk). Null when the file is plain text or no grammar exists for it.
- */
-export async function languageFor(
-  fileName: string,
-  preview: PreviewKind,
-): Promise<Extension | null> {
-  if (preview === 'markdown') return markdownExtension()
-  if (preview === 'rtf') return rtfLanguage
-  const description = LanguageDescription.matchFilename(languages, fileName)
-  if (!description) return null
-  try {
-    return (await description.load()).extension
-  } catch {
-    return null
-  }
 }

@@ -1,69 +1,58 @@
-import type { InstanceInfo } from '@co-write/shared'
-import { accountIntents } from '@/features/account/intent'
-import { messageOf } from '@/kit/errors'
-import { useServerStatus } from './model'
+import { ServerUrlSchema, type InstanceInfo } from '@co-write/shared'
+import { instanceOf, useServerStatus, type ServerStatus } from './model'
 import { serverStatusRepository, type ServerStatusRepository } from './repository'
 
 export interface ServerStatusDeps {
   readonly model: typeof useServerStatus
   readonly repository: ServerStatusRepository
   readonly now: () => number
-  /** Told what the server is each time it answers, so the account follows (accounts or open). */
-  readonly instanceKnown?: (info: InstanceInfo) => void
 }
 
+const message = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Unknown error'
+
 /** Everything the user can ask for, and everything that happens as a result. */
-export function createServerStatusIntents({
-  model,
-  repository,
-  now,
-  instanceKnown,
-}: ServerStatusDeps) {
+export function createServerStatusIntents({ model, repository, now }: ServerStatusDeps) {
+  const go = (next: ServerStatus) => model.getState().go(next)
+
+  async function check(url: string, known: InstanceInfo | null): Promise<void> {
+    go({ tag: 'checking', url, instance: known })
+    try {
+      const [{ version }, instance] = await Promise.all([
+        repository.health(url),
+        repository.instance(url),
+      ])
+      repository.cacheInstance(url, instance)
+      go({ tag: 'online', url, instance, version, checkedAt: now() })
+    } catch (error) {
+      go({ tag: 'offline', url, instance: known, reason: message(error), checkedAt: now() })
+    }
+  }
+
   return {
+    /** Loads the chosen server and checks it; resolves once the sign-in mode is as known as it gets. */
+    async start(): Promise<void> {
+      if (model.getState().state.tag !== 'loading') return
+      const url = await repository.load().catch(() => null)
+      if (!url) return go({ tag: 'none' })
+      await check(url, repository.cachedInstance(url))
+    },
+
     async checkServer(): Promise<void> {
-      if (!model.getState().can('checking')) return // a check is already in flight
-      if (!repository.hasServer()) return model.getState().go({ tag: 'unset' })
-      model.getState().go({ tag: 'checking' })
-      try {
-        const { version } = await repository.health()
-        const info = await repository.instance()
-        model.getState().go({
-          tag: 'online',
-          version,
-          auth: info.auth,
-          oauth: info.oauth,
-          checkedAt: now(),
-        })
-        instanceKnown?.(info)
-      } catch (error) {
-        model.getState().go({ tag: 'offline', reason: messageOf(error), checkedAt: now() })
-      }
+      const state = model.getState().state
+      // Nothing to check yet, or a check is already in flight.
+      if (!('url' in state) || !model.getState().can('checking')) return
+      await check(state.url, instanceOf(state))
     },
 
-    /**
-     * Chooses a server: asks it what it is first, so a typo or a web page that is not co-write is
-     * refused here. On success the window reloads to connect to it. Returns an error, or null.
-     */
-    async connect(url: string): Promise<string | null> {
-      const address = url.trim()
-      if (!address) return 'Enter the server address.'
-      try {
-        await repository.probe(address)
-        await repository.setServer(address)
-        return null
-      } catch (error) {
-        return messageOf(error)
-      }
-    },
-
-    /** Forgets the server: back to local-only. The window reloads. */
-    async disconnect(): Promise<string | null> {
-      try {
-        await repository.setServer(null)
-        return null
-      } catch (error) {
-        return messageOf(error)
-      }
+    /** Switches to another server. Returns why the address is unusable, or null (the page reloads). */
+    async choose(address: string): Promise<string | null> {
+      const parsed = ServerUrlSchema.safeParse(address)
+      if (!parsed.success) return parsed.error.issues[0]?.message ?? 'Invalid address'
+      const state = model.getState().state
+      if ('url' in state && state.url === parsed.data) return null
+      await repository.choose(parsed.data)
+      return null
     },
   }
 }
@@ -72,5 +61,4 @@ export const serverStatusIntents = createServerStatusIntents({
   model: useServerStatus,
   repository: serverStatusRepository,
   now: Date.now,
-  instanceKnown: (info) => accountIntents.applyInstance(info),
 })

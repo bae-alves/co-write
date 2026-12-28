@@ -2,25 +2,31 @@ package dev.cowrite.server.features.oauth
 
 import dev.cowrite.server.features.auth.User
 
-/** Who a provider says someone is. `subject` is the provider's stable id; `login` is for display. */
-data class OAuthIdentity(
-    val provider: String,
+/** Who the provider says signed in: a stable id there, and a name to show (and suggest as username). */
+data class ProviderIdentity(
     val subject: String,
-    val login: String,
+    val name: String,
 )
 
-/** A provider round-trip in progress: where to send the one-time code, and the PKCE challenge it is bound to. */
-data class Flow(
+/** An identity linked to an account, as its owner sees it. */
+data class LinkedIdentity(
+    val id: Long,
+    val provider: String,
+    val name: String,
+    val createdAt: Long,
+)
+
+/** A browser sent to the provider: where its one-time code goes once it comes back. */
+data class Attempt(
     val provider: String,
     val port: Int,
     val codeChallenge: String,
-    /** Set when a signed-in user is linking the provider instead of signing in with it. */
-    val linkUserId: Long?,
 )
 
-/** A one-time code waiting to be exchanged, with the user it signs in. */
-data class StoredCode(
-    val user: User,
+/** A provider identity waiting for the desktop to redeem its one-time code. */
+data class PendingCode(
+    val provider: String,
+    val identity: ProviderIdentity,
     val codeChallenge: String,
 )
 
@@ -29,34 +35,38 @@ sealed interface StartResult {
         val url: String,
     ) : StartResult
 
-    data object UnknownProvider : StartResult
-
     data class Invalid(
         val reason: String,
     ) : StartResult
+
+    data object UnknownProvider : StartResult
 }
 
+/** Where the provider's callback sends the browser: the desktop's loopback port, or nowhere. */
 sealed interface CallbackResult {
-    /** Send the browser here: the desktop's loopback listener, with `?code=` or `?error=`. */
     data class Redirect(
         val url: String,
     ) : CallbackResult
 
-    /** No loopback to go back to (the flow is unknown or expired): show this message. */
-    data class Failed(
-        val message: String,
+    data class Invalid(
+        val reason: String,
     ) : CallbackResult
 }
 
-sealed interface UnlinkResult {
-    data object Done : UnlinkResult
+sealed interface ExchangeResult {
+    data class SignedIn(
+        val user: User,
+        val token: String,
+    ) : ExchangeResult
 
-    data object NotFound : UnlinkResult
+    /** The identity now also signs in to the caller's account. */
+    data class Linked(
+        val user: User,
+    ) : ExchangeResult
 
-    data object LastMethod : UnlinkResult
+    /** Unknown, used or expired code, or a verifier that does not match its challenge. */
+    data object Expired : ExchangeResult
+
+    /** The identity already signs in to another account. */
+    data object LinkedElsewhere : ExchangeResult
 }
-
-/** The provider refused or answered with something unusable. */
-class OAuthFailure(
-    message: String,
-) : Exception(message)

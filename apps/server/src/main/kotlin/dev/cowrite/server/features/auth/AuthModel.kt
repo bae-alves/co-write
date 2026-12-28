@@ -3,43 +3,35 @@ package dev.cowrite.server.features.auth
 data class User(
     val id: Long,
     val username: String,
-)
+) {
+    companion object {
+        /** Whoever connects to an instance without accounts (`AUTH=none`). Not a stored user. */
+        val ANYONE = User(0, "")
+    }
+}
 
-/** A public key to register: Ed25519, SPKI DER, with its fingerprint and a label for humans. */
-class NewKey(
-    val publicKey: ByteArray,
-    val fingerprint: String,
-    val label: String,
-)
-
-/** A registered key as stored. The public key itself stays on the server. */
-class StoredKey(
+/** One of an account's public keys, as its owner sees it. */
+data class AccountKey(
     val id: Long,
-    val publicKey: ByteArray,
     val fingerprint: String,
-    val label: String,
     val createdAt: Long,
 )
 
-/** A fresh single-use nonce a client signs to register or sign in. */
-data class Challenge(
+/**
+ * Proof that the caller holds a private key: its signature over [dev.cowrite.server.kit.Ed25519.loginMessage]
+ * for this server's origin and a nonce from `POST /api/auth/challenge`.
+ */
+data class KeyProof(
+    /** Ed25519, SPKI PEM. */
+    val publicKey: String,
     val nonce: String,
-    val expiresAt: Long,
+    /** The server's origin as the client knows it, e.g. `https://write.example.org`. */
+    val origin: String,
+    /** Base64. */
+    val signature: String,
 )
 
-/** Outcome of creating an account (and its first key, when it has one). */
-sealed interface CreateUserOutcome {
-    data class Created(
-        val user: User,
-        val keyId: Long?,
-    ) : CreateUserOutcome
-
-    data object UsernameTaken : CreateUserOutcome
-
-    data object KeyTaken : CreateUserOutcome
-}
-
-/** Outcome of register / login / OAuth exchange. */
+/** Outcome of register / login. */
 sealed interface AuthResult {
     data class SignedIn(
         val user: User,
@@ -50,10 +42,11 @@ sealed interface AuthResult {
         val reason: String,
     ) : AuthResult
 
-    /** The challenge was unknown, expired or used, or the signature did not match. */
-    data class Rejected(
-        val reason: String,
-    ) : AuthResult
+    /** Unknown user, a key that is not theirs, or a bad signature: indistinguishable on purpose. */
+    data object WrongCredentials : AuthResult
+
+    /** The nonce is unknown, used or expired, or was signed for another server. */
+    data object ChallengeFailed : AuthResult
 
     data object UsernameTaken : AuthResult
 
@@ -62,21 +55,21 @@ sealed interface AuthResult {
 
 sealed interface AddKeyResult {
     data class Added(
-        val key: StoredKey,
+        val key: AccountKey,
     ) : AddKeyResult
 
     data class Invalid(
         val reason: String,
     ) : AddKeyResult
 
-    data object Duplicate : AddKeyResult
+    data object KeyTaken : AddKeyResult
 }
 
-sealed interface RemoveKeyResult {
-    data object Removed : RemoveKeyResult
+/** Removing a key or an OAuth identity. */
+enum class RemovalResult {
+    REMOVED,
+    NOT_FOUND,
 
-    data object NotFound : RemoveKeyResult
-
-    /** Removing it would leave the account with no way to sign in. */
-    data object LastMethod : RemoveKeyResult
+    /** An account keeps at least one way to sign in. */
+    LAST_SIGN_IN_METHOD,
 }

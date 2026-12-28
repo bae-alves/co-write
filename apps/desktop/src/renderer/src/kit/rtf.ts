@@ -54,26 +54,26 @@ const SKIPPED = new Set([
 ])
 
 /** Control words that stand for one character. */
-const SYMBOLS: Record<string, string> = {
-  emdash: '—',
-  endash: '–',
-  emspace: ' ',
-  enspace: ' ',
-  bullet: '•',
-  lquote: '‘',
-  rquote: '’',
-  ldblquote: '“',
-  rdblquote: '”',
-  tab: '    ',
-  cell: '    ',
-}
+const SYMBOLS = new Map([
+  ['emdash', '—'],
+  ['endash', '–'],
+  ['emspace', '\u2003'],
+  ['enspace', '\u2002'],
+  ['bullet', '•'],
+  ['lquote', '‘'],
+  ['rquote', '’'],
+  ['ldblquote', '“'],
+  ['rdblquote', '”'],
+  ['tab', '\u00a0\u00a0\u00a0\u00a0'],
+  ['cell', '\u00a0\u00a0\u00a0\u00a0'],
+])
 
-const ALIGN: Record<string, string> = {
-  ql: 'left',
-  qr: 'right',
-  qc: 'center',
-  qj: 'justify',
-}
+const ALIGN = new Map([
+  ['ql', 'left'],
+  ['qr', 'right'],
+  ['qc', 'center'],
+  ['qj', 'justify'],
+])
 
 const el = (tagName: string, children: ElementContent[], style?: string): Element => ({
   type: 'element',
@@ -100,8 +100,8 @@ export function renderRtf(source: string): Root {
   let runStyle: Style | null = null
   let align: string | null = null
   let decoder = decoderFor(1252)
-  /** Fallback characters still to drop after a `\uN`. */
-  const pending = { skip: 0 }
+  /** Characters of the fallback after `\uN` still to drop; it ends with its group at the latest. */
+  let fallback = 0
 
   const stack: Style[] = []
   let style: Style = {
@@ -161,6 +161,7 @@ export function renderRtf(source: string): Root {
     const char = source[i]!
 
     if (char === '{') {
+      fallback = 0
       stack.push({ ...style })
       groupStart = true
       i++
@@ -168,6 +169,7 @@ export function renderRtf(source: string): Root {
     }
     if (char === '}') {
       flushRun()
+      fallback = 0
       style = stack.pop() ?? style
       groupStart = false
       i++
@@ -179,7 +181,7 @@ export function renderRtf(source: string): Root {
     }
     if (char !== '\\') {
       groupStart = false
-      if (pending.skip > 0) pending.skip--
+      if (fallback > 0) fallback--
       else text(char)
       i++
       continue
@@ -201,7 +203,7 @@ export function renderRtf(source: string): Root {
       const code = Number.parseInt(source.slice(i + 1, i + 3), 16)
       i += 3
       groupStart = false
-      if (pending.skip > 0) pending.skip--
+      if (fallback > 0) fallback--
       else if (!Number.isNaN(code)) {
         text(code < 0x80 ? String.fromCharCode(code) : decoder.decode(Uint8Array.of(code)))
       }
@@ -211,10 +213,10 @@ export function renderRtf(source: string): Root {
       i++
       groupStart = false
       if (next === '\\' || next === '{' || next === '}') {
-        if (pending.skip > 0) pending.skip--
+        if (fallback > 0) fallback--
         else text(next)
-      } else if (next === '~') text(' ')
-      else if (next === '_') text('‑')
+      } else if (next === '~') text('\u00a0')
+      else if (next === '_') text('\u2011')
       else if (next === '\n' || next === '\r') endParagraph()
       continue
     }
@@ -273,9 +275,9 @@ export function renderRtf(source: string): Root {
         break
       case 'u':
         if (parameter !== null) {
-          if (pending.skip > 0) pending.skip--
-          else text(String.fromCharCode(parameter < 0 ? parameter + 65536 : parameter))
-          pending.skip = style.uc
+          const code = parameter < 0 ? parameter + 65536 : parameter
+          if (fallback === 0) text(String.fromCharCode(code))
+          fallback = style.uc
         }
         break
       case 'ansicpg':
@@ -286,11 +288,17 @@ export function renderRtf(source: string): Root {
         i += Math.max(0, parameter ?? 0)
         break
       default:
-        if (word in ALIGN) align = ALIGN[word]!
-        else if (word in SYMBOLS) text(SYMBOLS[word]!)
+        align = ALIGN.get(word) ?? align
+        text(SYMBOLS.get(word) ?? '')
     }
   }
 
   if (run !== '' || inline.length > 0) endParagraph()
-  return { type: 'root', children: blocks }
+  const line = source.split('\n').length
+  const end = { line, column: n - source.lastIndexOf('\n') }
+  return {
+    type: 'root',
+    children: blocks,
+    position: { start: { line: 1, column: 1 }, end },
+  }
 }

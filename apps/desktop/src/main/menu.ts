@@ -1,75 +1,120 @@
-import { IpcChannel, type MenuCommand } from '@co-write/shared'
-import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import {
+  COMMANDS,
+  FORMAT_COMMANDS,
+  MENUS,
+  type CommandSpec,
+  type MenuCommand,
+  type MenuName,
+  type RecentFolder,
+} from '@co-write/shared'
+import type { MenuItemConstructorOptions } from 'electron'
 
-const send = (command: MenuCommand) => () => {
-  BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command)
+type Item = MenuItemConstructorOptions
+type Send = (command: MenuCommand) => void
+
+const title = (menu: MenuName): string => `${menu[0]!.toUpperCase()}${menu.slice(1)}`
+
+/** What Electron does by itself, placed after the catalog group it is keyed by. */
+const NATIVE: Partial<Record<MenuName, Readonly<Record<string, readonly Item[][]>>>> = {
+  file: { close: [[{ role: 'quit' }]] },
+  edit: {
+    history: [
+      [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'delete' }],
+      [{ role: 'selectAll' }],
+    ],
+  },
+  view: {
+    columns: [
+      // Ctrl+0 makes a paragraph, next to Ctrl+1 for a heading.
+      [{ role: 'resetZoom', accelerator: 'Ctrl+Shift+0' }, { role: 'zoomIn' }, { role: 'zoomOut' }],
+      [{ role: 'togglefullscreen' }],
+    ],
+  },
 }
 
-/** Native menus. Items that act on the document are forwarded to the focused renderer. */
-export function installMenu(isDev: boolean): void {
-  const template: MenuItemConstructorOptions[] = [
-    {
-      label: 'File',
-      submenu: [
-        { label: 'Open Folder…', accelerator: 'Ctrl+O', click: send('open-folder') },
-        { label: 'New File…', accelerator: 'Ctrl+N', click: send('new-file') },
-        { type: 'separator' },
-        { label: 'Save', accelerator: 'Ctrl+S', click: send('save') },
-        { label: 'Close Tab', accelerator: 'Ctrl+W', click: send('close-tab') },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    },
-    {
-      label: 'Edit',
-      submenu: [
-        // Shortcuts only shown: the editor's keymap (and text fields natively) handle the keys.
-        { label: 'Undo', accelerator: 'Ctrl+Z', registerAccelerator: false, click: send('undo') },
-        {
-          label: 'Redo',
-          accelerator: 'Ctrl+Shift+Z',
-          registerAccelerator: false,
-          click: send('redo'),
-        },
-        { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'delete' },
-        { type: 'separator' },
-        { role: 'selectAll' },
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        { label: 'Toggle Files', accelerator: 'Ctrl+B', click: send('toggle-files') },
-        { label: 'Toggle Source', accelerator: 'Ctrl+Shift+E', click: send('toggle-source') },
-        {
-          label: 'Toggle Preview',
-          accelerator: 'Ctrl+Shift+V',
-          click: send('toggle-preview'),
-        },
-        { type: 'separator' },
-        { label: 'Next Tab', accelerator: 'Ctrl+PageDown', click: send('next-tab') },
-        { label: 'Previous Tab', accelerator: 'Ctrl+PageUp', click: send('previous-tab') },
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-        ...(isDev ? [{ role: 'toggleDevTools' as const }] : []),
-      ],
-    },
-    {
-      label: 'Window',
-      // Not the `windowMenu` role: its Close item would take Ctrl+W, which closes the tab here.
-      submenu: [
-        { role: 'minimize' },
-        { label: 'Close Window', accelerator: 'Ctrl+Shift+W', role: 'close' },
-      ],
-    },
-  ]
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+/** Ctrl+W closes the file, so the window menu is spelled out instead of `role: 'windowMenu'`. */
+const WINDOW: Item[] = [
+  { role: 'minimize' },
+  { role: 'close', label: 'Close Window', accelerator: 'Ctrl+Shift+W' },
+]
+
+/** `groups` flattened into one menu, with a separator between groups. */
+export const separated = (groups: readonly (readonly Item[])[]): Item[] =>
+  groups
+    .filter((group) => group.length > 0)
+    .flatMap((group, index) => (index > 0 ? [{ type: 'separator' }, ...group] : group))
+
+function commandGroups(menu: MenuName, send: Send, more: Item = {}): Map<string, Item[]> {
+  const groups = new Map<string, Item[]>()
+  for (const command of COMMANDS as readonly (CommandSpec & { id: MenuCommand })[]) {
+    if (command.menu !== menu) continue
+    const { id, label, group, submenu, accelerator, registerAccelerator } = command
+    const item: Item = {
+      id,
+      label,
+      ...(accelerator && { accelerator }),
+      ...(registerAccelerator === false && { registerAccelerator }),
+      click: () => send(id),
+      ...more,
+    }
+    const items = groups.get(group) ?? []
+    groups.set(group, items)
+    const parent = items.find((other) => submenu && other.label === submenu)
+    if (parent) (parent.submenu as Item[]).push(item)
+    else items.push(submenu ? { label: submenu, submenu: [item] } : item)
+  }
+  return groups
+}
+
+/** The catalog's items for one menu, for use in another one (the context menu). */
+export const commandItems = (menu: MenuName, send: Send): Item[] =>
+  separated([...commandGroups(menu, send).values()])
+
+/**
+ * Whether the menu bar offers the formats. It is one for all windows, so this is up to the
+ * document of the one that has the focus.
+ */
+export function enableFormats(
+  menu: { getMenuItemById(id: string): { enabled: boolean } | null } | null,
+  on: boolean,
+): void {
+  for (const { id } of FORMAT_COMMANDS) {
+    const item = menu?.getMenuItemById(id)
+    if (item) item.enabled = on
+  }
+}
+
+const recentMenu = (recent: readonly RecentFolder[], open: (id: string) => void): Item => ({
+  label: 'Open Recent',
+  submenu:
+    recent.length > 0
+      ? recent.map(({ id, path }) => ({
+          label: path.replaceAll('&', '&&'), // a single one underlines the letter after it
+          click: () => open(id),
+        }))
+      : [{ label: 'No Recent Folders', enabled: false }],
+})
+
+export interface MenuOptions {
+  readonly isDev: boolean
+  /** Forwards a command to the renderer. */
+  readonly send: Send
+  readonly recent: readonly RecentFolder[]
+  readonly openRecent: (id: string) => void
+}
+
+/** The native menus, built from the command catalog. */
+export function menuTemplate({ isDev, send, recent, openRecent }: MenuOptions): Item[] {
+  return MENUS.flatMap((menu) => {
+    // See `enableFormats`.
+    const more = menu === 'format' ? { enabled: false } : {}
+    const groups = [...commandGroups(menu, send, more)].flatMap(([name, items]) => [
+      menu === 'file' && name === 'open' ? [...items, recentMenu(recent, openRecent)] : items,
+      ...(NATIVE[menu]?.[name] ?? []),
+    ])
+    if (menu === 'window') groups.push(WINDOW)
+    if (menu === 'view' && isDev) groups.push([{ role: 'toggleDevTools' }])
+    const submenu = separated(groups)
+    return submenu.length > 0 ? [{ label: title(menu), submenu }] : []
+  })
 }

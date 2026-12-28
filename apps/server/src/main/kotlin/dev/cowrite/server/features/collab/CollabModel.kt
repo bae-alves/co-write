@@ -35,3 +35,14 @@ data class RoomState(
     val peers: Map<Long, PeerState> = emptyMap(),
     val awareness: Map<Long, AwarenessEntry> = emptyMap(),
 )
+
+/**
+ * Close codes. Those in 4400–4499 tell y-websocket not to reconnect (mirrors @co-write/shared);
+ * the others make it reconnect, and the new connection gets the user's new role.
+ */
+object CollabCloseCode {
+    const val ROLE_CHANGED: Short = 4000
+    const val UNAUTHENTICATED: Short = 4401
+    const val FORBIDDEN: Short = 4403
+    const val NOT_FOUND: Short = 4404
+}

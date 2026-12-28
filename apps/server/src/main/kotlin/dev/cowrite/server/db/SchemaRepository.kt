@@ -11,7 +11,7 @@ class SchemaRepository(
     private val dataSource: DataSource,
 ) {
     companion object {
-        val MIGRATIONS = listOf("V1__init.sql", "V2__key_accounts.sql", "V3__oauth.sql", "V4__ws_tickets.sql")
+        val MIGRATIONS = listOf("V1__init.sql", "V2__accounts.sql", "V3__trash.sql")
         private const val LOCK_KEY = 7_311_942L
     }
 
@@ -40,19 +40,12 @@ class SchemaRepository(
     ) {
         val sql =
             checkNotNull(javaClass.getResource("/db/$name")) { "Missing migration $name" }.readText()
-        connection.autoCommit = false
-        try {
+        connection.transaction {
             connection.createStatement().use { it.execute(sql) }
             connection.prepareStatement("INSERT INTO schema_migrations (name) VALUES (?)").use {
                 it.setString(1, name)
                 it.executeUpdate()
             }
-            connection.commit()
-        } catch (e: Exception) {
-            connection.rollback()
-            throw e
-        } finally {
-            connection.autoCommit = true
         }
     }
 }

@@ -3,92 +3,109 @@ import { createServerStatusIntents } from './intent'
 import { useServerStatus } from './model'
 import type { ServerStatusRepository } from './repository'
 
-const info = {
-  auth: 'accounts' as const,
-  oauth: [{ id: 'github', label: 'GitHub' }],
-  version: '1.2.3',
-}
+const URL = 'https://write.example.org'
+const accounts = { auth: 'accounts', oauth: [] } as const
 
-function setup(
-  health: ServerStatusRepository['health'],
-  overrides: Partial<ServerStatusRepository> = {},
-) {
-  const instanceKnown = vi.fn()
-  const repository: ServerStatusRepository = {
-    hasServer: () => true,
-    health,
-    instance: async () => info,
-    probe: vi.fn(async () => info),
-    setServer: vi.fn(async () => {}),
+function fakeRepository(overrides: Partial<ServerStatusRepository> = {}): ServerStatusRepository {
+  return {
+    load: async () => URL,
+    choose: vi.fn(async () => {}),
+    health: async () => ({ version: '1.2.3' }),
+    instance: async () => accounts,
+    cachedInstance: () => null,
+    cacheInstance: vi.fn(),
     ...overrides,
   }
-  const intents = createServerStatusIntents({
-    model: useServerStatus,
-    repository,
-    now: () => 42,
-    instanceKnown,
-  })
-  return { intents, repository, instanceKnown, state: () => useServerStatus.getState().state }
+}
+
+function setup(overrides: Partial<ServerStatusRepository> = {}) {
+  const repository = fakeRepository(overrides)
+  const intents = createServerStatusIntents({ model: useServerStatus, repository, now: () => 42 })
+  return { intents, repository, state: () => useServerStatus.getState().state }
 }
 
 beforeEach(() => {
   useServerStatus.setState(useServerStatus.getInitialState(), true)
 })
 
-describe('checkServer', () => {
-  it('goes online when the repository reports healthy', async () => {
-    const { intents, state } = setup(async () => ({ version: '1.2.3' }))
-    await intents.checkServer()
+describe('start', () => {
+  it('stays without a server until one is chosen', async () => {
+    const { intents, state } = setup({ load: async () => null })
+    await intents.start()
+    expect(state()).toEqual({ tag: 'none' })
+  })
+
+  it('goes online with the instance info, and remembers it', async () => {
+    const { intents, state, repository } = setup()
+    await intents.start()
     expect(state()).toEqual({
       tag: 'online',
+      url: URL,
+      instance: accounts,
       version: '1.2.3',
-      auth: 'accounts',
-      oauth: info.oauth,
+      checkedAt: 42,
+    })
+    expect(repository.cacheInstance).toHaveBeenCalledWith(URL, accounts)
+  })
+
+  it('goes offline with the reason, knowing the sign-in mode from last time', async () => {
+    const open = { auth: 'none', oauth: [] } as const
+    const { intents, state } = setup({
+      cachedInstance: () => open,
+      health: async () => {
+        throw new Error('boom')
+      },
+    })
+    await intents.start()
+    expect(state()).toEqual({
+      tag: 'offline',
+      url: URL,
+      instance: open,
+      reason: 'boom',
       checkedAt: 42,
     })
   })
 
-  it('goes offline with the failure reason', async () => {
-    const { intents, state } = setup(async () => {
-      throw new Error('boom')
+  it('treats a server without /api/instance as offline', async () => {
+    const { intents, state } = setup({
+      instance: async () => {
+        throw new Error('Not a co-write server')
+      },
     })
-    await intents.checkServer()
-    expect(state()).toEqual({ tag: 'offline', reason: 'boom', checkedAt: 42 })
+    await intents.start()
+    expect(state()).toMatchObject({ tag: 'offline', reason: 'Not a co-write server' })
   })
+})
 
-  it('shows checking while the request is in flight', async () => {
-    let finish!: () => void
-    const { intents, state } = setup(
-      () => new Promise((resolve) => (finish = () => resolve({ version: 'x' }))),
-    )
-    const pending = intents.checkServer()
-    expect(state().tag).toBe('checking')
-    finish()
-    await pending
-    expect(state().tag).toBe('online')
-  })
-
-  it('ignores a second request while one is in flight', async () => {
+describe('checkServer', () => {
+  it('shows checking while in flight and ignores a second request', async () => {
     let calls = 0
     let finish!: () => void
-    const { intents } = setup(() => {
-      calls += 1
-      return new Promise((resolve) => (finish = () => resolve({ version: 'x' })))
+    const { intents, state } = setup({
+      health: () => {
+        calls += 1
+        return new Promise((resolve) => (finish = () => resolve({ version: 'x' })))
+      },
     })
-    const first = intents.checkServer()
+    const first = intents.start()
+    await vi.waitFor(() => expect(calls).toBe(1))
+    expect(state().tag).toBe('checking')
     await intents.checkServer()
     finish()
     await first
     expect(calls).toBe(1)
+    expect(state().tag).toBe('online')
   })
 
   it('can re-check after going offline', async () => {
     let healthy = false
-    const { intents, state } = setup(async () => {
-      if (!healthy) throw new Error('down')
-      return { version: 'ok' }
+    const { intents, state } = setup({
+      health: async () => {
+        if (!healthy) throw new Error('down')
+        return { version: 'ok' }
+      },
     })
-    await intents.checkServer()
+    await intents.start()
     expect(state().tag).toBe('offline')
     healthy = true
     await intents.checkServer()
@@ -96,67 +113,24 @@ describe('checkServer', () => {
   })
 })
 
-describe('what the server is', () => {
-  it('tells the account whether there are accounts', async () => {
-    const { intents, instanceKnown } = setup(async () => ({ version: '1.2.3' }))
-    await intents.checkServer()
-    expect(instanceKnown).toHaveBeenCalledWith(info)
+describe('choose', () => {
+  it('stores a valid address as an origin', async () => {
+    const { intents, repository } = setup({ load: async () => null })
+    await intents.start()
+    expect(await intents.choose('192.168.1.5:8080/')).toBeNull()
+    expect(repository.choose).toHaveBeenCalledWith('https://192.168.1.5:8080')
   })
 
-  it('is offline when the server does not say what it is', async () => {
-    const { intents, state, instanceKnown } = setup(async () => ({ version: '1' }), {
-      instance: async () => {
-        throw new Error('This does not look like a co-write server')
-      },
-    })
-    await intents.checkServer()
-    expect(state()).toMatchObject({
-      tag: 'offline',
-      reason: 'This does not look like a co-write server',
-    })
-    expect(instanceKnown).not.toHaveBeenCalled()
+  it('explains an unusable address without storing it', async () => {
+    const { intents, repository } = setup()
+    expect(await intents.choose('ftp://x')).toMatch(/server address/)
+    expect(repository.choose).not.toHaveBeenCalled()
   })
 
-  it('works locally when no server is chosen', async () => {
-    const health = vi.fn(async () => ({ version: '1' }))
-    const { intents, state } = setup(health, { hasServer: () => false })
-    await intents.checkServer()
-    expect(state()).toEqual({ tag: 'unset' })
-    expect(health).not.toHaveBeenCalled()
-  })
-})
-
-describe('connect', () => {
-  it('asks the server what it is, then chooses it', async () => {
-    const { intents, repository } = setup(async () => ({ version: '1' }))
-    expect(await intents.connect('  https://write.example.com ')).toBeNull()
-    expect(repository.probe).toHaveBeenCalledWith('https://write.example.com')
-    expect(repository.setServer).toHaveBeenCalledWith('https://write.example.com')
-  })
-
-  it('does not choose a server that is not co-write, and says why', async () => {
-    const { intents, repository } = setup(async () => ({ version: '1' }), {
-      probe: async () => {
-        throw new Error(
-          "Error invoking remote method 'server:probe': Error: https://x.example does not look like a co-write server.",
-        )
-      },
-    })
-    expect(await intents.connect('https://x.example')).toBe(
-      'https://x.example does not look like a co-write server.',
-    )
-    expect(repository.setServer).not.toHaveBeenCalled()
-  })
-
-  it('needs an address', async () => {
-    const { intents, repository } = setup(async () => ({ version: '1' }))
-    expect(await intents.connect('  ')).toBe('Enter the server address.')
-    expect(repository.probe).not.toHaveBeenCalled()
-  })
-
-  it('can forget the server', async () => {
-    const { intents, repository } = setup(async () => ({ version: '1' }))
-    expect(await intents.disconnect()).toBeNull()
-    expect(repository.setServer).toHaveBeenCalledWith(null)
+  it('does nothing when the server stays the same', async () => {
+    const { intents, repository } = setup()
+    await intents.start()
+    expect(await intents.choose(`${URL}/`)).toBeNull()
+    expect(repository.choose).not.toHaveBeenCalled()
   })
 })

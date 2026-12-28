@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CredentialsSchema, type Credentials, type DocRef } from '@co-write/shared'
+import { CredentialsSchema, ServerUrlSchema, type Credentials, type DocRef } from '@co-write/shared'
 import { z } from 'zod'
 
 /**
@@ -32,12 +32,71 @@ export async function loadBytes(file: string): Promise<Uint8Array | null> {
 export async function storeBytes(file: string, bytes: Uint8Array, mode?: number): Promise<void> {
   await mkdir(join(file, '..'), { recursive: true })
   const temp = `${file}.${randomUUID()}.tmp`
-  await writeFile(temp, bytes, mode === undefined ? undefined : { mode })
+  await writeFile(temp, bytes, { mode })
   await rename(temp, file)
+}
+
+/** `from` becomes `to`, whatever was there. Without `from`, `to` is gone too. */
+export async function moveBytes(from: string, to: string): Promise<void> {
+  await removeFile(to)
+  await rename(from, to).catch((error: unknown) => {
+    if (!notFound(error)) throw error
+  })
 }
 
 export async function removeFile(file: string): Promise<void> {
   await rm(file, { force: true })
+}
+
+/** The chosen server, kept as `{ "url": origin }`; null when none was chosen or the file is unreadable. */
+/** A small JSON file; null if it is missing or doesn't hold what `schema` says. */
+async function loadJson<T>(file: string, schema: z.ZodType<T>): Promise<T | null> {
+  const bytes = await loadBytes(file)
+  if (!bytes) return null
+  try {
+    return schema.safeParse(JSON.parse(new TextDecoder().decode(bytes))).data ?? null
+  } catch {
+    return null
+  }
+}
+
+const storeJson = (file: string, value: unknown): Promise<void> =>
+  storeBytes(file, new TextEncoder().encode(JSON.stringify(value)))
+
+const ServerFileSchema = z.object({ url: ServerUrlSchema })
+
+export const loadServer = async (file: string): Promise<string | null> =>
+  (await loadJson(file, ServerFileSchema))?.url ?? null
+
+export async function storeServer(file: string, url: string | null): Promise<void> {
+  if (url === null) return removeFile(file)
+  await storeJson(file, { url })
+}
+
+const RemoteImagesFileSchema = z.object({ allowed: z.boolean() })
+
+/** Main's copy of the setting, which the first page's CSP already needs. */
+export const loadRemoteImages = async (file: string): Promise<boolean> =>
+  (await loadJson(file, RemoteImagesFileSchema))?.allowed ?? false
+
+export const storeRemoteImages = (file: string, allowed: boolean): Promise<void> =>
+  storeJson(file, { allowed })
+
+const RecentFileSchema = z.object({ folders: z.array(z.string()) })
+
+/** Absolute paths, the last opened first. */
+export const loadRecentFolders = async (file: string): Promise<readonly string[]> =>
+  (await loadJson(file, RecentFileSchema))?.folders ?? []
+
+export const storeRecentFolders = (file: string, folders: readonly string[]): Promise<void> =>
+  storeJson(file, { folders })
+
+/** Each server's session lives in its own file, so switching servers never mixes them up. */
+export function credentialsFile(dir: string, server: string): string {
+  return join(
+    dir,
+    `credentials-${createHash('sha256').update(server).digest('hex').slice(0, 16)}.bin`,
+  )
 }
 
 /** Encrypts with the OS keychain (Electron `safeStorage`) when available. */
@@ -47,54 +106,24 @@ export interface Cipher {
   decrypt(bytes: Uint8Array): string
 }
 
-/** One saved session per server, keyed by the server's origin: switching servers keeps the others. */
-const CredentialMapSchema = z.record(z.string(), CredentialsSchema)
-type CredentialMap = z.infer<typeof CredentialMapSchema>
-
-async function readCredentialMap(file: string, cipher: Cipher): Promise<CredentialMap> {
-  if (!cipher.available) return {}
+export async function loadCredentials(file: string, cipher: Cipher): Promise<Credentials | null> {
+  if (!cipher.available) return null
   const bytes = await loadBytes(file)
-  if (!bytes) return {}
+  if (!bytes) return null
   try {
-    const parsed = CredentialMapSchema.safeParse(JSON.parse(cipher.decrypt(bytes)))
-    return parsed.success ? parsed.data : {}
+    const parsed = CredentialsSchema.safeParse(JSON.parse(cipher.decrypt(bytes)))
+    return parsed.success ? parsed.data : null
   } catch {
-    return {}
+    return null
   }
-}
-
-async function writeCredentialMap(file: string, cipher: Cipher, map: CredentialMap): Promise<void> {
-  if (Object.keys(map).length === 0) return removeFile(file)
-  await storeBytes(file, cipher.encrypt(JSON.stringify(map)), 0o600)
-}
-
-export async function loadCredentials(
-  file: string,
-  cipher: Cipher,
-  origin: string,
-): Promise<Credentials | null> {
-  return (await readCredentialMap(file, cipher))[origin] ?? null
 }
 
 export async function storeCredentials(
   file: string,
   cipher: Cipher,
-  origin: string,
   credentials: Credentials,
 ): Promise<void> {
   // Without an OS keychain the token stays in memory only; never write it in plain text.
   if (!cipher.available) return
-  const map = await readCredentialMap(file, cipher)
-  await writeCredentialMap(file, cipher, { ...map, [origin]: credentials })
-}
-
-export async function clearCredentials(
-  file: string,
-  cipher: Cipher,
-  origin: string,
-): Promise<void> {
-  if (!cipher.available) return
-  const map = await readCredentialMap(file, cipher)
-  delete map[origin]
-  await writeCredentialMap(file, cipher, map)
+  await storeBytes(file, cipher.encrypt(JSON.stringify(credentials)))
 }

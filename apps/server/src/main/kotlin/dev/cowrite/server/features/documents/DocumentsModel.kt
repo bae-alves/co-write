@@ -19,9 +19,12 @@ enum class Role(
 data class Document(
     val id: String,
     val title: String,
-    val owner: String,
+    /** Null for documents created on an instance without accounts. */
+    val owner: String?,
     val role: Role,
     val updatedAt: Long,
+    /** When it went to the trash; null while it is not there. */
+    val deletedAt: Long? = null,
 )
 
 /** Whether a user may open a document, and how. */
@@ -45,6 +48,15 @@ sealed interface CreateResult {
     ) : CreateResult
 }
 
+/** Moving a document to the trash, or back out of it. */
+sealed interface TrashResult {
+    data object Done : TrashResult
+
+    data object NotFound : TrashResult
+
+    data object Forbidden : TrashResult
+}
+
 sealed interface InviteResult {
     data object Done : InviteResult
 
@@ -52,35 +64,10 @@ sealed interface InviteResult {
 
     data object Forbidden : InviteResult
 
+    /** No such user; when removing, also a user who is not a member. */
     data object UnknownUser : InviteResult
 
     data class Invalid(
         val reason: String,
     ) : InviteResult
-}
-
-sealed interface RemoveMemberResult {
-    data object Done : RemoveMemberResult
-
-    data object NotFound : RemoveMemberResult
-
-    data object Forbidden : RemoveMemberResult
-
-    data class Invalid(
-        val reason: String,
-    ) : RemoveMemberResult
-}
-
-sealed interface TransferResult {
-    data object Done : TransferResult
-
-    data object NotFound : TransferResult
-
-    data object Forbidden : TransferResult
-
-    data object UnknownUser : TransferResult
-
-    data class Invalid(
-        val reason: String,
-    ) : TransferResult
 }

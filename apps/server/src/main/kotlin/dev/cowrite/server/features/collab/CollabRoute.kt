@@ -1,10 +1,17 @@
 package dev.cowrite.server.features.collab
 
+import dev.cowrite.server.RateLimits
 import dev.cowrite.server.features.auth.AuthIntents
+import dev.cowrite.server.features.auth.ErrorResponse
+import dev.cowrite.server.features.auth.receiveOrBadRequest
+import dev.cowrite.server.features.auth.requireUser
 import dev.cowrite.server.features.documents.Access
 import dev.cowrite.server.features.documents.DocumentsIntents
-import dev.cowrite.server.features.tickets.TicketsIntents
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.plugins.ratelimit.rateLimit
+import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.post
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
@@ -14,42 +21,52 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import java.util.concurrent.atomic.AtomicLong
-
-/** Close codes in the 4400–4499 range tell y-websocket not to reconnect (mirrors @co-write/shared). */
-object CollabCloseCode {
-    const val UNAUTHENTICATED: Short = 4401
-    const val FORBIDDEN: Short = 4403
-    const val NOT_FOUND: Short = 4404
-
-    /** Not in the no-reconnect range: the client reconnects and is authorised again, with its new role. */
-    const val ROLE_CHANGED: Short = 4001
-}
 
 /** Frames queued for one slow client before it is disconnected. */
 private const val OUTBOX_CAPACITY = 4096
 
 private val peerIds = AtomicLong()
 
+@Serializable
+data class TicketRequest(
+    val documentId: String,
+)
+
+@Serializable
+data class TicketResponse(
+    val ticket: String,
+    /** The caller's role on the document right now (it may have changed since the list was fetched). */
+    val role: String,
+)
+
 /**
- * `/ws/docs/{id}?ticket=…`: redeems the single-use ticket (an `AUTH=none` instance needs none),
- * checks the caller's role, then hands frames to the room. Outgoing frames go through a bounded
- * queue so one slow client never stalls a room.
+ * `POST /api/ws-ticket` hands out a single-use ticket for one document; `/ws/docs/{id}?ticket=…`
+ * redeems it, checks the caller's role, then hands frames to the room. The session token never
+ * appears in a URL. Outgoing frames go through a bounded queue so one slow client never stalls a
+ * room. Without accounts (`AUTH=none`) no ticket is needed.
  */
 fun Route.collabRoutes(
     collab: CollabIntents,
     documents: DocumentsIntents,
     auth: AuthIntents,
-    tickets: TicketsIntents,
 ) {
+    rateLimit(RateLimits.TICKETS) {
+        post("/api/ws-ticket") {
+            val user = call.requireUser(auth) ?: return@post
+            val body = call.receiveOrBadRequest<TicketRequest>() ?: return@post
+            when (val access = documents.access(user, body.documentId)) {
+                is Access.Granted -> call.respond(TicketResponse(auth.issueTicket(user, body.documentId), access.role.wire))
+                Access.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("No such document."))
+                Access.Forbidden -> call.respond(HttpStatusCode.Forbidden, ErrorResponse("No access."))
+            }
+        }
+    }
+
     webSocket("/ws/docs/{id}") {
         val documentId = call.parameters["id"].orEmpty()
-        val user =
-            if (auth.isOpen) {
-                auth.openUser()
-            } else {
-                tickets.redeem(call.request.queryParameters["ticket"], documentId)
-            }
+        val user = auth.redeemTicket(call.request.queryParameters["ticket"], documentId)
         if (user == null) return@webSocket close(CloseReason(CollabCloseCode.UNAUTHENTICATED, "Sign in again."))
         val role =
             when (val access = documents.access(user, documentId)) {
@@ -63,12 +80,13 @@ fun Route.collabRoutes(
         val peer =
             object : Peer {
                 override val id = peerIds.incrementAndGet()
-                override val userId: Long? = if (auth.isOpen) null else user.id
+                override val userId = user.id
 
                 override fun close(
                     code: Short,
                     reason: String,
                 ) {
+                    outbox.close()
                     launch { close(CloseReason(code, reason)) }
                 }
 

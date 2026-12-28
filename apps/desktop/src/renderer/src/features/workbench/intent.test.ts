@@ -1,21 +1,20 @@
+import { columnsOf } from '@co-write/shared'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { capabilitiesOf, fileKindOf, type Capabilities } from '@co-write/shared'
-import { createWorkbenchIntents, effectiveColumns, lockOf } from './intent'
-import { useWorkbench } from './model'
+import { createWorkbenchIntents, lockOf, shownColumns } from './intent'
+import { useWorkbench, type Column } from './model'
 import type { ColumnPrefs, WorkbenchRepository } from './repository'
 
-const caps = (name: string): Capabilities => capabilitiesOf(fileKindOf(name)!)
-
-function setup(
-  saved: Partial<ColumnPrefs> | null = null,
-  capabilities?: () => Capabilities | null,
-) {
+function setup(saved: Partial<ColumnPrefs> | null = null, has = columnsOf(null)) {
   const stored: ColumnPrefs[] = []
   const repository: WorkbenchRepository = {
     loadColumns: () => saved,
     storeColumns: (columns) => stored.push(columns),
   }
-  const intents = createWorkbenchIntents({ model: useWorkbench, repository, capabilities })
+  const intents = createWorkbenchIntents({
+    model: useWorkbench,
+    repository,
+    openColumns: () => has,
+  })
   return { intents, stored, state: () => useWorkbench.getState().state }
 }
 
@@ -30,6 +29,7 @@ describe('workbench intents', () => {
     expect(state()).toEqual({
       tag: 'ready',
       columns: { files: true, source: true, preview: true },
+      sidebar: 'files',
       dialog: null,
     })
   })
@@ -52,11 +52,27 @@ describe('workbench intents', () => {
     ])
   })
 
+  it('shows another view of the sidebar, and the column it is in', () => {
+    const { intents, state, stored } = setup({ files: false })
+    intents.showSidebar('search')
+    expect(state()).toMatchObject({ sidebar: 'search', columns: { files: true } })
+    expect(stored).toEqual([{ files: true, source: true, preview: true }])
+    intents.showSidebar('outline')
+    intents.toggle('files')
+    expect(state()).toMatchObject({ sidebar: 'outline', columns: { files: false } })
+    intents.openDialog('settings')
+    intents.toggle('files')
+    expect(state()).toMatchObject({ sidebar: 'outline', columns: { files: true } })
+    expect(stored).toHaveLength(3)
+  })
+
   it('can hide a column for this window only', () => {
     const { intents, state, stored } = setup()
     intents.setVisible('files', false, { remember: false })
     expect(state()).toMatchObject({ columns: { files: false } })
     expect(stored).toEqual([])
+    intents.toggle('preview')
+    expect(stored).toEqual([{ files: true, source: true, preview: false }])
   })
 
   it('never hides both source and preview', () => {
@@ -99,6 +115,19 @@ describe('workbench intents', () => {
     expect(state()).toMatchObject({ dialog: null })
   })
 
+  it('knows which file a dialog is about, also while it is busy or has failed', async () => {
+    const { intents, state } = setup()
+    intents.openDialog('rename', 'docs/a.md')
+    expect(state()).toMatchObject({ dialog: { kind: 'rename', path: 'docs/a.md' } })
+    await intents.submitDialog(async () => {
+      expect(state()).toMatchObject({ dialog: { path: 'docs/a.md', busy: true } })
+      return 'exists'
+    })
+    expect(state()).toMatchObject({ dialog: { path: 'docs/a.md', error: 'exists' } })
+    intents.openDialog('new-file')
+    expect(state()).toMatchObject({ dialog: { path: null } })
+  })
+
   it('closes a dialog whose action succeeds', async () => {
     const { intents, state } = setup()
     intents.openDialog('new-file')
@@ -108,17 +137,6 @@ describe('workbench intents', () => {
     finish(null)
     await pending
     expect(state()).toMatchObject({ dialog: null })
-  })
-
-  it('keeps a dialog open with a notice when its action worked but is not done', async () => {
-    const { intents, state } = setup()
-    intents.openDialog('sign-in')
-    await intents.submitDialog(async () => ({ notice: 'Public key copied.' }))
-    expect(state()).toMatchObject({
-      dialog: { kind: 'sign-in', busy: false, error: null, notice: 'Public key copied.' },
-    })
-    await intents.submitDialog(async () => 'Nope')
-    expect(state()).toMatchObject({ dialog: { error: 'Nope', notice: null } })
   })
 
   it('keeps a dialog open with the error when its action fails', async () => {
@@ -135,57 +153,43 @@ describe('workbench intents', () => {
   })
 })
 
-describe('columns per file type', () => {
-  const all = { files: true, source: true, preview: true }
-
-  it('shows only the columns a file has', () => {
-    expect(effectiveColumns(all, caps('a.md'))).toEqual(all)
-    expect(effectiveColumns(all, caps('a.json'))).toEqual({
-      files: true,
-      source: true,
-      preview: false,
-    })
-    expect(effectiveColumns(all, caps('a.pdf'))).toEqual({
-      files: true,
-      source: false,
-      preview: true,
-    })
-    expect(effectiveColumns(all, null)).toEqual(all)
+describe('a file without a preview', () => {
+  const text = columnsOf('text')
+  const columns = (files: boolean, source: boolean, preview: boolean) => ({
+    files,
+    source,
+    preview,
   })
 
-  it('falls back to the file’s own column when the user’s choice leaves nothing', () => {
-    expect(effectiveColumns({ ...all, source: false }, caps('a.json'))).toEqual({
-      files: true,
-      source: true,
-      preview: false,
-    })
-    expect(effectiveColumns({ ...all, preview: false }, caps('a.pdf'))).toEqual({
-      files: true,
-      source: false,
-      preview: true,
-    })
+  it.each([
+    [columns(true, true, true), columns(true, true, false)],
+    [columns(false, true, false), columns(false, true, false)],
+    // All it has, if it has nothing of what the user wants.
+    [columns(false, false, true), columns(false, true, false)],
+  ])('shows of %j only %j', (wanted, shown) => {
+    expect(shownColumns(wanted, text)).toEqual(shown)
+    expect(shownColumns(wanted, columnsOf('markdown'))).toEqual(wanted)
   })
 
-  it('says why a toggle does nothing', () => {
-    expect(lockOf(all, caps('a.json'), 'preview')).toBe('unavailable')
-    expect(lockOf(all, caps('a.json'), 'source')).toBe('last')
-    expect(lockOf(all, caps('a.pdf'), 'source')).toBe('unavailable')
-    expect(lockOf(all, caps('a.md'), 'source')).toBeNull()
-    expect(lockOf(all, caps('a.json'), 'files')).toBeNull()
+  it.each<[Column, ReturnType<typeof lockOf>]>([
+    ['files', null],
+    ['source', 'only'],
+    ['preview', 'missing'],
+  ])('%s: %s', (column, lock) => {
+    expect(lockOf(columns(true, true, true), text, column)).toBe(lock)
+    expect(lockOf(columns(true, true, true), columnsOf('markdown'), column)).toBeNull()
   })
 
-  it('leaves the remembered layout alone when the file has no such column', () => {
-    const { intents, state, stored } = setup(null, () => caps('a.pdf'))
+  it('leaves the layout of other files as it was', () => {
+    const { intents, state, stored } = setup({ source: false }, text)
+    intents.load()
+    expect(intents.shows('source')).toBe(true)
+    expect(intents.shows('preview')).toBe(false)
+    intents.toggle('preview')
     intents.toggle('source')
-    expect(state()).toMatchObject({ columns: { source: true, preview: true } })
+    expect(state()).toMatchObject({ columns: { source: false, preview: true } })
     expect(stored).toEqual([])
     intents.toggle('files')
-    expect(state()).toMatchObject({ columns: { files: false } })
-  })
-
-  it('toggles what the file has, relative to what is showing', () => {
-    const { intents, state } = setup({ preview: false }, () => caps('a.md'))
-    intents.toggle('preview')
-    expect(state()).toMatchObject({ columns: { source: true, preview: true } })
+    expect(state()).toMatchObject({ columns: { files: false, source: false, preview: true } })
   })
 })

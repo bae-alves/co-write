@@ -1,8 +1,16 @@
-import { COLLAB_PATH, CollabCloseCode, type DocRef, type TicketResponse } from '@co-write/shared'
+import {
+  COLLAB_PATH,
+  type DocRef,
+  type OpenedFile,
+  type Role,
+  type WsTicketRequest,
+  type WsTicketResponse,
+} from '@co-write/shared'
 import { Awareness } from 'y-protocols/awareness'
 import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
-import { ApiError, apiRequest, desktopApi, serverUrl } from '@/server/repository'
+import { endedAs, withPlainEndings } from '@/kit/line-endings'
+import { ApiError, apiRequest, desktopApi, requireApi, serverUrl } from '@/server/repository'
 
 /** What CodeMirror binds to. The Y.Doc itself never leaves this file. */
 export interface Binding {
@@ -29,6 +37,8 @@ interface BaseSession {
   onTextChange(listener: (text: string) => void): () => void
   /** Replaces the whole text in one transaction that undo does not track. */
   replaceText(text: string): void
+  /** Writes what is not persisted yet. */
+  flush(): Promise<void>
   /** Stops syncing and flushes the locally persisted state. */
   close(): Promise<void>
 }
@@ -36,12 +46,27 @@ interface BaseSession {
 export interface LocalSession extends BaseSession {
   readonly kind: 'local'
   readonly path: string
-  /** The file content as last read from or written to disk. */
+  /** The file content as last read from or written to disk, with the line endings it has there. */
   baseText(): string
+  /** Whether saving would change the file. */
+  isDirty(): boolean
   save(): Promise<void>
+  /** Saves only if the file still reads `baseText`; false if it does not. */
+  saveUnchanged(): Promise<boolean>
+  /** Asks where to save the text and writes it there; this session stays with its own file. */
+  saveAs(): Promise<OpenedFile | null>
   readDisk(): Promise<string>
   /** Adopts `text` as both the content and the new on-disk base. */
   reload(text: string): void
+  /** Like `reload`, but as an edit that can be undone. */
+  revert(text: string): void
+}
+
+/** What a shared document is made of. */
+export interface SharedFile {
+  readonly text: string
+  /** With its extension, which tells what it is. Null for Markdown, as any other document is. */
+  readonly name: string | null
 }
 
 export interface RemoteSession extends BaseSession {
@@ -49,34 +74,34 @@ export interface RemoteSession extends BaseSession {
   readonly docId: string
   onStatus(listener: (status: ConnectionStatus) => void): () => void
   onSynced(listener: () => void): () => void
+  /** The name of the file it was made of, if that was not Markdown. Syncs along with the text. */
+  fileName(): string | null
+  onFileName(listener: () => void): () => void
+  /** Makes this document, which is empty, out of a file. */
+  fill(file: SharedFile): void
   /** The server ended the session for good (4401/4403/4404); no reconnect follows. */
   onClosed(listener: (code: number, reason: string) => void): () => void
   onPeers(listener: (peers: readonly Peer[]) => void): () => void
-}
-
-/** A file that is only shown (PDF): its bytes, re-read when it changes on disk. */
-export interface ViewSession {
-  readonly kind: 'view'
-  readonly path: string
-  bytes(): Uint8Array
-  /** Reads the file again and returns the new bytes. */
-  reload(): Promise<Uint8Array>
-  close(): Promise<void>
+  /** The server told us our role on (re)connecting; it can change while the document is open. */
+  onRole(listener: (role: Role) => void): () => void
 }
 
 export interface DocumentRepository {
   openLocal(path: string, user: UserInfo): Promise<LocalSession>
-  openView(path: string): Promise<ViewSession>
-  /** `token` is null on an open instance (no accounts), where no ticket is needed. */
+  /** `token` is null on servers without accounts. */
   openRemote(docId: string, token: string | null, user: UserInfo): Promise<RemoteSession>
 }
 
-/** Transaction origins. Only edits made through CodeMirror are undoable. */
+/** Transaction origins. Only edits made through CodeMirror and reverting are undoable. */
 const DISK = Symbol('disk')
+const REVERT = Symbol('revert')
 const PERSISTENCE = Symbol('persistence')
 const PERSIST_DELAY_MS = 400
 
-/** The document text and, for local files, the on-disk base the draft was started from. */
+/**
+ * The document text and what else there is to know: for local files `base`, the content on disk that
+ * the draft was started from; for shared documents `file`, the name of the file they were made of.
+ */
 const TEXT = 'content'
 const META = 'meta'
 
@@ -89,7 +114,7 @@ function newBinding(doc: Y.Doc, user: UserInfo): Binding {
   })
   const ytext = doc.getText(TEXT)
   // Tracked origins are added by the CodeMirror binding (y-codemirror.next).
-  const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set() })
+  const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set([REVERT]) })
   return { ytext, awareness, undoManager }
 }
 
@@ -119,6 +144,7 @@ function persistDoc(doc: Y.Doc, ref: DocRef) {
       if (state) Y.applyUpdate(doc, state, PERSISTENCE)
       return Boolean(state)
     },
+    flush,
     close: async () => {
       doc.off('update', onUpdate)
       await flush()
@@ -126,7 +152,11 @@ function persistDoc(doc: Y.Doc, ref: DocRef) {
   }
 }
 
-function baseSession(doc: Y.Doc, binding: Binding, persistence: { close(): Promise<void> }) {
+function baseSession(
+  doc: Y.Doc,
+  binding: Binding,
+  persistence: Pick<BaseSession, 'flush' | 'close'>,
+) {
   return {
     binding,
     text: () => binding.ytext.toString(),
@@ -141,6 +171,7 @@ function baseSession(doc: Y.Doc, binding: Binding, persistence: { close(): Promi
         binding.ytext.insert(0, text)
       }, DISK)
     },
+    flush: persistence.flush,
     async close() {
       binding.awareness.setLocalState(null)
       binding.awareness.destroy()
@@ -151,178 +182,149 @@ function baseSession(doc: Y.Doc, binding: Binding, persistence: { close(): Promi
   }
 }
 
-function requireApi() {
-  const api = desktopApi()
-  if (!api) throw new Error('Local files need the desktop app')
-  return api
-}
-
-/** What `connectWithTickets` needs from a y-websocket provider (and what a test can fake). */
-export interface TicketedProvider {
-  params: Record<string, string>
-  shouldConnect: boolean
-  connect(): void
-  on(event: string, handler: (...args: never[]) => void): void
-  off(event: string, handler: (...args: never[]) => void): void
-  emit(event: string, args: unknown[]): void
-}
-
-const TERMINAL_STATUS: Record<number, number> = {
-  401: CollabCloseCode.unauthenticated,
-  403: CollabCloseCode.forbidden,
-  404: CollabCloseCode.notFound,
-}
+/** A ticket refused with these statuses means the same as the socket closing with these codes. */
+const REFUSED: Record<number, number> = { 401: 4401, 403: 4403, 404: 4404 }
 
 /**
- * Connects a provider with a fresh single-use ticket every time (the session token never goes in
- * a URL), and reconnects by itself the same way after a drop. y-websocket reconnects on its own
- * with the URL it had, whose ticket is spent by then, so this takes over: it switches y-websocket's
- * own reconnecting off and connects again once it has a new ticket, backing off between attempts.
- *
- * Close codes 4400–4499 (and a ticket refused with 401/403/404) are final: the provider emits
- * `closed` and nothing reconnects. Any other close, including a role change, reconnects.
+ * A WebSocket that first trades the session for a single-use ticket, then connects with it.
+ * y-websocket constructs one per (re)connect, so each attempt gets a fresh ticket, and the token
+ * itself never appears in a URL. A refused ticket closes the socket like the server would.
  */
-export function connectWithTickets(
-  provider: TicketedProvider,
-  getTicket: () => Promise<string | null>,
-  { maxBackoffMs = 10_000 }: { maxBackoffMs?: number } = {},
-): { stop(): void } {
-  let stopped = false
-  let failures = 0
-  const backoff = () => Math.min(2 ** failures * 100, maxBackoffMs)
+export function ticketSocket(ticket: () => Promise<string>) {
+  return class TicketSocket {
+    readonly OPEN = WebSocket.OPEN
+    binaryType: BinaryType = 'arraybuffer'
+    onopen: ((event: Event) => void) | null = null
+    onmessage: ((event: MessageEvent) => void) | null = null
+    onclose: ((event: CloseEvent | { code: number; reason: string }) => void) | null = null
+    onerror: ((event: Event) => void) | null = null
+    private socket: WebSocket | null = null
+    private closed = false
 
-  const connect = async (afterFailure: boolean) => {
-    while (!stopped) {
-      if (afterFailure) await new Promise((resolve) => setTimeout(resolve, backoff()))
-      if (stopped) return
-      try {
-        const ticket = await getTicket()
-        if (stopped) return
-        provider.params = ticket ? { ticket } : {}
-        provider.connect()
-        return
-      } catch (error) {
-        const final = error instanceof ApiError ? TERMINAL_STATUS[error.status] : undefined
-        if (final !== undefined) {
-          provider.emit('closed', [{ code: final, reason: (error as Error).message }, provider])
-          return
-        }
-        provider.emit('status', [{ status: 'disconnected' }])
-        failures++
-        afterFailure = true
-      }
+    constructor(url: string) {
+      ticket().then(
+        (value) => {
+          if (this.closed) return
+          const socket = new WebSocket(
+            `${url}${url.includes('?') ? '&' : '?'}ticket=${encodeURIComponent(value)}`,
+          )
+          socket.binaryType = this.binaryType
+          socket.onopen = (event) => this.onopen?.(event)
+          socket.onmessage = (event) => this.onmessage?.(event)
+          socket.onclose = (event) => this.onclose?.(event)
+          socket.onerror = (event) => this.onerror?.(event)
+          this.socket = socket
+        },
+        (error: unknown) => {
+          if (this.closed) return
+          const code = (error instanceof ApiError && REFUSED[error.status]) || 1006
+          this.onclose?.({ code, reason: error instanceof Error ? error.message : '' })
+        },
+      )
     }
-  }
 
-  const onClose = (event: { code: number } | null) => {
-    if (stopped) return
-    failures++
-    provider.shouldConnect = false
-    if (event && event.code >= 4400 && event.code < 4500) return // final; y-websocket says `closed`
-    void connect(true)
-  }
-  const onSynced = (synced: boolean) => {
-    if (synced) failures = 0
-  }
-  provider.on('connection-close', onClose as never)
-  provider.on('sync', onSynced as never)
-  void connect(false)
+    get readyState(): number {
+      return this.socket?.readyState ?? WebSocket.CONNECTING
+    }
 
-  return {
-    stop() {
-      stopped = true
-      provider.off('connection-close', onClose as never)
-      provider.off('sync', onSynced as never)
-    },
+    send(data: Uint8Array): void {
+      this.socket?.send(data)
+    }
+
+    close(): void {
+      this.closed = true
+      this.socket?.close()
+    }
   }
 }
 
-export function createDocumentRepository(
-  serverUrl: () => string | null,
-  fetchTicket: (docId: string, token: string) => Promise<string> = async (docId, token) =>
-    (
-      await apiRequest<TicketResponse>('/api/ws-ticket', {
-        method: 'POST',
-        token,
-        body: { docId },
-      })
-    ).ticket,
-): DocumentRepository {
-  const wsBase = () => {
-    const url = serverUrl()
-    if (!url) throw new Error('No server chosen')
-    return new URL(COLLAB_PATH, url.replace(/^http/, 'ws')).href
-  }
-
+export function createDocumentRepository(server: () => string | null): DocumentRepository {
   return {
     async openLocal(path, user) {
-      const api = requireApi()
+      const api = requireApi('Local files need the desktop app')
       const disk = await api.readFile(path)
       const doc = new Y.Doc()
       const persistence = persistDoc(doc, { kind: 'local', path })
       await persistence.load()
       const meta = doc.getMap<string>(META)
-      // A saved draft only applies to the file content it was started from.
-      if (meta.get('base') !== disk) {
-        doc.transact(() => {
-          const ytext = doc.getText(TEXT)
-          ytext.delete(0, ytext.length)
-          ytext.insert(0, disk)
-          meta.set('base', disk)
-        }, DISK)
+      const baseText = () => meta.get('base') ?? ''
+      /** `baseText` as the editor would have it; asked for on every key. */
+      let plain = { of: '', text: '' }
+      const plainBaseText = () => {
+        const of = baseText()
+        if (plain.of !== of) plain = { of, text: withPlainEndings(of) }
+        return plain.text
       }
       const binding = newBinding(doc, user)
       const base = baseSession(doc, binding, persistence)
+      const adopt = (text: string, origin: symbol) =>
+        doc.transact(() => {
+          base.replaceText(withPlainEndings(text))
+          meta.set('base', text)
+        }, origin)
+      // A saved draft only applies to the file content it was started from.
+      if (meta.get('base') !== disk) adopt(disk, DISK)
+      else if (base.text().includes('\r')) base.replaceText(withPlainEndings(base.text()))
+      const content = () => endedAs(baseText(), base.text())
+      const write = async (over: string | null) => {
+        const written = content()
+        const saved = await api.saveFile(path, written, over)
+        if (saved) doc.transact(() => meta.set('base', written), DISK)
+        return saved
+      }
       return {
         ...base,
         kind: 'local',
         path,
-        baseText: () => meta.get('base') ?? '',
-        async save() {
-          const text = binding.ytext.toString()
-          await api.saveFile(path, text)
-          doc.transact(() => meta.set('base', text), DISK)
+        baseText,
+        isDirty: () => base.text() !== plainBaseText(),
+        save: async () => void (await write(null)),
+        saveUnchanged: () => write(baseText()),
+        async saveAs() {
+          await base.flush()
+          return api.saveFileAs(path, content())
         },
         readDisk: () => api.readFile(path),
-        reload(text) {
-          doc.transact(() => {
-            base.replaceText(text)
-            meta.set('base', text)
-          }, DISK)
+        reload: (text) => adopt(text, DISK),
+        revert(text) {
+          binding.undoManager.stopCapturing()
+          adopt(text, REVERT)
+          binding.undoManager.stopCapturing()
         },
-      }
-    },
-
-    async openView(path) {
-      const api = requireApi()
-      let bytes = await api.readBinary(path)
-      return {
-        kind: 'view',
-        path,
-        bytes: () => bytes,
-        async reload() {
-          bytes = await api.readBinary(path)
-          return bytes
-        },
-        close: async () => {},
       }
     },
 
     async openRemote(docId, token, user) {
+      const url = server()
+      if (!url) throw new Error('Choose a server first.')
+      const wsBase = new URL(COLLAB_PATH, url.replace(/^http/, 'ws')).href
       const doc = new Y.Doc()
       const persistence = persistDoc(doc, { kind: 'remote', docId })
       await persistence.load()
       const binding = newBinding(doc, user)
-      const provider = new WebsocketProvider(wsBase(), encodeURIComponent(docId), doc, {
+      const roles = new Set<(role: Role) => void>()
+      // Servers without accounts need no ticket.
+      const socket =
+        token === null
+          ? WebSocket
+          : ticketSocket(async () => {
+              const body: WsTicketRequest = { documentId: docId }
+              const answer = await apiRequest<WsTicketResponse>('/api/ws-ticket', {
+                method: 'POST',
+                token,
+                body,
+              })
+              roles.forEach((listener) => listener(answer.role))
+              return answer.ticket
+            })
+      const provider = new WebsocketProvider(wsBase, encodeURIComponent(docId), doc, {
+        WebSocketPolyfill: socket as typeof WebSocket,
         awareness: binding.awareness,
         disableBc: true,
         maxBackoffTime: 10_000,
-        connect: false,
       })
-      const tickets = connectWithTickets(provider as unknown as TicketedProvider, async () =>
-        token === null ? null : fetchTicket(docId, token),
-      )
       const base = baseSession(doc, binding, persistence)
+      const meta = doc.getMap(META)
 
       const peers = (): Peer[] =>
         [...binding.awareness.getStates()]
@@ -348,6 +350,20 @@ export function createDocumentRepository(
           provider.on('sync', handler)
           return () => provider.off('sync', handler)
         },
+        fileName() {
+          const name = meta.get('file') // from someone else, so it could be anything
+          return typeof name === 'string' ? name : null
+        },
+        onFileName(listener) {
+          meta.observe(listener)
+          return () => meta.unobserve(listener)
+        },
+        fill({ text, name }) {
+          doc.transact(() => {
+            base.replaceText(text)
+            if (name !== null) meta.set('file', name)
+          }, DISK)
+        },
         onClosed(listener) {
           const handler = ({ code, reason }: { code: number; reason: string }) =>
             listener(code, reason)
@@ -359,8 +375,11 @@ export function createDocumentRepository(
           binding.awareness.on('change', handler)
           return () => binding.awareness.off('change', handler)
         },
+        onRole(listener) {
+          roles.add(listener)
+          return () => roles.delete(listener)
+        },
         async close() {
-          tickets.stop()
           provider.destroy()
           await base.close()
         },

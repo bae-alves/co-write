@@ -16,7 +16,6 @@
     "electron.vite.config.ts",
     "vitest.config.ts",
     "vitest.e2e.config.ts",
-    "e2e/**/*",
     "src/main/**/*",
     "src/preload/**/*"
   ]

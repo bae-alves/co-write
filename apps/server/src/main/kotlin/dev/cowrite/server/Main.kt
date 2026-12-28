@@ -5,21 +5,17 @@ import com.zaxxer.hikari.HikariDataSource
 import dev.cowrite.server.db.SchemaRepository
 import dev.cowrite.server.features.auth.AuthIntents
 import dev.cowrite.server.features.auth.JdbcAuthRepository
-import dev.cowrite.server.features.collab.CollabCloseCode
 import dev.cowrite.server.features.collab.CollabIntents
 import dev.cowrite.server.features.collab.JdbcCollabRepository
 import dev.cowrite.server.features.documents.DocumentsIntents
 import dev.cowrite.server.features.documents.JdbcDocumentsRepository
 import dev.cowrite.server.features.health.HealthIntents
 import dev.cowrite.server.features.health.JdbcHealthRepository
-import dev.cowrite.server.features.instance.InstanceInfo
-import dev.cowrite.server.features.instance.InstanceIntents
-import dev.cowrite.server.features.instance.OAuthProviderInfo
-import dev.cowrite.server.features.oauth.HttpOAuthProviderRepository
+import dev.cowrite.server.features.instance.InstanceResponse
+import dev.cowrite.server.features.instance.ProviderResponse
+import dev.cowrite.server.features.oauth.HttpOAuthProvidersRepository
 import dev.cowrite.server.features.oauth.JdbcOAuthRepository
 import dev.cowrite.server.features.oauth.OAuthIntents
-import dev.cowrite.server.features.tickets.JdbcTicketsRepository
-import dev.cowrite.server.features.tickets.TicketsIntents
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import org.slf4j.LoggerFactory
@@ -30,12 +26,6 @@ private val log = LoggerFactory.getLogger("dev.cowrite.server")
 /** Composition root: the one place where concrete repositories are built and handed to intents. */
 fun main() {
     val config = AppConfig.fromEnv()
-    if (config.authMode == AuthMode.NONE) {
-        log.warn(
-            "AUTH=none: there are no accounts and every document is open to everyone who can reach this " +
-                "server. Do not expose it to the internet.",
-        )
-    }
 
     val dataSource =
         HikariDataSource(
@@ -64,44 +54,36 @@ fun main() {
         }
     }
 
+    if (!config.accounts) {
+        log.warn(
+            "AUTH=none: no accounts, everyone who can reach this server can read and edit every document. " +
+                "Never expose it publicly; keep it on a private network or VPN.",
+        )
+    }
     val collab = CollabIntents(JdbcCollabRepository(dataSource), compactAfter = config.compactAfter)
-    val open = config.authMode == AuthMode.NONE
-    val documents =
-        DocumentsIntents(
-            JdbcDocumentsRepository(dataSource),
-            open = open,
-            // A changed role or a removal takes effect now: close the member's sockets. A role change
-            // lets the client reconnect (and be authorised again); a removal does not.
-            onMemberChanged = { documentId, userId, removed ->
-                collab.disconnect(
-                    userId,
-                    if (removed) CollabCloseCode.FORBIDDEN else CollabCloseCode.ROLE_CHANGED,
-                    if (removed) "Removed from the document." else "Your role changed.",
-                    documentId,
-                )
-            },
-        )
-    val auth =
-        AuthIntents(
-            JdbcAuthRepository(dataSource),
-            mode = config.authMode,
-            onAccountDeleted = { user -> collab.disconnect(user.id, CollabCloseCode.UNAUTHENTICATED, "Account deleted.") },
-        )
+    val auth = AuthIntents(JdbcAuthRepository(dataSource), accounts = config.accounts, publicOrigin = config.publicOrigin, collab = collab)
+    // Without accounts there is no OAuth, and so no outbound traffic at all.
     val oauth =
-        config.oauth.takeIf { it.isNotEmpty() }?.let {
-            OAuthIntents(JdbcOAuthRepository(dataSource), HttpOAuthProviderRepository(it), auth)
+        if (!config.accounts || config.oauth.isEmpty()) {
+            null
+        } else {
+            if (config.publicOrigin == null) {
+                log.warn("OAuth providers are configured but PUBLIC_URL is not: they need it for their callback URL, so none is offered.")
+            }
+            val providers = HttpOAuthProvidersRepository()
+            OAuthIntents(JdbcOAuthRepository(dataSource), providers, auth, config.oauth, config.publicOrigin)
         }
     val dependencies =
         Dependencies(
-            health = HealthIntents(JdbcHealthRepository(dataSource), config.version),
             instance =
-                InstanceIntents(
-                    InstanceInfo(config.authMode, config.oauth.map { OAuthProviderInfo(it.id, it.label) }, config.version),
+                InstanceResponse(
+                    if (config.accounts) "accounts" else "none",
+                    oauth?.available.orEmpty().map { ProviderResponse(it.id, it.name) },
                 ),
+            health = HealthIntents(JdbcHealthRepository(dataSource), config.version),
             auth = auth,
-            documents = documents,
+            documents = DocumentsIntents(JdbcDocumentsRepository(dataSource), accounts = config.accounts, collab = collab),
             collab = collab,
-            tickets = TicketsIntents(JdbcTicketsRepository(dataSource), documents),
             oauth = oauth,
         )
 

@@ -2,17 +2,16 @@ package dev.cowrite.server.db
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
-import dev.cowrite.server.features.auth.CreateUserOutcome
 import dev.cowrite.server.features.auth.JdbcAuthRepository
-import dev.cowrite.server.features.auth.NewKey
-import dev.cowrite.server.features.auth.User
+import dev.cowrite.server.features.auth.RemovalResult
 import dev.cowrite.server.features.collab.JdbcCollabRepository
 import dev.cowrite.server.features.documents.JdbcDocumentsRepository
-import dev.cowrite.server.features.documents.Role
-import dev.cowrite.server.features.oauth.Flow
+import dev.cowrite.server.features.oauth.Attempt
 import dev.cowrite.server.features.oauth.JdbcOAuthRepository
-import dev.cowrite.server.features.oauth.OAuthIdentity
-import dev.cowrite.server.features.tickets.JdbcTicketsRepository
+import dev.cowrite.server.features.oauth.PendingCode
+import dev.cowrite.server.features.oauth.ProviderIdentity
+import dev.cowrite.server.features.documents.Role
+import dev.cowrite.server.kit.Ed25519
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -22,6 +21,7 @@ import org.junit.jupiter.api.TestInstance
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -64,144 +64,119 @@ class JdbcRepositoriesTest {
         SchemaRepository(dataSource).migrate()
     }
 
-    private fun key(seed: Int) = NewKey(byteArrayOf(seed.toByte(), 1, 2, 3), "SHA256:test$seed", "key $seed")
-
-    private suspend fun JdbcAuthRepository.user(
-        name: String,
-        key: NewKey? = null,
-    ): User = (createUser(name, key) as CreateUserOutcome.Created).user
-
     @Test
     fun `migrations run once`() {
         assertEquals(emptyList(), SchemaRepository(dataSource).migrate())
     }
 
+    private fun key(n: Int) = ByteArray(44) { n.toByte() }
+
     @Test
     fun `users, keys and sessions`() =
         runBlocking {
             val auth = JdbcAuthRepository(dataSource)
-            val created = auth.createUser("ana", key(1)) as CreateUserOutcome.Created
-            val ana = created.user
-            assertEquals(CreateUserOutcome.UsernameTaken, auth.createUser("ana", key(2)), "usernames are unique")
-            assertEquals(CreateUserOutcome.KeyTaken, auth.createUser("bo", key(1)), "a key belongs to one account")
-            assertNull(auth.findUser("bo"), "a failed sign-up leaves no half-made account")
+            val (ana, anaKey) = auth.createUser("ana", key(1), now = 0)!!
+            assertNull(auth.createUser("ana", key(2), now = 0), "usernames are unique")
             assertEquals(ana, auth.findUser("ana"))
-            assertEquals(1, auth.signInMethodCount(ana.id))
-
-            val second = auth.addKey(ana.id, key(3), now = 5_000)!!
-            assertNull(auth.addKey(ana.id, key(3), now = 5_000), "the same key twice")
-            assertEquals(listOf("key 1", "key 3"), auth.keysOf(ana.id).map { it.label })
-            assertEquals(5_000, second.createdAt)
-            assertEquals(2, auth.signInMethodCount(ana.id))
+            assertTrue(auth.keyInUse(key(1)))
+            assertEquals(anaKey, auth.findKey(ana.id, key(1)))
 
             val token = byteArrayOf(1, 2, 3)
-            auth.createSession(token, ana.id, second.id, expiresAt = 2_000)
+            auth.createSession(token, ana.id, anaKey, identityId = null, expiresAt = 2_000)
             assertEquals(ana, auth.findSession(token, now = 1_000))
             assertNull(auth.findSession(token, now = 3_000), "expired")
+            auth.deleteSession(token)
+            assertNull(auth.findSession(token, now = 1_000))
 
-            assertTrue(auth.removeKey(ana.id, second.id))
-            assertNull(auth.findSession(token, now = 1_000), "removing a key ends the sessions made with it")
-            assertTrue(auth.createUser("bo", null) is CreateUserOutcome.Created, "accounts without a key exist (OAuth)")
-
-            val other = byteArrayOf(9)
-            auth.createSession(other, ana.id, null, expiresAt = 2_000)
-            auth.deleteSession(other)
-            assertNull(auth.findSession(other, now = 1_000))
+            // A second key; removing it ends the sessions made with it, but the last key stays.
+            val second = auth.addKey(ana.id, key(2), now = 5)
+            assertEquals(listOf(anaKey, second.id), auth.listKeys(ana.id).map { it.id })
+            assertEquals(Ed25519.fingerprint(key(2)), auth.listKeys(ana.id).last().fingerprint)
+            auth.createSession(token, ana.id, second.id, identityId = null, expiresAt = 2_000)
+            assertEquals(RemovalResult.REMOVED, auth.removeKey(ana.id, second.id))
+            assertNull(auth.findSession(token, now = 1_000))
+            assertEquals(RemovalResult.LAST_SIGN_IN_METHOD, auth.removeKey(ana.id, anaKey))
+            val (bo, _) = auth.createUser("bo", key(3), now = 0)!!
+            assertEquals(RemovalResult.NOT_FOUND, auth.removeKey(bo.id, anaKey))
         }
 
     @Test
-    fun `challenges, tickets and OAuth codes are single use and expire`() =
-        runBlocking {
-            val auth = JdbcAuthRepository(dataSource)
-            val ana = auth.user("ana")
-            val docs = JdbcDocumentsRepository(dataSource)
-            docs.create("d1", "Plan", ana.id, now = 0)
-
-            val nonce = byteArrayOf(5)
-            auth.saveChallenge(nonce, expiresAt = 2_000, now = 1_000)
-            assertTrue(auth.consumeChallenge(nonce, now = 1_500))
-            assertTrue(!auth.consumeChallenge(nonce, now = 1_500), "single use")
-            auth.saveChallenge(nonce, expiresAt = 2_000, now = 1_000)
-            assertTrue(!auth.consumeChallenge(nonce, now = 2_500), "expired")
-
-            val tickets = JdbcTicketsRepository(dataSource)
-            val ticket = byteArrayOf(6)
-            tickets.save(ticket, ana.id, "d1", expiresAt = 2_000, now = 1_000)
-            assertNull(tickets.redeem(ticket, "other-doc", now = 1_500), "only for its own document")
-            assertNull(tickets.redeem(ticket, "d1", now = 1_500), "and that attempt spent it")
-            tickets.save(ticket, ana.id, "d1", expiresAt = 2_000, now = 1_000)
-            assertEquals(ana, tickets.redeem(ticket, "d1", now = 1_500))
-            assertNull(tickets.redeem(ticket, "d1", now = 1_500))
-
-            val oauth = JdbcOAuthRepository(dataSource)
-            val code = byteArrayOf(7)
-            oauth.saveCode(code, ana.id, "challenge", expiresAt = 2_000, now = 1_000)
-            assertEquals("challenge", oauth.consumeCode(code, now = 1_500)!!.codeChallenge)
-            assertNull(oauth.consumeCode(code, now = 1_500))
-
-            val state = byteArrayOf(8)
-            oauth.saveFlow(state, Flow("github", 45_000, "c", linkUserId = ana.id), expiresAt = 2_000, now = 1_000)
-            assertEquals(Flow("github", 45_000, "c", ana.id), oauth.consumeFlow(state, now = 1_500))
-            assertNull(oauth.consumeFlow(state, now = 1_500))
-            oauth.saveFlow(state, Flow("github", 45_000, "c", linkUserId = null), expiresAt = 2_000, now = 1_000)
-            assertNull(oauth.consumeFlow(state, now = 1_500)!!.linkUserId)
-
-            val intent = byteArrayOf(10)
-            oauth.saveLinkIntent(intent, ana.id, expiresAt = 2_000, now = 1_000)
-            assertEquals(ana.id, oauth.consumeLinkIntent(intent, now = 1_500))
-            assertNull(oauth.consumeLinkIntent(intent, now = 1_500))
-        }
-
-    @Test
-    fun `OAuth identities link to one account and count as a way to sign in`() =
+    fun `oauth attempts, codes and identities`() =
         runBlocking {
             val auth = JdbcAuthRepository(dataSource)
             val oauth = JdbcOAuthRepository(dataSource)
-            val ana = auth.user("ana", key(1))
-            val bo = auth.user("bo")
-            val identity = OAuthIdentity("github", "42", "octocat")
+            oauth.createAttempt("s1", Attempt("github", 5555, "ch"), expiresAt = 2_000, now = 1_000)
+            assertEquals(Attempt("github", 5555, "ch"), oauth.consumeAttempt("s1", now = 1_500))
+            assertNull(oauth.consumeAttempt("s1", now = 1_500), "used")
 
-            assertTrue(oauth.linkIdentity(ana.id, identity))
-            assertTrue(!oauth.linkIdentity(bo.id, identity), "already linked to ana")
-            assertEquals(ana, oauth.findIdentity("github", "42"))
-            assertEquals(listOf(identity), oauth.identitiesOf(ana.id))
-            assertEquals(2, auth.signInMethodCount(ana.id))
+            val pending = PendingCode("github", ProviderIdentity("42", "Ana"), "ch")
+            oauth.createCode(byteArrayOf(9), pending, expiresAt = 2_000, now = 1_000)
+            assertNull(oauth.consumeCode(byteArrayOf(9), now = 2_500), "expired")
 
-            assertTrue(oauth.unlink(ana.id, "github"))
-            assertNull(oauth.findIdentity("github", "42"))
-            assertEquals(1, auth.signInMethodCount(ana.id))
+            val (ana, identityId) = oauth.createUser("ana", "github", ProviderIdentity("42", "Ana"), now = 0)!!
+            assertNull(oauth.createUser("ana", "github", ProviderIdentity("43", "x"), now = 0), "usernames are unique")
+            assertEquals(ana to identityId, oauth.findIdentity("github", "42"))
+            val (bo, _) = auth.createUser("bo", key(5), now = 0)!!
+            assertNull(oauth.link(bo.id, "github", ProviderIdentity("42", "Ana"), now = 0), "one owner per identity")
+            val boGitHub = oauth.link(bo.id, "github", ProviderIdentity("44", "bo"), now = 0)!!
+            assertEquals(listOf("bo"), oauth.listIdentities(bo.id).map { it.name })
+
+            // Sessions started by an identity end when it is unlinked; the last way in stays.
+            val token = byteArrayOf(7)
+            auth.createSession(token, bo.id, keyId = null, identityId = boGitHub, expiresAt = 2_000)
+            assertEquals(RemovalResult.REMOVED, oauth.unlink(bo.id, boGitHub))
+            assertNull(auth.findSession(token, now = 1_000))
+            assertEquals(RemovalResult.LAST_SIGN_IN_METHOD, oauth.unlink(ana.id, identityId))
+            assertEquals(RemovalResult.NOT_FOUND, oauth.unlink(bo.id, identityId))
+            // An account with a key and an identity may drop either.
+            val (cy, cyKey) = auth.createUser("cy", key(6), now = 0)!!
+            oauth.link(cy.id, "github", ProviderIdentity("45", "cy"), now = 0)
+            assertEquals(RemovalResult.REMOVED, auth.removeKey(cy.id, cyKey))
         }
 
     @Test
-    fun `deleting an account takes everything with it`() =
+    fun `tickets, membership changes and account deletion`() =
         runBlocking {
             val auth = JdbcAuthRepository(dataSource)
             val docs = JdbcDocumentsRepository(dataSource)
             val log = JdbcCollabRepository(dataSource)
-            val oauth = JdbcOAuthRepository(dataSource)
-            val tickets = JdbcTicketsRepository(dataSource)
-            val ana = auth.user("ana", key(1))
-            val bo = auth.user("bo", key(2))
-            docs.create("mine", "Mine", ana.id, now = 0)
-            docs.create("theirs", "Theirs", bo.id, now = 0)
-            docs.setMember("theirs", ana.id, Role.EDITOR)
-            log.append("mine", 1, byteArrayOf(1), now = 1)
-            oauth.linkIdentity(ana.id, OAuthIdentity("github", "1", "ana"))
-            auth.createSession(byteArrayOf(1), ana.id, null, expiresAt = 9_000)
-            tickets.save(byteArrayOf(2), ana.id, "theirs", expiresAt = 9_000, now = 0)
+            val (ana, _) = auth.createUser("ana", key(1), now = 0)!!
+            val (bo, _) = auth.createUser("bo", key(2), now = 0)!!
+            docs.create("d1", "Ana's", ana.id, now = 0)
+            docs.create("d2", "Bo's", bo.id, now = 0)
+            log.append("d1", 1, byteArrayOf(1), now = 0)
 
-            auth.deleteUser(ana.id)
+            auth.createTicket(byteArrayOf(1), ana.id, "d1", expiresAt = 2_000, now = 1_000)
+            assertNull(auth.consumeTicket(byteArrayOf(1), "d2", now = 1_500), "another document")
+            auth.createTicket(byteArrayOf(2), ana.id, "d1", expiresAt = 2_000, now = 1_000)
+            assertEquals(ana, auth.consumeTicket(byteArrayOf(2), "d1", now = 1_500))
+            assertNull(auth.consumeTicket(byteArrayOf(2), "d1", now = 1_500), "used")
 
+            docs.setMember("d2", ana.id, Role.EDITOR)
+            assertFalse(docs.removeMember("d2", bo.id), "never the owner")
+            docs.transferOwnership("d1", ana.id, bo.id)
+            assertEquals(Role.OWNER, docs.roleOf("d1", bo.id))
+            assertEquals(Role.EDITOR, docs.roleOf("d1", ana.id))
+            docs.transferOwnership("d1", bo.id, ana.id)
+
+            assertEquals(listOf("d1"), auth.deleteUser(ana.id))
             assertNull(auth.findUser("ana"))
-            assertTrue(auth.keysOf(ana.id).isEmpty())
-            assertTrue(!docs.exists("mine"), "documents the user owned go with them")
-            assertTrue(log.load("mine").isEmpty())
-            assertNull(docs.roleOf("theirs", ana.id), "memberships go")
-            assertTrue(docs.exists("theirs"), "other people's documents stay")
-            assertNull(oauth.findIdentity("github", "1"))
-            assertNull(auth.findSession(byteArrayOf(1), now = 1))
-            assertNull(tickets.redeem(byteArrayOf(2), "theirs", now = 1))
-            assertEquals(listOf("bo"), listOf(auth.findUser("bo")!!.username))
+            assertFalse(docs.exists("d1"))
+            assertEquals(emptyList(), log.load("d1"))
+            assertNull(docs.roleOf("d2", ana.id), "memberships go too")
+            assertTrue(docs.exists("d2"))
+        }
+
+    @Test
+    fun `challenges are single-use and expire`() =
+        runBlocking {
+            val auth = JdbcAuthRepository(dataSource)
+            auth.createChallenge("n1", expiresAt = 2_000, now = 1_000)
+            auth.createChallenge("n2", expiresAt = 2_000, now = 1_000)
+            assertTrue(auth.consumeChallenge("n1", now = 1_500))
+            assertFalse(auth.consumeChallenge("n1", now = 1_500), "used")
+            assertFalse(auth.consumeChallenge("n2", now = 2_500), "expired")
+            assertFalse(auth.consumeChallenge("nope", now = 1_500))
         }
 
     @Test
@@ -209,8 +184,8 @@ class JdbcRepositoriesTest {
         runBlocking {
             val auth = JdbcAuthRepository(dataSource)
             val docs = JdbcDocumentsRepository(dataSource)
-            val ana = auth.user("ana")
-            val bo = auth.user("bo")
+            val ana = auth.createUser("ana", key(1), now = 0)!!.first
+            val bo = auth.createUser("bo", key(2), now = 0)!!.first
 
             val doc = docs.create("d1", "Plan", ana.id, now = 5_000)
             assertEquals("ana", doc.owner)
@@ -224,19 +199,46 @@ class JdbcRepositoriesTest {
             assertEquals(listOf("d1"), docs.listFor(bo.id).map { it.id })
             assertEquals(5_000, docs.listFor(bo.id).single().updatedAt)
 
-            assertEquals(listOf("d1"), docs.listAll().map { it.id })
-            assertEquals(Role.EDITOR, docs.listAll().single().role)
+            // AUTH=none: nobody owns it, everyone edits it.
+            val open = docs.create("d2", "Open", null, now = 6_000)
+            assertNull(open.owner)
+            assertEquals(listOf("d2" to Role.EDITOR, "d1" to Role.EDITOR), docs.listAll().map { it.id to it.role })
+            assertEquals(listOf(null, "ana"), docs.listAll().map { it.owner })
+        }
 
-            assertTrue(docs.removeMember("d1", bo.id))
-            assertTrue(!docs.removeMember("d1", bo.id))
-            assertTrue(!docs.removeMember("d1", ana.id), "the owner's membership stays")
+    @Test
+    fun `trash, restore and purge`() =
+        runBlocking {
+            val auth = JdbcAuthRepository(dataSource)
+            val docs = JdbcDocumentsRepository(dataSource)
+            val collab = JdbcCollabRepository(dataSource)
+            val ana = auth.createUser("ana", key(1), now = 0)!!.first
+            val bo = auth.createUser("bo", key(2), now = 0)!!.first
+            docs.create("d1", "Plan", ana.id, now = 1_000)
+            docs.setMember("d1", bo.id, Role.EDITOR)
+            collab.append("d1", 1, byteArrayOf(1), now = 1_000)
+
+            assertFalse(docs.trash("d1", bo.id, now = 2_000), "only the owner")
+            assertTrue(docs.trash("d1", ana.id, now = 2_000))
+            assertFalse(docs.trash("d1", ana.id, now = 2_500), "already there")
+            assertFalse(docs.exists("d1"))
             assertNull(docs.roleOf("d1", bo.id))
+            assertEquals(emptyList(), docs.listFor(bo.id))
+            assertEquals(listOf("d1" to 2_000L), docs.listTrash(ana.id).map { it.id to it.deletedAt })
+            assertEquals(Role.OWNER, docs.listTrash(ana.id).single().role)
+            assertEquals(emptyList(), docs.listTrash(bo.id))
+            assertEquals(Role.EDITOR, docs.listTrash(null).single().role)
 
-            docs.setMember("d1", bo.id, Role.VIEWER)
-            docs.transferOwnership("d1", ana.id, bo.id)
-            assertEquals(Role.OWNER, docs.roleOf("d1", bo.id))
-            assertEquals(Role.EDITOR, docs.roleOf("d1", ana.id))
-            assertEquals("bo", docs.listFor(ana.id).single().owner)
+            assertFalse(docs.restore("d1", bo.id))
+            assertTrue(docs.restore("d1", ana.id))
+            assertEquals(Role.EDITOR, docs.roleOf("d1", bo.id))
+
+            assertTrue(docs.trash("d1", null, now = 3_000), "AUTH=none: anyone")
+            docs.purgeTrash(before = 3_000)
+            assertEquals(1, docs.listTrash(null).size, "not yet")
+            docs.purgeTrash(before = 3_001)
+            assertEquals(emptyList(), docs.listTrash(null))
+            assertTrue(collab.load("d1").isEmpty())
         }
 
     @Test
@@ -245,7 +247,7 @@ class JdbcRepositoriesTest {
             val auth = JdbcAuthRepository(dataSource)
             val docs = JdbcDocumentsRepository(dataSource)
             val log = JdbcCollabRepository(dataSource)
-            val ana = auth.user("ana")
+            val ana = auth.createUser("ana", key(1), now = 0)!!.first
             docs.create("d1", "Plan", ana.id, now = 0)
 
             log.append("d1", 1, byteArrayOf(1), now = 10)
