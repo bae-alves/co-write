@@ -21,6 +21,10 @@ describe('math', () => {
     expect(blockLines(renderMarkdown(markdown))).toEqual([1, 3, 7])
   })
 
+  it('survives halves of characters, which a damaged file can have', () => {
+    expect(html('$\\text{\udc00\udc00}$ and more')).toContain('and more')
+  })
+
   it('keeps the source line of a display formula', () => {
     expect(blockLines(renderMarkdown('a\n\n$$\nx\n$$\n\nb'))).toEqual([1, 3, 7])
   })
