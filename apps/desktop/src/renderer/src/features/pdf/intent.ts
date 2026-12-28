@@ -18,6 +18,9 @@ export function createPdfIntents({ model, repository }: PdfDeps) {
   let current: { readonly path: string; file: PdfFile | null } | null = null
   /** Of the newest read; answers of older ones don't count. */
   let version = 0
+  /** Where the reader was in each file, for when it is shown again. */
+  const places = new Map<string, Pick<Extract<Pdf, { tag: 'open' }>, 'zoom' | 'top'>>()
+  const START = { zoom: 1, top: 0 }
 
   const load = async (path: string) => {
     const mine = ++version
@@ -35,7 +38,8 @@ export function createPdfIntents({ model, repository }: PdfDeps) {
     current.file?.close()
     current.file = file
     const { pages, ratio } = file
-    go({ tag: 'open', path, pages, ratio, version: mine, zoom: now.tag === 'open' ? now.zoom : 1 })
+    const { zoom, top } = now.tag === 'open' ? now : (places.get(path) ?? START)
+    go({ tag: 'open', path, pages, ratio, version: mine, zoom, top })
   }
 
   const close = () => {
@@ -47,7 +51,9 @@ export function createPdfIntents({ model, repository }: PdfDeps) {
   const zoom = (next: (zoom: number) => number) => {
     const now = state()
     if (now.tag !== 'open') return
-    go({ ...now, zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next(now.zoom))) })
+    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next(now.zoom)))
+    places.set(now.path, { ...(places.get(now.path) ?? START), zoom })
+    go({ ...now, zoom })
   }
 
   return {
@@ -68,6 +74,15 @@ export function createPdfIntents({ model, repository }: PdfDeps) {
     changed(path: string): void {
       if (current?.path === path) void load(path)
     },
+
+    /** The reader scrolled to `top`, in widths of a page. */
+    scrolled(top: number): void {
+      const now = state()
+      if (now.tag === 'open') places.set(now.path, { zoom: now.zoom, top })
+    },
+
+    /** Another folder is open, where the same paths are other files. */
+    forget: () => places.clear(),
 
     /** Draws a page for the view; null if that is not wanted any more. */
     async draw(page: number, width: number, signal: AbortSignal): Promise<PageDrawing | null> {

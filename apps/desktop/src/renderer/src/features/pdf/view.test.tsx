@@ -53,13 +53,40 @@ afterEach(() => {
   usePdf.setState(usePdf.getInitialState(), true)
 })
 
-const file = { tag: 'open', path: 'a.pdf', pages: 3, ratio: 1.5, version: 1, zoom: 1 } as const
+const file = {
+  tag: 'open',
+  path: 'a.pdf',
+  pages: 3,
+  ratio: 1.5,
+  version: 1,
+  zoom: 1,
+  top: 0,
+} as const
 const show = (state: Pdf) => usePdf.setState({ state })
 const page = (number: number) => screen.getByRole('img', { name: `Page ${number}` })
 const near = (number: number, is = true) =>
   act(async () => seen.get(page(number).firstElementChild!)!(is))
 
 describe('an open PDF', () => {
+  it('starts out where the reader left it, once, and tells where they go', () => {
+    const scrolled = vi.spyOn(pdfIntents, 'scrolled').mockImplementation(() => {})
+    const { rerender } = render(<OpenPdf path="a.pdf" />)
+    const region = screen.getByRole('region', { name: 'PDF' })
+    fireEvent.scroll(region)
+    expect(scrolled).not.toHaveBeenCalled()
+    act(() => show({ ...file, top: 2.5 }))
+    expect(region.scrollTop).toBe(1000)
+    region.scrollTop = 600
+    fireEvent.scroll(region)
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(1.5)
+    act(() => show({ ...file, top: 2.5, version: 2 }))
+    expect(region.scrollTop).toBe(600)
+    rerender(<OpenPdf path="b.pdf" />)
+    act(() => show({ tag: 'loading', path: 'b.pdf' }))
+    act(() => show({ ...file, path: 'b.pdf', top: 0.5 }))
+    expect(region.scrollTop).toBe(200)
+  })
+
   it('is open as long as the view is there', () => {
     const { rerender, unmount } = render(<OpenPdf path="a.pdf" />)
     expect(open).toHaveBeenCalledExactlyOnceWith('a.pdf')
@@ -138,6 +165,21 @@ describe('an open PDF', () => {
     box.scrollTop = 900
     act(() => show({ ...file, zoom: 2 }))
     expect(box.scrollTop).toBe(1900)
+  })
+
+  it('keeps the top where it is when the column gets wider or narrower', () => {
+    width = 224
+    render(<OpenPdf path="a.pdf" />)
+    const box = screen.getByRole('region', { name: 'PDF' })
+    vi.spyOn(box, 'clientHeight', 'get').mockReturnValue(200)
+    act(() => show({ ...file, top: 2.5 }))
+    expect(box.scrollTop).toBe(500)
+    width = 424 // as when the tab is shown again and its column takes the place of the source
+    act(() => resized())
+    expect(box.scrollTop).toBe(1000)
+    width = 224
+    act(() => resized())
+    expect(box.scrollTop).toBe(500)
   })
 
   it('says that it is opening, or why it does not open', () => {

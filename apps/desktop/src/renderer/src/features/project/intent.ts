@@ -39,7 +39,7 @@ export interface ProjectDeps {
     saveAs(moved: (project: ProjectInfo) => void): Promise<void>
   }
   readonly assets: { changed(path: string): void; clear(): void }
-  readonly pdf: { changed(path: string): void }
+  readonly pdf: { changed(path: string): void; forget(): void }
   readonly revealSource: () => void
   /** File mode starts with the files column hidden, without changing the remembered layout. */
   readonly hideFiles: () => void
@@ -77,6 +77,12 @@ export function createProjectIntents({
   askForName,
 }: ProjectDeps) {
   const go = (next: Project) => model.getState().go(next)
+  /** The paths of the files are those of another folder now. */
+  const forgetFiles = () => {
+    assets.clear()
+    pdf.forget()
+  }
+
   const show = (info: ProjectInfo, now = model.getState().state) => {
     go({
       tag: 'open',
@@ -111,7 +117,7 @@ export function createProjectIntents({
     const answer = await pick(ask)
     if (!answer) return
     await documents.leaveProject()
-    assets.clear()
+    forgetFiles()
     show(answer.picked)
   }
 
@@ -159,7 +165,7 @@ export function createProjectIntents({
       const { project, path } = answer.picked
       if (project.file) {
         await documents.leaveProject()
-        assets.clear()
+        forgetFiles()
       }
       show(project, answer.before)
       await this.openFile(path)
@@ -168,7 +174,7 @@ export function createProjectIntents({
     /** Saves the open file under a name the user picks, and goes on with that one. */
     async saveFileAs(): Promise<void> {
       await documents.saveAs((project) => {
-        if (project.file) assets.clear() // their paths start from another folder now
+        if (project.file) forgetFiles()
         show(project)
       })
     },

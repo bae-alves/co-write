@@ -84,6 +84,28 @@ describe('pdf intents', () => {
     expect(second.close).not.toHaveBeenCalled()
   })
 
+  it('goes on where the reader left it, until another folder is opened', async () => {
+    const { intents, answer } = setup()
+    const close = intents.open('a.pdf')
+    intents.scrolled(9) // nothing to scroll yet
+    await answer()
+    expect(state()).toMatchObject({ zoom: 1, top: 0 })
+    intents.scrolled(2.5)
+    intents.zoomIn()
+    close()
+    intents.scrolled(0)
+    intents.open('b.pdf')
+    await answer()
+    expect(state()).toMatchObject({ zoom: 1, top: 0 })
+    intents.open('a.pdf')
+    await answer()
+    expect(state()).toMatchObject({ zoom: 1.25, top: 2.5 })
+    intents.forget()
+    intents.open('a.pdf')
+    await answer()
+    expect(state()).toMatchObject({ zoom: 1, top: 0 })
+  })
+
   describe('when the file changes on disk', () => {
     it('shows the new one in its place, at the same zoom', async () => {
       const { intents, answer } = setup()

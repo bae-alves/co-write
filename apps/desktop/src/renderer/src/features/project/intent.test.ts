@@ -51,7 +51,7 @@ function setup(overrides: Partial<ProjectRepository> = {}) {
     saveAs: vi.fn<(moved: (project: ProjectInfo) => void) => Promise<void>>(async () => {}),
   }
   const assets = { changed: vi.fn(), clear: vi.fn() }
-  const pdf = { changed: vi.fn() }
+  const pdf = { changed: vi.fn(), forget: vi.fn() }
   const revealSource = vi.fn()
   const hideFiles = vi.fn()
   const askForName = vi.fn()
@@ -102,6 +102,7 @@ describe('project intents', () => {
     const { intents, documents, assets, pdf } = setup()
     await intents.openFolder()
     expect(assets.clear).toHaveBeenCalledOnce()
+    expect(pdf.forget).toHaveBeenCalledOnce()
     intents.applyChange({ kind: 'file', path: 'img/a.png' })
     expect(assets.changed).toHaveBeenCalledExactlyOnceWith('img/a.png')
     expect(pdf.changed).toHaveBeenCalledExactlyOnceWith('img/a.png')
@@ -120,10 +121,12 @@ describe('project intents', () => {
       await kit.intents.openFolder()
       kit.documents.leaveProject.mockClear()
       kit.assets.clear.mockClear()
+      kit.pdf.forget.mockClear()
       await kit.intents.pickFile()
       expect(state()).toMatchObject({ tag: 'open', name: 'other', file: 'readme.md' })
       expect(kit.documents.leaveProject).toHaveBeenCalledOnce()
       expect(kit.assets.clear).toHaveBeenCalledOnce()
+      expect(kit.pdf.forget).toHaveBeenCalledOnce()
       expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('readme.md', undefined)
       expect(kit.documents.leaveProject.mock.invocationCallOrder[0]).toBeLessThan(
         kit.documents.openLocal.mock.invocationCallOrder[0]!,
@@ -137,9 +140,11 @@ describe('project intents', () => {
       kit.intents.toggleFolder('docs')
       const before = state()
       kit.assets.clear.mockClear()
+      kit.pdf.forget.mockClear()
       await kit.intents.pickFile()
       expect(state()).toEqual(before)
       expect(kit.assets.clear).not.toHaveBeenCalled()
+      expect(kit.pdf.forget).not.toHaveBeenCalled()
       expect(kit.documents.openLocal).toHaveBeenCalledExactlyOnceWith('docs/a.md', undefined)
     })
 
@@ -201,6 +206,7 @@ describe('project intents', () => {
       expect(kit.repository.openRecent).toHaveBeenCalledExactlyOnceWith('a1')
       expect(order).toEqual(['flush', 'open', 'close'])
       expect(kit.assets.clear).toHaveBeenCalledOnce()
+      expect(kit.pdf.forget).toHaveBeenCalledOnce()
       expect(state()).toMatchObject({ tag: 'open', name: 'notes' })
     })
 
@@ -258,14 +264,17 @@ describe('project intents', () => {
     const kit = setup()
     await kit.intents.openFolder()
     kit.assets.clear.mockClear()
+    kit.pdf.forget.mockClear()
     await kit.intents.saveFileAs()
     const [moved] = kit.documents.saveAs.mock.calls[0]!
     moved({ ...info, tree: [] })
     expect(state()).toMatchObject({ name: 'notes', tree: [], file: null })
     expect(kit.assets.clear).not.toHaveBeenCalled()
+    expect(kit.pdf.forget).not.toHaveBeenCalled()
     moved({ name: 'docs', tree: [], file: 'copy.md' })
     expect(state()).toMatchObject({ name: 'docs', file: 'copy.md' })
     expect(kit.assets.clear).toHaveBeenCalledOnce() // their paths are from the old place
+    expect(kit.pdf.forget).toHaveBeenCalledOnce()
   })
 
   it('returns to the previous state when the picker is cancelled', async () => {

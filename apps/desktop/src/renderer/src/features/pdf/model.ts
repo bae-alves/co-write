@@ -13,6 +13,8 @@ export type Pdf =
       readonly version: number
       /** How wide the pages are; 1 fits the column. */
       readonly zoom: number
+      /** How far it was scrolled when it opened, in widths of a page. */
+      readonly top: number
     }
   | { readonly tag: 'failed'; readonly path: string; readonly reason: string }
 

@@ -78,7 +78,7 @@ export function OpenPdf({ path }: { path: string }) {
   const state = usePdf((s) => s.state)
   const box = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(0)
-  const width = state.tag === 'open' ? Math.max(0, room) * state.zoom : 0
+  const width = state.tag === 'open' && state.path === path ? Math.max(0, room) * state.zoom : 0
 
   useEffect(() => pdfIntents.open(path), [path])
 
@@ -103,16 +103,29 @@ export function OpenPdf({ path }: { path: string }) {
     }
   }, [])
 
-  const before = useRef(0)
+  const zoom = state.tag === 'open' ? state.zoom : 1
+  const before = useRef({ width: 0, zoom })
   useLayoutEffect(() => {
     const page = box.current
-    const grown = before.current > 0 ? width / before.current : 1
-    if (width > 0) before.current = width
-    if (!page || width === 0 || grown === 1) return
-    const middle = { x: page.clientWidth / 2, y: page.clientHeight / 2 }
-    page.scrollLeft = (page.scrollLeft + middle.x) * grown - middle.x
-    page.scrollTop = (page.scrollTop + middle.y) * grown - middle.y
-  }, [width])
+    const old = before.current
+    if (!page || width === 0) return
+    before.current = { width, zoom }
+    if (old.width === 0 || old.width === width) return
+    const grown = width / old.width
+    // Zooming keeps the middle in its place; a column of another width what is at the top.
+    const zoomed = zoom !== old.zoom
+    const [x, y] = zoomed ? [page.clientWidth / 2, page.clientHeight / 2] : [0, 0]
+    page.scrollLeft = (page.scrollLeft + x) * grown - x
+    page.scrollTop = (page.scrollTop + y) * grown - y
+  }, [width, zoom])
+
+  const returned = useRef<string | null>(null)
+  const top = state.tag === 'open' ? state.top : 0
+  useLayoutEffect(() => {
+    if (!box.current || width === 0 || returned.current === path) return
+    returned.current = path
+    box.current.scrollTop = top * width
+  }, [path, top, width])
 
   return (
     <div
@@ -122,6 +135,7 @@ export function OpenPdf({ path }: { path: string }) {
       tabIndex={0}
       className="min-h-0 flex-1 overflow-auto p-3 outline-none [scrollbar-gutter:stable]"
       onKeyDown={zoomByKey}
+      onScroll={(event) => width > 0 && pdfIntents.scrolled(event.currentTarget.scrollTop / width)}
     >
       {state.tag === 'loading' && (
         <p role="status" className="text-sm text-muted-foreground">
