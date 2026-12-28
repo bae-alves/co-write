@@ -46,7 +46,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 | `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                   |
 | `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                              |
 | `deploy/`                                         | Production compose file + `.env.example` for self-hosters                                                                                 |
-| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build + server tests on PG), `release.yml` (`v*` tags)                                                      |
+| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build, server tests on PG, ZAP: `apps/server/zap/`), `release.yml` (`v*` tags)                              |
 
 ## Entry points and main flows
 

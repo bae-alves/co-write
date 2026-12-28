@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 build/
+apps/server/zap/report/
 .gradle/
 *.log
 .env

@@ -1,0 +1,146 @@
+# What ZAP does with the server; scan.mjs starts it and fills in the variables. The API has no pages
+# to crawl, so a route is only attacked if it is listed here (ZapPlanTest checks that all are).
+# https://www.zaproxy.org/docs/desktop/addons/automation-framework/
+env:
+  contexts:
+    - name: co-write
+      urls: ['${TARGET}']
+      includePaths: ['${TARGET}.*']
+  parameters:
+    failOnError: true
+
+jobs:
+  # An answer other than `responseCode` is a warning, which fails the scan: ZAP would otherwise
+  # attack nothing but "401 Sign in first." and be content.
+  - type: requestor
+    requests:
+      - url: '${TARGET}/health'
+        responseCode: 200
+      - url: '${TARGET}/api/instance'
+        responseCode: 200
+
+      # Accounts
+      - url: '${TARGET}/api/auth/challenge'
+        method: POST
+        responseCode: 200
+      - url: '${TARGET}/api/auth/register'
+        method: POST
+        headers: ['Content-Type:application/json']
+        data: '{"username":"eve","publicKey":"key","nonce":"nonce","origin":"${TARGET}","signature":"c2ln"}'
+        responseCode: 401
+      - url: '${TARGET}/api/auth/login'
+        method: POST
+        headers: ['Content-Type:application/json']
+        data: '{"username":"ana","publicKey":"key","nonce":"nonce","origin":"${TARGET}","signature":"c2ln"}'
+        responseCode: 401
+      - url: '${TARGET}/api/auth/me'
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 200
+      - url: '${TARGET}/api/auth/logout'
+        method: POST
+        headers: ['Authorization:Bearer ${TOKEN_LOGOUT}']
+        responseCode: 204
+      - url: '${TARGET}/api/me'
+        method: DELETE
+        headers: ['Authorization:Bearer ${TOKEN_DELETE}']
+        responseCode: 204
+      - url: '${TARGET}/api/me/keys'
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 200
+      - url: '${TARGET}/api/me/keys'
+        method: POST
+        headers: ['Authorization:Bearer ${TOKEN}', 'Content-Type:application/json']
+        data: '{"publicKey":"key"}'
+        responseCode: 400
+      - url: '${TARGET}/api/me/keys/0'
+        method: DELETE
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 404
+
+      # OAuth
+      - url: '${TARGET}/api/oauth/github/start?port=5000&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+        responseCode: 302
+      - url: '${TARGET}/api/oauth/github/callback?code=code&state=state'
+        responseCode: 400
+      - url: '${TARGET}/api/oauth/token'
+        method: POST
+        headers: ['Content-Type:application/json']
+        data: '{"code":"code","codeVerifier":"verifier"}'
+        responseCode: 400
+      - url: '${TARGET}/api/me/identities'
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 200
+      - url: '${TARGET}/api/me/identities/0'
+        method: DELETE
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 404
+
+      # Documents
+      - url: '${TARGET}/api/docs'
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 200
+      - url: '${TARGET}/api/docs'
+        method: POST
+        headers: ['Authorization:Bearer ${TOKEN}', 'Content-Type:application/json']
+        data: '{"title":"Notes"}'
+        responseCode: 201
+      - url: '${TARGET}/api/docs/trash'
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 200
+      - url: '${TARGET}/api/docs/${DOC}/members'
+        method: PUT
+        headers: ['Authorization:Bearer ${TOKEN}', 'Content-Type:application/json']
+        data: '{"username":"bo","role":"viewer"}'
+        responseCode: 204
+      - url: '${TARGET}/api/docs/${DOC}/members/bo'
+        method: DELETE
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 204
+      - url: '${TARGET}/api/ws-ticket'
+        method: POST
+        headers: ['Authorization:Bearer ${TOKEN}', 'Content-Type:application/json']
+        data: '{"documentId":"${DOC}"}'
+        responseCode: 200
+      - url: '${TARGET}/api/docs/${DOC_TRASH}'
+        method: DELETE
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 204
+      - url: '${TARGET}/api/docs/${DOC_TRASH}/restore'
+        method: POST
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 204
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  - type: activeScan
+    parameters:
+      context: co-write
+      maxScanDurationInMins: 10
+
+  # Nothing above may have ended the session, or the rest was not attacked.
+  - type: requestor
+    requests:
+      - url: '${TARGET}/api/auth/me'
+        headers: ['Authorization:Bearer ${TOKEN}']
+        responseCode: 200
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap
+
+  - type: exitStatus
+    parameters:
+      errorLevel: High
