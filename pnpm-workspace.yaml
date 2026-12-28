@@ -7,3 +7,7 @@ onlyBuiltDependencies:
 # For drawing PDFs without a browser; the app has one.
 ignoredOptionalDependencies:
   - '@napi-rs/canvas'
+# rehype-katex and remark-math still ask for 0.16, which has GHSA-238p-pmpm-9mq7. The formulas and
+# the stylesheet of the app have to be of one version. Goes away when both ask for 0.18.2 or later.
+overrides:
+  katex: 0.19.1
