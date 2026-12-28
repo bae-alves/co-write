@@ -46,6 +46,21 @@ linux:
   # The window's WM_CLASS matches the .desktop entry, so launchers group it with the app.
   syncDesktopName: true
   maintainer: co-write contributors
+deb:
+  # The defaults of electron-builder, and two libraries that they forget. Every desktop has them, so
+  # the app only failed to start on small systems. libasound2 has another name since Ubuntu 24.04.
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2
+    - libgbm1
 # No auto-update: nothing is published and no update metadata (latest-linux.yml) is written.
 # Releases attach the AppImage and the .deb by hand (.github/workflows/release.yml).
 publish: null
