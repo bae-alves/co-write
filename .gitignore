@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 build/
+apps/server/zap/report/
 .gradle/
 *.log
 .env
@@ -9,7 +10,6 @@ build/
 .idea/
 .vscode/
 *.tsbuildinfo
-!deploy/.env
 # Fetched by `pnpm dictionaries` (apps/desktop/scripts/fetch-dictionaries.mjs).
 apps/desktop/resources/dictionaries/
 .claude/settings.local.json

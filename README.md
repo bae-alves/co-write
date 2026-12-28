@@ -47,10 +47,11 @@ itself; download a new release to upgrade.
 ## Run your own server
 
 One container plus PostgreSQL, configured in one `.env`. Copy [`deploy/`](deploy) (the compose file
-and its `.env`) to the machine and start it:
+and `.env.example`) to the machine and start it:
 
 ```sh
 cd deploy
+cp .env.example .env       # git ignores .env, so your settings stay out of commits
 $EDITOR .env               # pick AUTH, set DATABASE_PASSWORD
 docker compose up -d       # the server on :8080, PostgreSQL in a named volume
 ```
@@ -156,7 +157,7 @@ GitHub Release and pushes the server image as `:vX.Y.Z` and `:latest`.
 apps/desktop      Electron: src/main (privileged), src/preload (window.api), src/renderer (React)
 apps/server       Ktor: auth, documents, WebSocket rooms, PostgreSQL
 packages/shared   IPC and API contracts shared by main, preload and renderer
-deploy            docker compose file and .env for running an instance
+deploy            docker compose file and .env.example for running an instance
 ```
 
 ## License

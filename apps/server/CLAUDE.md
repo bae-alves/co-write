@@ -12,4 +12,6 @@ Ktor relay: auth, document roles, WebSocket rooms, PostgreSQL. It never parses M
 - `AUTH=none` must make no outbound connections; OAuth is the only outbound traffic, and only in `accounts` mode.
 - Tests: `./gradlew test`, or `./gradlew test --tests '<fqcn>'` for one class. `JdbcRepositoriesTest` skips unless
   `TEST_DATABASE_URL` is set. Run it with `TZ=UTC` if the host timezone is an alias PostgreSQL rejects.
+- CI attacks the release image with OWASP ZAP (`zap/scan.mjs`); red alerts fail it. A new route goes into `zap/plan.yaml`,
+  with the status it should answer (`ZapPlanTest` checks). Reports: `zap/report/`, in CI the artifact `zap-report`.
 - No Kotlin linter is configured, so match the surrounding style.
