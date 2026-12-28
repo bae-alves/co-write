@@ -1,10 +1,11 @@
 # co-write
 
 A desktop-first collaborative Markdown editor with live preview: Overleaf, but for Markdown.
-Three columns (files, source, preview), each toggled from the top left. See [PLAN.md](PLAN.md)
-for the architecture and roadmap.
+Files on the left, tabs over source and preview next to them, each column toggled from the top
+left. See [PLAN.md](PLAN.md) for the architecture and roadmap.
 
-- **Local folders.** Open a folder or a single file and edit its Markdown, SVG and diagram files. Create, rename, move and trash them; nothing is ever overwritten by that. Save with `Ctrl+S`, or let the settings save for you. Unsaved drafts survive restarts.
+- **Local folders.** Open a folder or a single file and edit what is in it, in tabs that keep their place, their undo history and their unsaved changes. Create, rename, move and trash them; nothing is ever overwritten by that. Save with `Ctrl+S`, or let the settings save for you. Unsaved drafts survive restarts.
+- **Many formats.** Markdown first, but also RTF and PDF with a preview, and JSON, YAML, CSV, source code and other text in color. See [File types](#file-types).
 - **Finding your way.** Go to a file by some letters of its name, search all files (also with regular expressions, unsaved text included), jump along the outline, and go back to where you were.
 - **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
 - **Help with Markdown.** Bold, headings, lists, links, tables and more by shortcut, menu or right-click, on every cursor at once. File names, headings and code languages complete themselves, numbered lists renumber, and tables can be lined up.
@@ -12,8 +13,22 @@ for the architecture and roadmap.
 - **Images.** PNG, JPEG, GIF, WebP, AVIF, BMP, ICO and SVG, from the folder or in an ` ```svg ` block. They follow changes on disk, open on their own with zoom and pan, and are added by pasting or dropping them.
 - **Diagrams.** Mermaid and PlantUML, in a ` ```mermaid ` or ` ```plantuml ` block or a file (`.mmd`, `.puml`, …). They are drawn as you type and never leave the machine; click one to enlarge it. PlantUML can't include other files or its standard library.
 - **Export and print.** One HTML file that holds everything, a PDF, or paper, with images, diagrams and formulas. Nothing in an exported file runs or loads from elsewhere.
-- **Shared documents.** Connect to a co-write server, share a file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
+- **Shared documents.** Connect to a co-write server, share any text file or create a document, invite editors or viewers. Edits sync live (Yjs CRDT) with cursors and presence, and keep working offline.
 - **Your own server.** There is no central server: anyone can run one with `docker compose up`.
+
+## File types
+
+| Kind                                                     | Source | Preview                                                     |
+| -------------------------------------------------------- | ------ | ----------------------------------------------------------- |
+| Markdown (`.md`, `.markdown`, …)                         | yes    | the rendered document                                       |
+| RTF (`.rtf`)                                             | yes    | paragraphs, alignment, bold, italic, underline and the like |
+| SVG, Mermaid (`.mmd`), PlantUML (`.puml`)                | yes    | the drawing                                                 |
+| JSON, YAML, TOML, XML, CSV, `.txt`, logs, source code, … | yes    | none                                                        |
+| Names like `Makefile`, `Dockerfile`, `.env`, `LICENSE`   | yes    | none                                                        |
+| PDF (`.pdf`)                                             | none   | the pages, with zoom                                        |
+| Images (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO)            | facts  | the image, with zoom                                        |
+
+Text files have to be UTF-8. Others are not opened, as saving would damage them.
 
 ## Install the app
 
@@ -24,7 +39,8 @@ chmod +x co-write-*.AppImage && ./co-write-*.AppImage   # or
 sudo apt install ./co-write-*-amd64.deb
 ```
 
-Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. To write together, click
+Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. File managers offer co-write
+for the other file types, too; it is only made the default for Markdown. To write together, click
 **No server · Connect…** in the status bar and enter your server's address. co-write does not update
 itself; download a new release to upgrade.
 
@@ -81,7 +97,8 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+Shift+F`                | Find in all files of the folder              |
 | `Ctrl+Shift+O`                | Outline of the document                      |
 | `Ctrl+Alt+-` / `Ctrl+Shift+-` | Back / forward, as the mouse buttons for it  |
-| `Ctrl+W` / `Ctrl+Shift+W`     | Close the file / the window                  |
+| `Ctrl+W` / `Ctrl+Shift+W`     | Close the tab / the window                   |
+| `Ctrl+PageDown` / `PageUp`    | Next / previous tab                          |
 | `Ctrl+,`                      | Settings                                     |
 | `Ctrl+Shift+B`                | Toggle the files column                      |
 | `Ctrl+Shift+E`                | Toggle the source column                     |
@@ -103,12 +120,13 @@ pnpm dev                           # Electron + Vite; connect to http://localhos
 | `Ctrl+Shift+[` / `]`          | Fold / unfold the section                    |
 | `Ctrl+/`                      | Comment out (`<!-- -->`) or uncomment        |
 | `Ctrl+click`                  | Follow the link in the source                |
+| Middle-click a tab            | Close it                                     |
 | Right-click a file            | Rename, reveal, copy its path, trash it      |
 | Double-click the preview      | Go to that block in the source               |
 | Click an image                | Open its file                                |
 | Click a diagram               | Enlarge it; `Esc` closes it                  |
 | Paste or drop an image        | Store it in `assets/` and link it            |
-| `Ctrl+wheel`, `+`, `-`        | Zoom the open image or diagram               |
+| `Ctrl+wheel`, `+`, `-`        | Zoom the open image, diagram or PDF          |
 | `0` / `1`                     | Fit the open image / show it at 100%         |
 
 The commands behind the menus, with their shortcuts, are listed in

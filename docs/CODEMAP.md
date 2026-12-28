@@ -66,8 +66,8 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 `webContents.send(IpcChannel.menuCommand)`, then `features/commands/repository.ts` `onMenuCommand`, then `commandIntents`, which
 calls other features' intents. A new command needs a catalog entry, a line in `commandIntents`' `run` (the compiler insists), and one in `applies` if it doesn't always do something. Formats: `format` entries → `kit/format-commands.ts` → `kit/markdown-*.ts`, pure `(state) => edit`.
 
-**Anything → open editor:** `editorIntents` (`run`, `revealLine`, `focus`), then the `EditorHandle` that `document/view.tsx`
-registers (`kit/editor-handle.ts`). Nothing else touches the CodeMirror view.
+**Tabs:** `features/document/intent.ts` has an `Entry` (session, state, timers, place) per tab; `useDocument` is the shown one, `useTabs` all of them.
+`document/view.tsx` keeps an `Editor` per tab. **Anything → shown editor:** `editorIntents`, then the `EditorHandle` it attaches (`kit/editor-handle.ts`).
 
 **Text → preview:** `previewIntents.textChanged` → `kit/markdown.ts` `renderMarkdown` (remark, sanitize, then our own markup:
 source lines, tasks, math, code) → `preview/view.tsx`. Clicks go to `linkIntents` or `previewIntents.toggleTask`. Scrolling: the
@@ -77,7 +77,7 @@ column last touched is the `leader`; `kit/scroll-map.ts` and `kit/source-scroll.
 `kit/history.ts`; the one to show is fetched by the editor when it opens (`takePlace`). **Find in files:** `features/search` → `searchProject` → `main/search.ts` `runSearch` → `main/search-worker.ts` (bundled with `?nodeWorker`).
 
 **Images and diagrams:** `fileKind` in `packages/shared/src/files.ts` says what a file is. `features/assets` loads them (`readAsset` → `blob:`)
-and stores added ones (`kit/image-input.ts` → `assetIntents.add` → `writeAsset`); `features/viewer` zooms the one that is open.
+and stores added ones (`kit/image-input.ts` → `assetIntents.add` → `writeAsset`); `features/viewer` zooms the one that is open. PDFs: `features/pdf`. RTF: `kit/rtf.ts` → a tree as of Markdown. Shared files: `meta.file` in the `Y.Doc`.
 Code blocks → `kit/diagrams.ts` `<cw-diagram>` → `DiagramView` → `diagramIntents.request` (queue, cache) → `diagrams/repository.ts` (engines).
 
 **Export:** `exportIntents.start(format)` → `previewIntents.page` + `diagramIntents.draw` + `assetIntents.embed` → `kit/export-page.ts` (HTML, `styles/export.css`) →
