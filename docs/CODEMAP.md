@@ -45,7 +45,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 | `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                                                |
 | `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                   |
 | `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                              |
-| `deploy/`                                         | Production compose file + committed `.env` template for self-hosters                                                                      |
+| `deploy/`                                         | Production compose file + `.env.example` for self-hosters                                                                                 |
 | `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build + server tests on PG), `release.yml` (`v*` tags)                                                      |
 
 ## Entry points and main flows
@@ -141,7 +141,7 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
   `DocumentsIntents`. Change one, change the other.
 - **Migrations are listed by hand:** a new `V<n>__*.sql` does nothing until added to `SchemaRepository.MIGRATIONS`.
 - **Two compose files:** root `docker-compose.yml` is the dev PostgreSQL only; `deploy/docker-compose.yml` is production.
-  `deploy/.env` is committed on purpose (`!deploy/.env` in `.gitignore`); `apps/server/.env.example` is the dev reference.
+  Its settings are `deploy/.env.example`, copied to an ignored `.env`; `apps/server/.env.example` is the dev reference.
 - **Two Nodes:** Vitest runs on yours, the app on Electron's. Test `main/` on that one with `ELECTRON_RUN_AS_NODE=1 pnpm exec electron node_modules/vitest/vitest.mjs run <file>`.
 - **Generated, don't hand-edit:** `apps/server/src/test/resources/*-fixtures.json` come from the sibling
   `generate-*-fixtures.mjs` scripts. `renderer/src/components/ui/*` are shadcn components (`components.json`).

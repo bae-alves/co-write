@@ -1,5 +1,5 @@
 # A complete co-write instance: the server plus PostgreSQL. Settings live in .env next to this
-# file; `docker compose up -d` is all it takes. See "Run your own server" in the README.
+# file: copy .env.example to .env, edit it, then `docker compose up -d`. See "Run your own server" in the README.
 services:
   server:
     image: ghcr.io/bae-alves/co-write-server:${CO_WRITE_VERSION:-latest}
