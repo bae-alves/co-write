@@ -6,7 +6,7 @@
  *   node apps/server/k6/run.mjs smoke|load|spike|soak [port]
  *
  * A soak takes an hour, or as many `MINUTES` as you say. Only compare numbers from the same, quiet
- * machine: k6 runs next to the server, and every keystroke is a commit, so the disk counts.
+ * machine: k6 runs next to the server, and an edit is only relayed when it is on the disk.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

@@ -4,7 +4,9 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import dev.cowrite.server.features.auth.JdbcAuthRepository
 import dev.cowrite.server.features.auth.RemovalResult
+import dev.cowrite.server.features.collab.CollabIntents
 import dev.cowrite.server.features.collab.JdbcCollabRepository
+import dev.cowrite.server.features.collab.Peer
 import dev.cowrite.server.features.documents.JdbcDocumentsRepository
 import dev.cowrite.server.features.oauth.Attempt
 import dev.cowrite.server.features.oauth.JdbcOAuthRepository
@@ -12,18 +14,51 @@ import dev.cowrite.server.features.oauth.PendingCode
 import dev.cowrite.server.features.oauth.ProviderIdentity
 import dev.cowrite.server.features.documents.Role
 import dev.cowrite.server.kit.Ed25519
+import dev.cowrite.server.kit.YProtocol
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestInstance
+import java.sql.Connection
+import java.sql.SQLException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+/** Counts the connections it hands out, and lets them wait while it is closed. */
+private class Gate(
+    private val dataSource: DataSource,
+) : DataSource by dataSource {
+    @Volatile private var latch = CountDownLatch(0)
+    val connections = AtomicInteger()
+
+    fun close() {
+        latch = CountDownLatch(1)
+        connections.set(0)
+    }
+
+    fun open() = latch.countDown()
+
+    override fun getConnection(): Connection {
+        connections.incrementAndGet()
+        latch.await()
+        return dataSource.connection
+    }
+}
 
 /**
  * The JDBC repositories against a real PostgreSQL. Skipped unless `TEST_DATABASE_URL` points at
@@ -264,5 +299,98 @@ class JdbcRepositoriesTest {
             // Compacting an empty prefix (seq 0) works too.
             log.compact("d1", upTo = 0, snapshot = byteArrayOf(0))
             assertEquals(listOf(0L, 2L, 3L), log.load("d1").map { it.seq })
+        }
+
+    /** Runs `edit` until it waits, so that the next one finds it waiting. */
+    private fun <T> CoroutineScope.begin(edit: suspend () -> T) = async(start = CoroutineStart.UNDISPATCHED) { edit() }
+
+    private suspend fun documents(vararg ids: String) {
+        val ana = JdbcAuthRepository(dataSource).createUser("ana", key(1), now = 0)!!.first
+        ids.forEach { JdbcDocumentsRepository(dataSource).create(it, it, ana.id, now = 0) }
+    }
+
+    @Test
+    fun `edits that wait at the same time are stored together`() =
+        runBlocking {
+            val ids = List(50) { "d$it" }
+            documents(*ids.toTypedArray())
+            val gate = Gate(dataSource)
+            val log = JdbcCollabRepository(gate)
+
+            gate.close()
+            val edits = ids.mapIndexed { i, id -> begin { log.append(id, 1, byteArrayOf(i.toByte()), now = 10L + i) } }
+            assertTrue(edits.none { it.isCompleted }, "nobody is told that an edit is stored before it is")
+            gate.open()
+            edits.awaitAll()
+
+            assertEquals(2, gate.connections.get(), "one for the first edit, one for all that came meanwhile")
+            val updatedAt = JdbcDocumentsRepository(dataSource).listAll().associate { it.id to it.updatedAt }
+            ids.forEachIndexed { i, id ->
+                assertContentEquals(byteArrayOf(i.toByte()), log.load(id).single().data)
+                assertEquals(10L + i, updatedAt[id])
+            }
+        }
+
+    @Test
+    fun `without a database, every edit that waits fails`() =
+        runBlocking {
+            val down =
+                object : DataSource by dataSource {
+                    override fun getConnection(): Connection = throw SQLException("down")
+                }
+            val log = JdbcCollabRepository(down)
+            val edits = List(3) { begin { runCatching { log.append("d$it", 1, byteArrayOf(1), now = 10) } } }
+            assertEquals(listOf(false, false, false), withTimeout(5_000) { edits.awaitAll() }.map { it.isSuccess })
+        }
+
+    @Test
+    fun `an edit to a document that is gone fails alone`() =
+        runBlocking {
+            documents("d1", "d2", "d3")
+            val gate = Gate(dataSource)
+            val log = JdbcCollabRepository(gate)
+
+            gate.close()
+            val edits = listOf("d1", "d2", "gone", "d3").map { begin { runCatching { log.append(it, 1, byteArrayOf(1), now = 10) } } }
+            gate.open()
+
+            assertEquals(listOf(true, true, false, true), edits.awaitAll().map { it.isSuccess })
+            assertEquals(listOf(1, 1, 0, 1), listOf("d1", "d2", "gone", "d3").map { log.load(it).size })
+        }
+
+    @Test
+    fun `a connection that drops while its edit is stored does not break the room`() =
+        runBlocking {
+            documents("d1", "d2")
+            val gate = Gate(dataSource)
+            val log = JdbcCollabRepository(gate)
+            val collab = CollabIntents(log)
+            val (ana, bo) =
+                List(2) {
+                    object : Peer {
+                        override val id = it.toLong()
+                        override val userId = id
+
+                        override fun send(frame: ByteArray) = Unit
+
+                        override fun close(
+                            code: Short,
+                            reason: String,
+                        ) = Unit
+                    }
+                }
+            listOf("d1", "d2").forEach { id -> listOf(ana, bo).forEach { collab.join(id, it, canWrite = true) } }
+
+            // In d1 while it is being stored, in d2 while it waits for its turn.
+            gate.close()
+            val dropped = listOf("d1", "d2").map { id -> launch(start = CoroutineStart.UNDISPATCHED) { collab.receive(id, ana, YProtocol.update(byteArrayOf(1))) } }
+            dropped.forEach { it.cancel() }
+            gate.open()
+            dropped.forEach { it.join() }
+
+            listOf("d1", "d2").forEach { id ->
+                collab.receive(id, bo, YProtocol.update(byteArrayOf(2)))
+                assertEquals(listOf(1L to 1, 2L to 2), log.load(id).map { it.seq to it.data.single().toInt() })
+            }
         }
 }
