@@ -141,6 +141,13 @@ pnpm server:test                                         # server; set TEST_DATA
 CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e  # real Yjs clients against a running server
 ```
 
+How the server does under load, with [k6](https://k6.io) in Docker, against an instance of its own:
+
+```sh
+docker build -t ghcr.io/bae-alves/co-write-server:ci apps/server
+node apps/server/k6/run.mjs load    # or spike, soak (an hour), smoke (a minute)
+```
+
 ## Package
 
 ```sh

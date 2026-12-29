@@ -14,4 +14,7 @@ Ktor relay: auth, document roles, WebSocket rooms, PostgreSQL. It never parses M
   `TEST_DATABASE_URL` is set. Run it with `TZ=UTC` if the host timezone is an alias PostgreSQL rejects.
 - CI attacks the release image with OWASP ZAP (`zap/scan.mjs`); red alerts fail it. A new route goes into `zap/plan.yaml`,
   with the status it should answer (`ZapPlanTest` checks). Reports: `zap/report/`, in CI the artifact `zap-report`.
+- Load, spike and soak tests with k6: `node apps/server/k6/run.mjs smoke|load|spike|soak [port]`. CI runs only `smoke`, which has
+  no limits on latency. Limits and user behaviour are in `k6/load.js`. `k6/yjs.js` mirrors the frames of `YProtocol.kt`;
+  `pnpm test` checks it against the real Yjs.
 - No Kotlin linter is configured, so match the surrounding style.

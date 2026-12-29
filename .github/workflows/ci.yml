@@ -54,6 +54,8 @@ jobs:
         run: docker build -t ghcr.io/bae-alves/co-write-server:ci .
       - name: ZAP raises no red alerts
         run: node zap/scan.mjs
+      - name: A few people can write together (k6 smoke test)
+        run: node k6/run.mjs smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
