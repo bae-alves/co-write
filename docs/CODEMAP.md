@@ -91,8 +91,8 @@ Code blocks → `kit/diagrams.ts` `<cw-diagram>` → `DiagramView` → `diagramI
 1. `features/document/repository.ts` creates the `Y.Doc` + `WebsocketProvider`; `ticketSocket` POSTs `/api/ws-ticket`.
 2. `…/server/features/collab/CollabRoute.kt` `collabRoutes`: `webSocket("/ws/docs/{id}")` → `AuthIntents.redeemTicket`
    → `DocumentsIntents.access` → `CollabIntents.join` / `receive` / `leave`.
-3. `CollabIntents` relays frames (decoded by `kit/YProtocol`), stores them via `JdbcCollabRepository`, and
-   after `compactAfter` updates asks a client for a snapshot, accepted only if `YUpdate.covers` holds.
+3. `CollabIntents` relays frames (decoded by `kit/YProtocol`), stores them via `JdbcCollabRepository` (edits that
+   wait together share a commit), and after `compactAfter` updates asks a client for a snapshot, accepted only if `YUpdate.covers` holds.
 
 **Server boot:** `Main.kt` `main()` builds `AppConfig.fromEnv()`, Hikari, a background migration thread
 (`SchemaRepository.migrate`), all `*Intents` into `Dependencies`, then `Application.module(config, dependencies)`
