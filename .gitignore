@@ -3,6 +3,7 @@ out/
 dist/
 build/
 apps/server/zap/report/
+apps/server/k6/report/
 .gradle/
 *.log
 .env

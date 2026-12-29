@@ -13,7 +13,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && node --test apps/server/k6/*.test.mjs",
     "server:test": "cd apps/server && ./gradlew test",
     "server:run": "cd apps/server && ./gradlew run",
     "test:e2e": "pnpm --filter @co-write/desktop test:e2e",
