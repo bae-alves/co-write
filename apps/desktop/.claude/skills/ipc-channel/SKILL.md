@@ -6,7 +6,9 @@ description: Adding or changing an IPC channel between the co-write renderer and
 # Add or change an IPC channel
 
 The renderer is untrusted. Every channel gets a name, a typed function, a zod payload schema, and a
-handler that validates both the sender and the payload. Edit these in order:
+handler that validates both the sender and the payload.
+
+Strict TDD: write the tests from steps 2 and 5 first and see them fail. Then edit these in order:
 
 1. `packages/shared/src/channels.ts`: add the key to `IpcChannel` as `'<area>:<verb>'`. This file must stay
    free of runtime imports, because the sandboxed preload imports only this file.

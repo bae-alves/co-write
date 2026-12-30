@@ -7,6 +7,8 @@ description: Adding a co-write server endpoint, feature, or SQL migration in app
 
 Paths below are relative to `apps/server/src/main/kotlin/dev/cowrite/server/`.
 
+Strict TDD: write the tests a section names before its other steps, and see them fail.
+
 ## Endpoint in an existing feature
 
 1. `features/<f>/<F>Model.kt`: add a sealed `…Result` for the outcomes. Keep it pure: no Ktor, no repositories.
