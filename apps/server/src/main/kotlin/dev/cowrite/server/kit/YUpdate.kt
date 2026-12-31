@@ -52,7 +52,7 @@ object YUpdate {
                         }
                         else -> readItem(decoder, info)
                     }
-                clock += length
+                clock = after(clock, length)
                 if (info and 0x1f != SKIP) marks[client] = maxOf(marks[client] ?: 0, clock)
                 if (contiguous) stateVector[client] = clock
             }
@@ -90,7 +90,7 @@ object YUpdate {
             val ranges = mutableListOf<Pair<Long, Long>>()
             repeat(decoder.readCount()) {
                 val from = decoder.readVarUint()
-                ranges += from to from + decoder.readVarUint()
+                ranges += from to after(from, decoder.readVarUint())
             }
             val merged = deletions.getOrPut(client) { TreeMap() }
             for ((from, to) in ranges.sortedBy { it.first }) {
@@ -115,16 +115,25 @@ object YUpdate {
         }
         return when (info and 0x1f) {
             1 -> decoder.readVarUint() // deleted
-            2 -> decoder.readVarUint().also { n -> repeat(n.toInt()) { decoder.readVarBytes() } } // JSON
+            2 -> decoder.readCount().also { n -> repeat(n) { decoder.readVarBytes() } }.toLong() // JSON
             3 -> 1L.also { decoder.readVarBytes() } // binary
             4 -> decoder.readVarString().length.toLong() // string, in UTF-16 code units like JS
             5 -> 1L.also { decoder.readVarBytes() } // embed (JSON)
             6 -> 1L.also { decoder.readVarBytes().also { decoder.readVarBytes() } } // format: key + JSON
             7 -> 1L.also { if (decoder.readVarUint() in setOf(TYPE_XML_ELEMENT, TYPE_XML_HOOK)) decoder.readVarBytes() } // type
-            8 -> decoder.readVarUint().also { n -> repeat(n.toInt()) { decoder.skipAny() } } // any
+            8 -> decoder.readCount().also { n -> repeat(n) { decoder.skipAny() } }.toLong() // any
             9 -> 1L.also { decoder.readVarBytes().also { decoder.skipAny() } } // subdocument: guid + options
             else -> throw YProtocol.MalformedMessage("unknown content type ${info and 0x1f}")
         }
+    }
+
+    private fun after(
+        clock: Long,
+        length: Long,
+    ): Long {
+        val end = clock + length
+        if (end > YProtocol.MAX_SAFE_INTEGER) throw YProtocol.MalformedMessage("clock too large")
+        return end
     }
 
     private fun YProtocol.Decoder.readCount(): Int {

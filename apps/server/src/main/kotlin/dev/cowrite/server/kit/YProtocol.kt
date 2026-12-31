@@ -24,6 +24,9 @@ object YProtocol {
     const val SYNC_STEP2 = 1
     const val SYNC_UPDATE = 2
 
+    /** JavaScript's `Number.MAX_SAFE_INTEGER`. lib0 refuses larger numbers, and so does [Decoder]. */
+    const val MAX_SAFE_INTEGER = (1L shl 53) - 1
+
     /** A Yjs v1 update with no structs and an empty delete set. */
     val EMPTY_UPDATE = byteArrayOf(0, 0)
 
@@ -50,6 +53,7 @@ object YProtocol {
             while (true) {
                 val byte = readByte()
                 result = result or ((byte and 0x7f).toLong() shl shift)
+                if (result > MAX_SAFE_INTEGER) throw MalformedMessage("varuint too large")
                 if (byte < 0x80) return result
                 shift += 7
                 if (shift > 53) throw MalformedMessage("varuint too long")

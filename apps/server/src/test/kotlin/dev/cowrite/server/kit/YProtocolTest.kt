@@ -54,6 +54,13 @@ class YProtocolTest {
     }
 
     @Test
+    fun `varuints go as far as JavaScript counts`() {
+        fun read(value: Long) = YProtocol.Decoder(YProtocol.Encoder().writeVarUint(value).toByteArray()).readVarUint()
+        assertEquals((1L shl 53) - 1, read((1L shl 53) - 1))
+        assertFailsWith<YProtocol.MalformedMessage> { read(1L shl 53) }
+    }
+
+    @Test
     fun `rejects truncated or oversized input`() {
         assertFailsWith<YProtocol.MalformedMessage> { YProtocol.decode(bytes()) }
         assertFailsWith<YProtocol.MalformedMessage> { YProtocol.decode(bytes(0, 2, 5, 1)) }

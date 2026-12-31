@@ -103,4 +103,30 @@ class YUpdateTest {
         assertFailsWith<YProtocol.MalformedMessage> { YUpdate.coverage(hollow) }
         assertFalse(YUpdate.covers(hollow, emptyList()))
     }
+
+    @Test
+    fun `an item can't be longer than its content`() {
+        // One item of client 7 in the root type "a": 2^32 values, of which none follows.
+        for (kind in listOf<Byte>(2, 8)) { // JSON, any
+            val hollow = byteArrayOf(1, 1, 7, 0, kind, 1, 1, 97, -128, -128, -128, -128, 16, 0)
+            assertFailsWith<YProtocol.MalformedMessage>("kind $kind") { YUpdate.coverage(hollow) }
+        }
+    }
+
+    @Test
+    fun `clocks go as far as JavaScript counts`() {
+        fun gc(vararg lengths: Long) =
+            YProtocol
+                .Encoder()
+                .writeVarUint(1)
+                .writeVarUint(lengths.size.toLong())
+                .writeVarUint(7)
+                .writeVarUint(0)
+                .apply { lengths.forEach { writeVarUint(0).writeVarUint(it) } }
+                .writeVarUint(0)
+                .toByteArray()
+        val last = (1L shl 53) - 1
+        assertEquals(mapOf(7L to last), YUpdate.coverage(gc(last - 1, 1)).stateVector)
+        assertFailsWith<YProtocol.MalformedMessage> { YUpdate.coverage(gc(last, 1)) }
+    }
 }
