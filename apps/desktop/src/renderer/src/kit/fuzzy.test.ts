@@ -88,7 +88,8 @@ describe('fuzzyMatch', () => {
     )
     const start = performance.now()
     for (const path of paths) fuzzyMatch('sectlongname', path)
-    expect(performance.now() - start).toBeLessThan(500)
+    // CI measures coverage meanwhile, which makes this a few times slower.
+    expect(performance.now() - start).toBeLessThan(import.meta.env['CI'] ? 3000 : 500)
   })
 })
 

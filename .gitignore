@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 build/
+coverage/
 apps/server/zap/report/
 apps/server/k6/report/
 .gradle/
