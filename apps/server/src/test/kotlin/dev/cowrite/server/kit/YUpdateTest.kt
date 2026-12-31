@@ -1,6 +1,7 @@
 package dev.cowrite.server.kit
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -18,6 +19,7 @@ class YUpdateTest {
         val update: ByteArray,
         val stateVector: Map<Long, Long>,
         val highWaterMarks: Map<Long, Long>,
+        val deletions: Map<Long, Map<Long, Long>>,
     )
 
     private val fixtures =
@@ -26,24 +28,27 @@ class YUpdateTest {
             .jsonArray
             .map { element ->
                 val obj = element.jsonObject
-                fun clocks(key: String) = obj.getValue(key).jsonObject.map { (client, clock) -> client.toLong() to clock.jsonPrimitive.long }.toMap()
+                fun clocks(element: JsonElement) = element.jsonObject.entries.associate { (key, clock) -> key.toLong() to clock.jsonPrimitive.long }
                 Fixture(
                     name = obj.getValue("name").jsonPrimitive.content,
                     update = java.util.HexFormat.of().parseHex(obj.getValue("update").jsonPrimitive.content),
-                    stateVector = clocks("stateVector"),
-                    highWaterMarks = clocks("highWaterMarks"),
+                    stateVector = clocks(obj.getValue("stateVector")),
+                    highWaterMarks = clocks(obj.getValue("highWaterMarks")),
+                    deletions =
+                        obj.getValue("deletions").jsonObject.entries.associate { (client, ranges) -> client.toLong() to clocks(ranges) },
                 )
             }
 
     private fun fixture(name: String) = fixtures.single { it.name == name }
 
     @Test
-    fun `computes the same state vectors and high-water marks as Yjs`() {
+    fun `computes the same state vectors, high-water marks and deletions as Yjs`() {
         assertTrue(fixtures.size >= 7)
         for (fixture in fixtures) {
             val coverage = YUpdate.coverage(fixture.update)
             assertEquals(fixture.stateVector, coverage.stateVector, "state vector of '${fixture.name}'")
             assertEquals(fixture.highWaterMarks, coverage.highWaterMarks, "high-water marks of '${fixture.name}'")
+            assertEquals(fixture.deletions, coverage.deletions, "deletions of '${fixture.name}'")
         }
     }
 
@@ -67,6 +72,17 @@ class YUpdateTest {
     }
 
     @Test
+    fun `a state that lacks a deletion does not cover it`() {
+        val before = fixture("room: ana full before deleting").update
+        val after = fixture("room: ana full after deleting").update
+        val deletes = listOf(fixture("room: ana deletes").update, fixture("room: ana deletes more").update)
+        assertFalse(YUpdate.covers(before, deletes), "every struct is there, the deletions are not")
+        assertFalse(YUpdate.covers(deletes[0], listOf(deletes[1])), "another part of the text")
+        assertTrue(YUpdate.covers(after, deletes), "Yjs merges the two into one range")
+        assertTrue(YUpdate.covers(after, listOf(before)))
+    }
+
+    @Test
     fun `anything covers nothing`() {
         assertTrue(YUpdate.covers(YProtocol.EMPTY_UPDATE, emptyList()))
         assertTrue(YUpdate.covers(YProtocol.EMPTY_UPDATE, listOf(YProtocol.EMPTY_UPDATE)))
@@ -78,5 +94,13 @@ class YUpdateTest {
         assertFalse(YUpdate.covers(full.copyOf(full.size / 2), listOf(fixture("a single incremental update").update)))
         assertFalse(YUpdate.covers(full, listOf(byteArrayOf(5, 1, 2))))
         assertFailsWith<YProtocol.MalformedMessage> { YUpdate.coverage(byteArrayOf(1, 1, 7, 0, 31)) }
+    }
+
+    @Test
+    fun `a count that the bytes can't back takes no memory`() {
+        // No structs; one client, 5, with 2^31 - 1 deleted ranges, of which none follows.
+        val hollow = byteArrayOf(0, 1, 5, -1, -1, -1, -1, 7)
+        assertFailsWith<YProtocol.MalformedMessage> { YUpdate.coverage(hollow) }
+        assertFalse(YUpdate.covers(hollow, emptyList()))
     }
 }
