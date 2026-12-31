@@ -29,6 +29,10 @@ jobs:
       - name: Package (the version comes from the tag)
         working-directory: apps/desktop
         run: pnpm exec electron-builder --linux --publish never -c.extraMetadata.version="${GITHUB_REF_NAME#v}"
+      - name: These very packages install and start
+        run: |
+          sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh deb "$PWD"/apps/desktop/dist/*.deb
+          sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh appimage "$PWD"/apps/desktop/dist/*.AppImage
       - name: Attach to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

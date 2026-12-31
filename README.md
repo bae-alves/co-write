@@ -32,15 +32,22 @@ Text files have to be UTF-8. Others are not opened, as saving would damage them.
 
 ## Install the app
 
-Download the AppImage or the `.deb` from the [latest release](https://github.com/bae-alves/co-write/releases/latest) (Linux only):
+Download it from the [latest release](https://github.com/bae-alves/co-write/releases/latest) (Linux only).
+On Debian and Ubuntu, take the `.deb`:
 
 ```sh
-chmod +x co-write-*.AppImage && ./co-write-*.AppImage   # or
 sudo apt install ./co-write-*-amd64.deb
 ```
 
-Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. File managers offer co-write
-for the other file types, too; it is only made the default for Markdown. To write together, click
+Elsewhere, take the AppImage. It needs FUSE 2 (`fuse2` on Arch, `fuse-libs` on Fedora), and only opens
+where the system allows it a sandbox, which Ubuntu 24.04 and later do not:
+
+```sh
+chmod +x co-write-*.AppImage && ./co-write-*.AppImage
+```
+
+Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. It is made the default
+for Markdown only; for the other file types, pick it under "Open with". To write together, click
 **No server · Connect…** in the status bar and enter your server's address. co-write does not update
 itself; download a new release to upgrade.
 

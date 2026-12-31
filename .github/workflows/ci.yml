@@ -25,6 +25,65 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: apps/desktop/dist/*.deb
+          if-no-files-found: error
+      - name: The AppImage starts, with a sandbox only
+        run: sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh appimage "$PWD"/apps/desktop/dist/*.AppImage
+      - name: It installs from the source, and starts
+        run: sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh source
+
+  # On this machine it meets the real AppArmor; the others are clean, so nothing hides a missing library.
+  install:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [this machine, 'ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'debian:13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: packages
+      - name: Get the latest release, to update from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --pattern '*.deb' --dir packages/older || echo 'There is none.'
+      - name: The .deb installs, starts, updates and goes away
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          shopt -s nullglob
+          packages=(packages/*.deb packages/older/*.deb)
+          if [ "$SYSTEM" = 'this machine' ]; then
+            sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh deb "${packages[@]/#/$PWD/}"
+          else
+            # Containers share the machine's kernel, but not its AppArmor profiles.
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            docker run --rm --cap-add SYS_ADMIN --cap-add SYS_PTRACE \
+              --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+              --shm-size 1g -e THROWAWAY=yes \
+              -v "$PWD/apps/desktop/scripts:/scripts:ro" -v "$PWD/packages:/packages:ro" \
+              "$SYSTEM" /scripts/test-install.sh deb "${packages[@]/#/\/}"
+          fi
+
   server:
     runs-on: ubuntu-latest
     defaults:

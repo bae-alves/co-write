@@ -28,6 +28,7 @@ import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
 import { openRecent } from './recent'
 import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
 import { loadRemoteImages, loadServer, storeRemoteImages, storeServer } from './storage'
+import { sandboxProblem } from './sandbox'
 import createSearchWorker from './search-worker?nodeWorker'
 import icon from '../../resources/icon.png?asset'
 
@@ -118,6 +119,14 @@ function createWindow(): BrowserWindow {
 }
 
 void app.whenReady().then(async () => {
+  const problem = sandboxProblem(app)
+  if (problem) {
+    console.error(`co-write does not open. ${problem}`)
+    dialog.showErrorBox('co-write does not open', problem)
+    app.exit(1)
+    return
+  }
+
   // The server the user chose; the CSP lets the renderer reach it and nothing else.
   const serverFile = join(app.getPath('userData'), 'server.json')
   let server = await loadServer(serverFile)
