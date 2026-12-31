@@ -99,6 +99,14 @@ describe('the packaged app', () => {
   })
 })
 
+describe('the AppImage', () => {
+  it('has a launcher that keeps the sandbox', () => {
+    const appImage = /^appImage:\n((?: {2}.+\n)+)/m.exec(read('electron-builder.yml'))?.[1]
+    // Any argument will do: with none, electron-builder puts --no-sandbox there.
+    expect(appImage).toContain("  executableArgs: ['--']\n")
+  })
+})
+
 describe('the .deb', () => {
   it('asks for the libraries that Electron is linked to, for systems without a desktop', () => {
     expect(listed('depends')).toEqual([

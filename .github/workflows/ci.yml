@@ -27,6 +27,7 @@ jobs:
 
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -41,6 +42,8 @@ jobs:
           name: deb
           path: apps/desktop/dist/*.deb
           if-no-files-found: error
+      - name: The AppImage starts, with a sandbox only
+        run: sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh appimage "$PWD"/apps/desktop/dist/*.AppImage
       - name: It installs from the source, and starts
         run: sudo THROWAWAY=yes apps/desktop/scripts/test-install.sh source
 
@@ -48,6 +51,7 @@ jobs:
   install:
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -73,8 +77,9 @@ jobs:
           else
             # Containers share the machine's kernel, but not its AppArmor profiles.
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
-              --security-opt apparmor=unconfined --shm-size 1g -e THROWAWAY=yes \
+            docker run --rm --cap-add SYS_ADMIN --cap-add SYS_PTRACE \
+              --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+              --shm-size 1g -e THROWAWAY=yes \
               -v "$PWD/apps/desktop/scripts:/scripts:ro" -v "$PWD/packages:/packages:ro" \
               "$SYSTEM" /scripts/test-install.sh deb "${packages[@]/#/\/}"
           fi

@@ -44,6 +44,10 @@ linux:
   # The window's WM_CLASS matches the .desktop entry, so launchers group it with the app.
   syncDesktopName: true
   maintainer: co-write contributors
+appImage:
+  # With no arguments here, its launcher entry starts the app with --no-sandbox, and then it does not
+  # open (src/main/sandbox.ts). This one only says that files follow.
+  executableArgs: ['--']
 deb:
   # The defaults of electron-builder, and two libraries that they forget. Every desktop has them, so
   # the app only failed to start on small systems. libasound2 has another name since Ubuntu 24.04.

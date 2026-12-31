@@ -15,20 +15,20 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 - **Tooling:** pnpm 10 workspaces (`apps/desktop`, `packages/shared`) and Node 22+. The server is _not_ a
   pnpm package; it builds with its own Gradle wrapper.
 
-| Task                           | Command (from repo root unless noted)                                                                                                                            |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Everything CI checks (TS)      | `pnpm lint && pnpm typecheck && pnpm test && pnpm build`                                                                                                         |
-| Run the app                    | `docker compose up -d postgres`, then `pnpm server:run` and `pnpm dev`                                                                                           |
-| Server tests                   | `pnpm server:test` (JDBC tests skip unless `TEST_DATABASE_URL` is set)                                                                                           |
-| One desktop test file          | in `apps/desktop`: `pnpm exec vitest run src/main/paths.test.ts`                                                                                                 |
-| One shared test file           | in `packages/shared`: `pnpm exec vitest run src/ipc.test.ts`                                                                                                     |
-| One server test class          | in `apps/server`: `./gradlew test --tests 'dev.cowrite.server.kit.YUpdateTest'`                                                                                  |
-| Server JDBC tests              | in `apps/server`: `TZ=UTC TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/cowrite_test ./gradlew test`                                                        |
-| Coverage floors, as in CI      | `CI=1 pnpm test`; in `apps/server`, with the database: `./gradlew jacocoTestCoverageVerification`                                                                |
-| End-to-end (real Yjs ⇄ server) | `CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e` (`apps/desktop/vitest.e2e.config.ts`)                                                                  |
-| Spelling dictionaries          | in `apps/desktop`: `pnpm dictionaries` (once; `pnpm dev` and `pnpm package` run it)                                                                              |
-| Package                        | `pnpm package` (AppImage + .deb into `apps/desktop/dist`); `docker build -t co-write-server apps/server`                                                         |
-| Install test                   | `apps/desktop/scripts/test-install.sh deb\|source`, as root on a throwaway Debian or Ubuntu; `ci.yml` runs it on five systems, `release.yml` before it publishes |
+| Task                           | Command (from repo root unless noted)                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Everything CI checks (TS)      | `pnpm lint && pnpm typecheck && pnpm test && pnpm build`                                                                                                                   |
+| Run the app                    | `docker compose up -d postgres`, then `pnpm server:run` and `pnpm dev`                                                                                                     |
+| Server tests                   | `pnpm server:test` (JDBC tests skip unless `TEST_DATABASE_URL` is set)                                                                                                     |
+| One desktop test file          | in `apps/desktop`: `pnpm exec vitest run src/main/paths.test.ts`                                                                                                           |
+| One shared test file           | in `packages/shared`: `pnpm exec vitest run src/ipc.test.ts`                                                                                                               |
+| One server test class          | in `apps/server`: `./gradlew test --tests 'dev.cowrite.server.kit.YUpdateTest'`                                                                                            |
+| Server JDBC tests              | in `apps/server`: `TZ=UTC TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/cowrite_test ./gradlew test`                                                                  |
+| Coverage floors, as in CI      | `CI=1 pnpm test`; in `apps/server`, with the database: `./gradlew jacocoTestCoverageVerification`                                                                          |
+| End-to-end (real Yjs ⇄ server) | `CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e` (`apps/desktop/vitest.e2e.config.ts`)                                                                            |
+| Spelling dictionaries          | in `apps/desktop`: `pnpm dictionaries` (once; `pnpm dev` and `pnpm package` run it)                                                                                        |
+| Package                        | `pnpm package` (AppImage + .deb into `apps/desktop/dist`); `docker build -t co-write-server apps/server`                                                                   |
+| Install test                   | `apps/desktop/scripts/test-install.sh deb\|appimage\|source`, as root on a throwaway Debian or Ubuntu; `ci.yml` runs it on five systems, `release.yml` before it publishes |
 
 ## Directory → responsibility
 
