@@ -37,6 +37,33 @@ const typed = (text: string, doc = new Y.Doc()) => edit(doc, (to) => to.insert(0
 const stored = async (id: string) =>
   Number(await sql(`SELECT count(*) FROM document_updates WHERE document_id = '${id}'`))
 
+/** A connection by hand, for what a WebSocket can't do. */
+const byHand = async (id: string, token: string): Promise<Duplex> => {
+  const value = await ticket(id, token)
+  return new Promise((resolve) =>
+    request(`${SERVER}/ws/docs/${id}?ticket=${value}`, {
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        'Sec-WebSocket-Version': '13',
+      },
+    })
+      .on('upgrade', (_, stream) => resolve(stream.pause()))
+      .end(),
+  )
+}
+/** Reads on until the server closes the connection with this code. */
+const closedWith = (stream: Duplex, code: number) =>
+  new Promise<void>((resolve) => {
+    let last = Buffer.alloc(0)
+    stream.on('data', (data: Buffer) => {
+      last = Buffer.concat([last, data]).subarray(-64)
+      if (last.includes(Buffer.from([code >> 8, code & 255]))) resolve()
+    })
+    stream.resume()
+  })
+
 /** A document with someone in every role, and someone in none. */
 async function cast() {
   const [owner, editor, viewer, stranger] = [
@@ -240,9 +267,14 @@ describe.skipIf(!PROJECT)('WS /ws/docs/{id}', () => {
   given('frame', 'text', () => ignores('hello'))
   given('frame', 'over 32 MiB', async () => {
     const { id, owner } = await cast()
-    const ana = await join(id, owner)
-    ana.send(new Uint8Array(32 * 1024 * 1024 + 1))
-    expect(await ana.closed).toBe(1009)
+    const ana = await byHand(id, owner.token)
+    // Only its start, which says how long it is. With all of it on the way, the server cuts the
+    // connection, and what it says about that can get lost.
+    const start = Buffer.from([0x82, 0xff, ...new Uint8Array(12)])
+    start.writeBigUInt64BE(32n * 1024n * 1024n + 1n, 2)
+    ana.write(start)
+    await closedWith(ana, 1009)
+    ana.destroy()
     expect(await stored(id)).toBe(0)
   })
 
@@ -410,21 +442,7 @@ describe.skipIf(!PROJECT)('WS /ws/docs/{id}', () => {
 
   given('client', 'reads too slowly', async () => {
     const { id, owner, editor } = await cast()
-    // By hand, because a WebSocket can't stop reading.
-    const slow = await new Promise<Duplex>((resolve) => {
-      void ticket(id, editor.token).then((value) =>
-        request(`${SERVER}/ws/docs/${id}?ticket=${value}`, {
-          headers: {
-            Connection: 'Upgrade',
-            Upgrade: 'websocket',
-            'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
-            'Sec-WebSocket-Version': '13',
-          },
-        })
-          .on('upgrade', (_, stream) => resolve(stream.pause()))
-          .end(),
-      )
-    })
+    const slow = await byHand(id, editor.token)
     const ana = await join(id, owner)
     const frame = presence(7, 1, { padding: 'x'.repeat(16_000) })
     // Not all at once: ana gets them back, and must not be too slow as well.
@@ -433,14 +451,7 @@ describe.skipIf(!PROJECT)('WS /ws/docs/{id}', () => {
     }
 
     // Then it reads on, and finds the end of the connection: code 1013, try again later.
-    await new Promise<void>((resolve) => {
-      let last = Buffer.alloc(0)
-      slow.on('data', (data: Buffer) => {
-        last = Buffer.concat([last, data]).subarray(-64)
-        if (last.includes(Buffer.from([0x03, 0xf5]))) resolve()
-      })
-      slow.resume()
-    })
+    await closedWith(slow, 1013)
     slow.destroy()
     ana.send(sync(SYNC.update, typed('goes on')))
     await until(async () => (await stored(id)) === 1)
