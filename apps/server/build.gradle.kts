@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
     application
+    jacoco
 }
 
 group = "dev.cowrite"
@@ -38,4 +39,22 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+// CI runs it, with a database: without one, the JDBC tests are skipped and there is less. A little
+// below what there was in December 2026: raise them, never lower them.
+tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.test)
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                minimum = "0.92".toBigDecimal()
+            }
+            limit {
+                counter = "BRANCH"
+                minimum = "0.70".toBigDecimal()
+            }
+        }
+    }
 }
