@@ -30,23 +30,23 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 
 ## Directory → responsibility
 
-| Path                                              | Owns                                                                                                                                      |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, search, keys, IPC, menus                                         |
-| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                            |
-| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                             |
-| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                            |
-| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`, Markdown commands and completion                             |
-| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                    |
-| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (excluded from `pnpm test`)                                                                     |
-| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs) |
-| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                                                              |
-| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance                                    |
-| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                                                |
-| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                   |
-| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                              |
-| `deploy/`                                         | Production compose file + `.env.example`. `apps/server/instance.mjs` makes a throwaway one of it, for load (`k6/`) and attacks (`zap/`)   |
-| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build, server tests on PG, ZAP, k6 smoke test), `release.yml` (`v*` tags)                                   |
+| Path                                              | Owns                                                                                                                                         |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, search, keys, IPC, menus                                            |
+| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                               |
+| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                                |
+| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                               |
+| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`, Markdown commands and completion                                |
+| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                       |
+| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (CI: `run.mjs`; not in `pnpm test`)                                                                |
+| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs)    |
+| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                                                                 |
+| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance                                       |
+| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                                                   |
+| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                      |
+| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                                 |
+| `deploy/`                                         | Production compose file + `.env.example`. `apps/server/instance.mjs` makes a throwaway one of it, for e2e, load (`k6/`) and attacks (`zap/`) |
+| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build, server tests on PG, e2e, ZAP, k6 smoke test), `release.yml` (`v*` tags)                                 |
 
 ## Entry points and main flows
 

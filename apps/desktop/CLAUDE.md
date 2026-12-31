@@ -10,6 +10,6 @@ Electron app in three processes: `src/main` (privileged), `src/preload` (`window
 - Adding an IPC channel touches four files in order; use the `ipc-channel` skill.
 - Nothing remote may load: CSP comes from `main/csp.ts` `buildCsp`, and `connect-src` only allows the chosen server.
 - Tests live next to their source (`*.test.ts(x)`, jsdom). `e2e/` needs a running server (`CO_WRITE_E2E_SERVER`)
-  and isn't part of `pnpm test`.
+  and isn't part of `pnpm test`; `node e2e/run.mjs [port]` starts one from the image `:ci`, as CI does.
 - Run commands from this directory: `pnpm exec vitest run <file>` for one file,
   `pnpm typecheck` for all three tsconfigs (node, web, e2e).

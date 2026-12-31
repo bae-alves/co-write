@@ -1,6 +1,7 @@
 /**
  * End to end: real Yjs documents synced through y-websocket and the running Ktor server
- * (with PostgreSQL). Not part of `pnpm test`; run against a live server with
+ * (with PostgreSQL). Not part of `pnpm test`: `run.mjs` gives it an instance of its own, or run it
+ * against a live server with
  *
  *   CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm --filter @co-write/desktop test:e2e
  */

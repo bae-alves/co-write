@@ -1,6 +1,6 @@
 /**
- * A throwaway instance for the tests that need the whole server: ZAP (`zap/`) and k6 (`k6/`). It is
- * the one people run: `deploy/docker-compose.yml` with `deploy/.env.example`, and the image
+ * A throwaway instance for the tests that need the whole server: end to end (`apps/desktop/e2e/`),
+ * ZAP (`zap/`) and k6 (`k6/`). It is the one people run: `deploy/docker-compose.yml` with `deploy/.env.example`, and the image
  *
  *   docker build -t ghcr.io/bae-alves/co-write-server:ci apps/server
  */

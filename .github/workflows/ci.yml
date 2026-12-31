@@ -52,6 +52,16 @@ jobs:
           TEST_DATABASE_URL: jdbc:postgresql://localhost:5432/cowrite_test
       - name: The release image still builds
         run: docker build -t ghcr.io/bae-alves/co-write-server:ci .
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Real Yjs clients write together (end to end)
+        run: node ../desktop/e2e/run.mjs
       - name: ZAP raises no red alerts
         run: node zap/scan.mjs
       - name: A few people can write together (k6 smoke test)
