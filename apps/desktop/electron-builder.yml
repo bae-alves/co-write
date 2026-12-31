@@ -17,6 +17,13 @@ files:
   - package.json
   - '!**/node_modules/**'
 asar: true
+# Otherwise any program could run its own code as co-write, with what the system allows only co-write
+# (on Ubuntu, the .deb lets it use namespaces), through a variable or a switch of Electron's.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
 # Spelling works offline: Chromium's own dictionaries, fetched by `pnpm dictionaries`.
 extraResources:
   - from: resources/dictionaries
@@ -29,20 +36,11 @@ linux:
   category: Office
   # White Markdown mark (public domain, svgrepo.com); icon.png is rendered from icon.svg.
   icon: resources/icon.png
-  # Lets file managers offer co-write for these; the launcher passes the file's path or URL. Only
-  # Markdown is made the default (`install-local.sh` has the same list).
+  # The launcher passes the file's path or URL. Only Markdown: file managers can make co-write the
+  # default for all that is listed here, and nothing in a .deb can prevent it. It opens the others
+  # through "Open with" (`install-local.sh` does the same).
   mimeTypes:
     - text/markdown
-    - text/plain
-    - application/json
-    - application/yaml
-    - text/yaml
-    - application/toml
-    - application/xml
-    - text/xml
-    - text/rtf
-    - application/rtf
-    - application/pdf
   # The window's WM_CLASS matches the .desktop entry, so launchers group it with the app.
   syncDesktopName: true
   maintainer: co-write contributors

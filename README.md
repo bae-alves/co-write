@@ -39,8 +39,8 @@ chmod +x co-write-*.AppImage && ./co-write-*.AppImage   # or
 sudo apt install ./co-write-*-amd64.deb
 ```
 
-Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. File managers offer co-write
-for the other file types, too; it is only made the default for Markdown. To write together, click
+Open a folder (`Ctrl+O`) or a file (`co-write notes.md`) to write locally. It is made the default
+for Markdown only; for the other file types, pick it under "Open with". To write together, click
 **No server · Connect…** in the status bar and enter your server's address. co-write does not update
 itself; download a new release to upgrade.
 
