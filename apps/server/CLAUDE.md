@@ -12,6 +12,8 @@ Ktor relay: auth, document roles, WebSocket rooms, PostgreSQL. It never parses M
 - `AUTH=none` must make no outbound connections; OAuth is the only outbound traffic, and only in `accounts` mode.
 - Tests: `./gradlew test`, or `./gradlew test --tests '<fqcn>'` for one class. `JdbcRepositoriesTest` skips unless
   `TEST_DATABASE_URL` is set. Run it with `TZ=UTC` if the host timezone is an alias PostgreSQL rejects.
+- `YjsFuzzTest` breaks the bytes of real Yjs sessions, the same way every time. After changing `kit/Y*.kt`, look further with
+  another `FUZZ_SEED`, more `FUZZ_RUNS`, and sessions of another seed (see the test).
 - CI attacks the release image with OWASP ZAP (`zap/scan.mjs`); red alerts fail it. A new route goes into `zap/plan.yaml`,
   with the status it should answer (`ZapPlanTest` checks). Reports: `zap/report/`, in CI the artifact `zap-report`.
 - Load, spike and soak tests with k6: `node apps/server/k6/run.mjs smoke|load|spike|soak [port]`. CI runs only `smoke`, which has

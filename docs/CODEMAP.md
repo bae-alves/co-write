@@ -24,29 +24,30 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 | One shared test file           | in `packages/shared`: `pnpm exec vitest run src/ipc.test.ts`                                              |
 | One server test class          | in `apps/server`: `./gradlew test --tests 'dev.cowrite.server.kit.YUpdateTest'`                           |
 | Server JDBC tests              | in `apps/server`: `TZ=UTC TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/cowrite_test ./gradlew test` |
+| Coverage floors, as in CI      | `CI=1 pnpm test`; in `apps/server`, with the database: `./gradlew jacocoTestCoverageVerification`         |
 | End-to-end (real Yjs ⇄ server) | `CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm test:e2e` (`apps/desktop/vitest.e2e.config.ts`)           |
 | Spelling dictionaries          | in `apps/desktop`: `pnpm dictionaries` (once; `pnpm dev` and `pnpm package` run it)                       |
 | Package                        | `pnpm package` (AppImage + .deb into `apps/desktop/dist`); `docker build -t co-write-server apps/server`  |
 
 ## Directory → responsibility
 
-| Path                                              | Owns                                                                                                                                      |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, search, keys, IPC, menus                                         |
-| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                            |
-| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                             |
-| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                            |
-| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`, Markdown commands and completion                             |
-| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                    |
-| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (excluded from `pnpm test`)                                                                     |
-| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs) |
-| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                                                              |
-| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance                                    |
-| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                                                |
-| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                   |
-| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                              |
-| `deploy/`                                         | Production compose file + `.env.example`. `apps/server/instance.mjs` makes a throwaway one of it, for load (`k6/`) and attacks (`zap/`)   |
-| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build, server tests on PG, ZAP, k6 smoke test), `release.yml` (`v*` tags)                                   |
+| Path                                              | Owns                                                                                                                                         |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`                          | Privileged Electron process: window, `app://` protocol, CSP, filesystem, search, keys, IPC, menus                                            |
+| `apps/desktop/src/preload/index.ts`               | The only bridge: exposes `window.api` (typed `CoWriteApi`) via `contextBridge`                                                               |
+| `apps/desktop/src/renderer/src/app/`              | Shell components: `App`, `Toolbar`, `StatusBar`, all dialogs in `dialogs.tsx`                                                                |
+| `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                               |
+| `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`, Markdown commands and completion                                |
+| `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                       |
+| `apps/desktop/e2e/`                               | Every equivalence class of the server's inputs, against real instances (`README.md`, `classes.json`, CI: `run.mjs`)                          |
+| `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs)    |
+| `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                                                                 |
+| `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance                                       |
+| `…/server/kit/`                                   | Crypto and Yjs binary codecs: `Ed25519`, `Secrets`, `YProtocol`, `YUpdate`                                                                   |
+| `…/server/db/`                                    | `SchemaRepository` (migrations) and JDBC helpers (`db`, `transaction`, `deleteExpired`)                                                      |
+| `apps/server/src/main/resources/db/`              | SQL migrations `V<n>__*.sql`                                                                                                                 |
+| `deploy/`                                         | Production compose file + `.env.example`. `apps/server/instance.mjs` makes a throwaway one of it, for e2e, load (`k6/`) and attacks (`zap/`) |
+| `.github/workflows/`                              | `ci.yml` (lint/typecheck/test/build, server tests on PG, e2e, ZAP, k6 smoke test), `release.yml` (`v*` tags)                                 |
 
 ## Entry points and main flows
 
@@ -138,7 +139,8 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
   `apps/desktop/dist/` (packages), `apps/server/build/`, `.gradle/`, `.kotlin/`. Never edit or grep them.
 - **Hand-mirrored contracts, no codegen.** `packages/shared/src/api.ts` DTOs mirror the Kotlin `*Request`/`*Response`
   classes; `CollabCloseCode` exists in both `api.ts` and `CollabModel.kt`; `TRASH_DAYS` in both `api.ts` and
-  `DocumentsIntents`. Change one, change the other.
+  `DocumentsIntents`. Change one, change the other: `packages/shared/contract.json` is what they have in common, and
+  `ContractTest` (server) and `contract.test.ts` (shared) fail when one of them differs from it.
 - **Migrations are listed by hand:** a new `V<n>__*.sql` does nothing until added to `SchemaRepository.MIGRATIONS`.
 - **Two compose files:** root `docker-compose.yml` is the dev PostgreSQL only; `deploy/docker-compose.yml` is production.
   Its settings are `deploy/.env.example`, copied to an ignored `.env`; `apps/server/.env.example` is the dev reference.

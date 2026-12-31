@@ -1,0 +1,253 @@
+{
+  "GET /health": { "database": ["answers", "is gone"] },
+  "GET /api/instance": {
+    "sign-in": ["keys and providers", "keys only: no PUBLIC_URL for the provider", "none"]
+  },
+  "CORS": {
+    "origin": ["none", "the desktop app", "configured", "another", "a file"],
+    "preflight": ["a method and headers in use", "another method", "another header"]
+  },
+  "POST /api/auth/challenge": {
+    "requests": ["within the limit", "over the limit"],
+    "client": [
+      "another one has its own limit",
+      "the proxy's entry counts, not what the client claims",
+      "without a proxy's header"
+    ]
+  },
+  "POST /api/auth/register": {
+    "username": [
+      "2 characters",
+      "32 characters",
+      "every kind of character",
+      "in capitals, with spaces around it",
+      "empty",
+      "1 character",
+      "33 characters",
+      "another character",
+      "taken",
+      "taken, in capitals"
+    ],
+    "key": ["Ed25519", "of another kind", "not PEM", "over 1024 characters", "taken"],
+    "nonce": ["fresh", "used", "unknown", "empty", "over 128 characters", "expired"],
+    "origin": [
+      "PUBLIC_URL",
+      "another server",
+      "without PUBLIC_URL, the host",
+      "without PUBLIC_URL, the host in capitals",
+      "without PUBLIC_URL, another host",
+      "without PUBLIC_URL, not a URL"
+    ],
+    "signature": ["by the key", "by another key", "of another text", "not base64"],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "POST /api/auth/login": {
+    "username": ["known", "in capitals", "unknown"],
+    "key": ["the first", "added later", "of another account", "of nobody", "removed"],
+    "nonce": ["used", "unknown", "expired"],
+    "origin": ["another server"],
+    "signature": ["by another key"],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "GET /api/auth/me": {
+    "session": [
+      "valid",
+      "in a header in small letters",
+      "none",
+      "of another scheme",
+      "empty",
+      "unknown",
+      "over 512 characters",
+      "signed out",
+      "expired"
+    ]
+  },
+  "POST /api/auth/logout": { "session": ["valid", "none", "unknown"] },
+  "DELETE /api/me": {
+    "session": ["valid", "none"],
+    "account": ["with documents", "in documents of others", "gone: its name and key are free"]
+  },
+  "GET /api/me/keys": { "session": ["valid", "none"] },
+  "POST /api/me/keys": {
+    "session": ["none"],
+    "key": ["new", "of another kind", "not PEM", "already here", "of another account"],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "DELETE /api/me/keys/{id}": {
+    "session": ["none"],
+    "key": ["one of several", "the last way in", "of another account", "unknown", "not a number"]
+  },
+  "GET /api/oauth/{provider}/start": {
+    "provider": [
+      "OpenID Connect",
+      "GitHub",
+      "unknown",
+      "out of order",
+      "answers no JSON",
+      "without endpoints"
+    ],
+    "port": ["1024", "65535", "1023", "65536", "none", "not a number"],
+    "challenge": ["43 characters", "42 characters", "another character", "none"]
+  },
+  "GET /api/oauth/{provider}/callback": {
+    "provider": ["the one it started with", "another one", "unknown"],
+    "state": ["fresh", "none", "unknown", "used", "expired", "over 128 characters"],
+    "code": [
+      "accepted",
+      "refused",
+      "none, with an error",
+      "none, without an error",
+      "of a person without an id"
+    ]
+  },
+  "POST /api/oauth/token": {
+    "code": ["fresh", "unknown", "used", "expired", "over 128 characters"],
+    "verifier": ["of another challenge", "too short"],
+    "session": ["none, first time", "none, known", "valid", "unknown"],
+    "identity": ["already linked here", "linked to another account"],
+    "name": [
+      "a username",
+      "with other characters",
+      "over 26 characters",
+      "taken",
+      "taken ten times",
+      "only an e-mail address",
+      "only a display name",
+      "none"
+    ],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "GET /api/me/identities": { "session": ["valid", "none"] },
+  "DELETE /api/me/identities/{id}": {
+    "session": ["none"],
+    "identity": [
+      "one of several ways in",
+      "the last way in",
+      "of another account",
+      "unknown",
+      "not a number"
+    ]
+  },
+  "GET /api/docs": {
+    "session": ["none"],
+    "document": ["own", "shared to edit", "shared to view", "of others", "in the trash"]
+  },
+  "POST /api/docs": {
+    "session": ["none"],
+    "title": [
+      "1 character",
+      "200 characters",
+      "with spaces around it",
+      "empty",
+      "only spaces",
+      "201 characters"
+    ],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "GET /api/docs/trash": {
+    "session": ["none"],
+    "document": ["own", "of others", "there for 30 days"]
+  },
+  "DELETE /api/docs/{id}": {
+    "session": ["none"],
+    "caller": ["owner", "editor", "viewer", "stranger"],
+    "document": ["unknown", "not an id", "already in the trash"]
+  },
+  "POST /api/docs/{id}/restore": {
+    "session": ["none"],
+    "caller": ["owner", "editor"],
+    "document": [
+      "unknown",
+      "not an id",
+      "not in the trash",
+      "there for almost 30 days",
+      "there for 30 days"
+    ]
+  },
+  "PUT /api/docs/{id}/members": {
+    "session": ["none"],
+    "caller": ["owner", "editor", "viewer", "stranger"],
+    "document": ["unknown", "not an id", "in the trash"],
+    "username": ["known", "in capitals", "unknown", "their own"],
+    "role": ["editor", "viewer", "owner", "another word"],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "DELETE /api/docs/{id}/members/{username}": {
+    "session": ["none"],
+    "caller": ["owner", "editor", "viewer", "stranger"],
+    "document": ["unknown", "not an id", "in the trash"],
+    "username": ["a member", "in capitals", "no member", "unknown", "their own"]
+  },
+  "POST /api/ws-ticket": {
+    "session": ["none"],
+    "caller": ["owner", "editor", "viewer", "stranger"],
+    "document": ["unknown", "not an id", "in the trash"],
+    "requests": ["within the limit", "over the limit"],
+    "client": ["what it claims to be does not count without a proxy"],
+    "body": ["not JSON", "a field too few", "a field too many", "not said to be JSON"]
+  },
+  "WS /ws/docs/{id}": {
+    "ticket": [
+      "valid",
+      "none",
+      "unknown",
+      "used",
+      "expired",
+      "for another document",
+      "over 128 characters"
+    ],
+    "document": [
+      "new",
+      "with edits",
+      "in the trash since the ticket",
+      "of others since the ticket"
+    ],
+    "role": ["owner", "editor", "viewer: updates", "viewer: full state"],
+    "frame": [
+      "sync step 1",
+      "sync step 2",
+      "update",
+      "presence",
+      "question for presence",
+      "of an unknown kind",
+      "cut off",
+      "empty",
+      "text",
+      "over 32 MiB"
+    ],
+    "edits": ["of two people at once", "made offline", "in another document"],
+    "log": [
+      "shorter than the limit",
+      "at the limit",
+      "a snapshot that lacks an edit",
+      "a snapshot that lacks a deletion",
+      "after everyone left"
+    ],
+    "presence": ["there before", "leaves"],
+    "access": [
+      "another role",
+      "the same role",
+      "taken away",
+      "handed over",
+      "the document is deleted",
+      "the account is deleted",
+      "the owner's account is deleted"
+    ],
+    "client": ["reads too slowly"]
+  },
+  "AUTH=none": {
+    "route": ["accounts", "keys", "providers", "members"],
+    "document": [
+      "anyone creates it",
+      "everyone sees it",
+      "anyone deletes and restores it",
+      "nobody owns it"
+    ],
+    "socket": [
+      "without a ticket",
+      "with a ticket",
+      "of an unknown document",
+      "of something that is no id"
+    ]
+  }
+}

@@ -1,9 +1,12 @@
 package dev.cowrite.server.kit
 
+import java.util.NavigableMap
+import java.util.TreeMap
+
 /**
  * Reads which edits a Yjs v1 update contains, without applying it: the struct section is walked
  * just far enough to know each struct's client, clock and length. Content is skipped, never
- * interpreted. The delete set at the end is not needed and not read.
+ * interpreted. The delete set at the end says which of them are deleted.
  *
  * This is what lets the server check that a snapshot really contains the updates it would
  * replace, without a CRDT implementation of its own.
@@ -15,6 +18,8 @@ object YUpdate {
         val stateVector: Map<Long, Long>,
         /** Furthest clock any of its structs reaches, gaps or not. */
         val highWaterMarks: Map<Long, Long>,
+        /** The clocks it deletes, as ranges that don't touch: from the first one to after the last. */
+        val deletions: Map<Long, NavigableMap<Long, Long>>,
     )
 
     private const val GC = 0
@@ -47,30 +52,54 @@ object YUpdate {
                         }
                         else -> readItem(decoder, info)
                     }
-                clock += length
+                clock = after(clock, length)
                 if (info and 0x1f != SKIP) marks[client] = maxOf(marks[client] ?: 0, clock)
                 if (contiguous) stateVector[client] = clock
             }
         }
-        return Coverage(stateVector, marks)
+        return Coverage(stateVector, marks, readDeletions(decoder))
     }
 
     /**
-     * True when `snapshot` contains every struct of every update in `replaced`, so the log entries
-     * can be deleted without losing anything. Malformed input is never considered covered.
+     * True when `snapshot` contains every struct and every deletion of every update in `replaced`, so
+     * the log entries can be deleted without losing anything. Malformed input is never considered
+     * covered.
      */
     fun covers(
         snapshot: ByteArray,
         replaced: List<ByteArray>,
     ): Boolean =
         try {
-            val have = coverage(snapshot).stateVector
-            replaced.all { update ->
-                coverage(update).highWaterMarks.all { (client, clock) -> (have[client] ?: 0) >= clock }
+            val have = coverage(snapshot)
+            replaced.map(::coverage).all { update ->
+                update.highWaterMarks.all { (client, clock) -> (have.stateVector[client] ?: 0) >= clock } &&
+                    update.deletions.all { (client, ranges) ->
+                        ranges.all { (from, to) -> (have.deletions[client]?.floorEntry(from)?.value ?: 0) >= to }
+                    }
             }
         } catch (e: YProtocol.MalformedMessage) {
             false
         }
+
+    /** Ranges come in any order and may touch, as after a merge of updates: here they are joined. */
+    private fun readDeletions(decoder: YProtocol.Decoder): Map<Long, NavigableMap<Long, Long>> {
+        val deletions = mutableMapOf<Long, NavigableMap<Long, Long>>()
+        repeat(decoder.readCount()) {
+            val client = decoder.readVarUint()
+            // Not `List(count)`: that would make room for as many as the bytes claim.
+            val ranges = mutableListOf<Pair<Long, Long>>()
+            repeat(decoder.readCount()) {
+                val from = decoder.readVarUint()
+                ranges += from to after(from, decoder.readVarUint())
+            }
+            val merged = deletions.getOrPut(client) { TreeMap() }
+            for ((from, to) in ranges.sortedBy { it.first }) {
+                val before = merged.floorEntry(from)
+                if (before != null && before.value >= from) merged[before.key] = maxOf(before.value, to) else merged[from] = to
+            }
+        }
+        return deletions
+    }
 
     /** Skips one Item's header and content; returns its length in clock units. */
     private fun readItem(
@@ -86,16 +115,25 @@ object YUpdate {
         }
         return when (info and 0x1f) {
             1 -> decoder.readVarUint() // deleted
-            2 -> decoder.readVarUint().also { n -> repeat(n.toInt()) { decoder.readVarBytes() } } // JSON
+            2 -> decoder.readCount().also { n -> repeat(n) { decoder.readVarBytes() } }.toLong() // JSON
             3 -> 1L.also { decoder.readVarBytes() } // binary
             4 -> decoder.readVarString().length.toLong() // string, in UTF-16 code units like JS
             5 -> 1L.also { decoder.readVarBytes() } // embed (JSON)
             6 -> 1L.also { decoder.readVarBytes().also { decoder.readVarBytes() } } // format: key + JSON
             7 -> 1L.also { if (decoder.readVarUint() in setOf(TYPE_XML_ELEMENT, TYPE_XML_HOOK)) decoder.readVarBytes() } // type
-            8 -> decoder.readVarUint().also { n -> repeat(n.toInt()) { decoder.skipAny() } } // any
+            8 -> decoder.readCount().also { n -> repeat(n) { decoder.skipAny() } }.toLong() // any
             9 -> 1L.also { decoder.readVarBytes().also { decoder.skipAny() } } // subdocument: guid + options
             else -> throw YProtocol.MalformedMessage("unknown content type ${info and 0x1f}")
         }
+    }
+
+    private fun after(
+        clock: Long,
+        length: Long,
+    ): Long {
+        val end = clock + length
+        if (end > YProtocol.MAX_SAFE_INTEGER) throw YProtocol.MalformedMessage("clock too large")
+        return end
     }
 
     private fun YProtocol.Decoder.readCount(): Int {

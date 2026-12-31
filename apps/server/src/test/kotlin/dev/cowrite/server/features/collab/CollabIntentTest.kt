@@ -150,6 +150,23 @@ class CollabIntentTest {
         }
 
     @Test
+    fun `keeps a deletion that a snapshot lacks`() =
+        runBlocking {
+            val collab = CollabIntents(db.collab)
+            val ana = FakePeer(1)
+            val bo = FakePeer(2)
+            collab.connect(ana)
+            collab.receive(doc, ana, YProtocol.syncStep2(YjsFixtures["room: ana full before deleting"]))
+            collab.receive(doc, ana, YProtocol.update(YjsFixtures["room: ana deletes"]))
+
+            // bo answers with every character, but not knowing that some are deleted.
+            collab.connect(bo)
+            collab.receive(doc, bo, YProtocol.syncStep2(YjsFixtures["room: ana full before deleting"]))
+
+            assertTrue(YjsFixtures["room: ana deletes"].toList() in log().map { it.second }, "the deletion is still stored")
+        }
+
+    @Test
     fun `never compacts with something that is not a Yjs update`() =
         runBlocking {
             val collab = CollabIntents(db.collab)

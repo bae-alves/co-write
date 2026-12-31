@@ -1,95 +1,18 @@
 /**
  * End to end: real Yjs documents synced through y-websocket and the running Ktor server
- * (with PostgreSQL). Not part of `pnpm test`; run against a live server with
+ * (with PostgreSQL). Not part of `pnpm test`: `run.mjs` gives it an instance of its own, or run it
+ * against a live server with
  *
  *   CO_WRITE_E2E_SERVER=http://localhost:8080 pnpm --filter @co-write/desktop test:e2e
  */
-import { generateKeyPairSync, sign } from 'node:crypto'
-import { ticketSocket } from '@/features/document/repository'
-import { ApiError } from '@/server/repository'
-import { WebsocketProvider } from 'y-websocket'
 import * as Y from 'yjs'
-import { afterEach, describe, expect, it } from 'vitest'
-
-const SERVER = process.env['CO_WRITE_E2E_SERVER'] ?? ''
-const WS = `${SERVER.replace(/^http/, 'ws')}/ws/docs`
-const providers: WebsocketProvider[] = []
-
-async function api<T>(path: string, body?: unknown, token?: string, method = 'POST'): Promise<T> {
-  const response = await fetch(`${SERVER}${path}`, {
-    method: body === undefined && method === 'POST' ? 'POST' : method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`)
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
-}
-
-const unique = () => Math.random().toString(36).slice(2, 10)
-
-/** Registers a user the way the desktop does: a fresh Ed25519 key signs the server's nonce. */
-async function user(): Promise<string> {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const { nonce } = await api<{ nonce: string }>('/api/auth/challenge')
-  const origin = new URL(SERVER).origin
-  const signature = sign(null, Buffer.from(`co-write-login\n${origin}\n${nonce}`), privateKey)
-  const { token } = await api<{ token: string }>('/api/auth/register', {
-    username: `e2e-${unique()}`,
-    publicKey: publicKey.export({ format: 'pem', type: 'spki' }),
-    nonce,
-    origin,
-    signature: signature.toString('base64'),
-  })
-  return token
-}
-
-/** Every (re)connect trades the session for a fresh single-use ticket, as the desktop does. */
-function ticketFor(docId: string, token: string, roles: string[] = []) {
-  return ticketSocket(async () => {
-    const response = await fetch(`${SERVER}/api/ws-ticket`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ documentId: docId }),
-    })
-    if (!response.ok) throw new ApiError(response.status, await response.text())
-    const { ticket, role } = (await response.json()) as { ticket: string; role: string }
-    roles.push(role)
-    return ticket
-  })
-}
-
-function connect(docId: string, token: string, doc = new Y.Doc(), roles: string[] = []) {
-  const provider = new WebsocketProvider(WS, docId, doc, {
-    WebSocketPolyfill: ticketFor(docId, token, roles) as unknown as typeof WebSocket,
-    disableBc: true,
-  })
-  providers.push(provider)
-  const synced = new Promise<void>((resolve) => {
-    const check = (isSynced: boolean) => isSynced && resolve()
-    provider.on('sync', check)
-  })
-  return { doc, text: doc.getText('content'), provider, synced }
-}
-
-const until = async (condition: () => boolean, ms = 5_000) => {
-  const start = Date.now()
-  while (!condition()) {
-    if (Date.now() - start > ms) throw new Error('timed out')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-}
-
-afterEach(() => {
-  providers.splice(0).forEach((provider) => provider.destroy())
-})
+import { describe, expect, it } from 'vitest'
+import { api, connect, person, SERVER, until } from './client'
 
 describe.skipIf(!SERVER)('collaboration through the server', () => {
   it('syncs two editors, keeps offline edits, and persists the result', async () => {
-    const ana = await user()
-    const bo = await user()
+    const ana = (await person()).token
+    const bo = (await person()).token
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
     const boName = (await api<{ username: string }>('/api/auth/me', undefined, bo, 'GET')).username
     await api(`/api/docs/${id}/members`, { username: boName, role: 'editor' }, ana, 'PUT')
@@ -122,8 +45,8 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
   })
 
   it('makes viewers read-only on the server', async () => {
-    const ana = await user()
-    const cy = await user()
+    const ana = (await person()).token
+    const cy = (await person()).token
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
     const cyName = (await api<{ username: string }>('/api/auth/me', undefined, cy, 'GET')).username
     await api(`/api/docs/${id}/members`, { username: cyName, role: 'viewer' }, ana, 'PUT')
@@ -143,8 +66,8 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
   })
 
   it('applies a role change to an open session: the viewer reconnects as an editor', async () => {
-    const ana = await user()
-    const cy = await user()
+    const ana = (await person()).token
+    const cy = (await person()).token
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
     const cyName = (await api<{ username: string }>('/api/auth/me', undefined, cy, 'GET')).username
     await api(`/api/docs/${id}/members`, { username: cyName, role: 'viewer' }, ana, 'PUT')
@@ -164,8 +87,8 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
   })
 
   it('closes for good once access is gone', async () => {
-    const ana = await user()
-    const bo = await user()
+    const ana = (await person()).token
+    const bo = (await person()).token
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
     const boName = (await api<{ username: string }>('/api/auth/me', undefined, bo, 'GET')).username
     await api(`/api/docs/${id}/members`, { username: boName, role: 'editor' }, ana, 'PUT')
@@ -179,8 +102,8 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
   })
 
   it('deleting closes every session for good, and restoring brings the content back', async () => {
-    const ana = await user()
-    const bo = await user()
+    const ana = (await person()).token
+    const bo = (await person()).token
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
     const boName = (await api<{ username: string }>('/api/auth/me', undefined, bo, 'GET')).username
     await api(`/api/docs/${id}/members`, { username: boName, role: 'editor' }, ana, 'PUT')
@@ -207,7 +130,7 @@ describe.skipIf(!SERVER)('collaboration through the server', () => {
   })
 
   it('closes for good on a bad token', async () => {
-    const ana = await user()
+    const ana = (await person()).token
     const { id } = await api<{ id: string }>('/api/docs', { title: 'E2E' }, ana)
     const c = connect(id, 'not-a-token')
     const closed = await new Promise<number>((resolve) =>
