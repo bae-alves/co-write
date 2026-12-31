@@ -19,7 +19,7 @@ Strict TDD: write the tests a section names before its other steps, and see them
    `Route.<f>Routes`. Authenticate with `call.requireUser(auth) ?: return@get` and parse bodies with
    `call.receiveOrBadRequest<T>() ?: return@post` (both in `AuthRoute.kt`). Map each result to a status, and send
    errors as `ErrorResponse(...)`.
-5. Mirror the DTOs in `packages/shared/src/api.ts`. The desktop calls them through `apiRequest` in a feature `repository.ts`.
+5. Mirror the DTOs in `packages/shared/src/api.ts`, add them to `ContractTest`, and update `packages/shared/contract.json` as it says. The desktop calls them through `apiRequest` in a feature `repository.ts`.
 6. Tests: `src/test/kotlin/.../features/<f>/<F>RoutesTest.kt` (via `testDependencies(...)` and the fakes in `Fakes.kt`)
    and `<F>IntentTest.kt` where logic lives. Add the new fake method to `Fakes.kt`.
 7. Add a request for it to `zap/plan.yaml`, or `ZapPlanTest` fails: ZAP only attacks what is listed there.

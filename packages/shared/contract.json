@@ -1,0 +1,78 @@
+{
+  "types": {
+    "AuthRequest": {
+      "username": "string",
+      "publicKey": "string",
+      "nonce": "string",
+      "origin": "string",
+      "signature": "string"
+    },
+    "ChallengeResponse": {
+      "nonce": "string"
+    },
+    "AccountKey": {
+      "id": "number",
+      "fingerprint": "string",
+      "createdAt": "number"
+    },
+    "AddKeyRequest": {
+      "publicKey": "string"
+    },
+    "AuthResponse": {
+      "username": "string",
+      "token": "string"
+    },
+    "InstanceInfo": {
+      "auth": "string",
+      "oauth": [
+        {
+          "id": "string",
+          "name": "string"
+        }
+      ]
+    },
+    "OAuthTokenRequest": {
+      "code": "string",
+      "codeVerifier": "string"
+    },
+    "LinkedIdentity": {
+      "id": "number",
+      "provider": "string",
+      "name": "string",
+      "createdAt": "number"
+    },
+    "DocumentSummary": {
+      "id": "string",
+      "title": "string",
+      "owner?": "string",
+      "role": "string",
+      "updatedAt": "number",
+      "deletedAt?": "number"
+    },
+    "CreateDocumentRequest": {
+      "title": "string"
+    },
+    "MemberRequest": {
+      "username": "string",
+      "role": "string"
+    },
+    "ErrorResponse": {
+      "error": "string"
+    },
+    "WsTicketRequest": {
+      "documentId": "string"
+    },
+    "WsTicketResponse": {
+      "ticket": "string",
+      "role": "string"
+    }
+  },
+  "roles": ["owner", "editor", "viewer"],
+  "closeCodes": {
+    "roleChanged": 4000,
+    "unauthenticated": 4401,
+    "forbidden": 4403,
+    "notFound": 4404
+  },
+  "trashDays": 30
+}

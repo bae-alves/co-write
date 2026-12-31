@@ -10,7 +10,7 @@ shared TS contracts (`packages/shared`). Linux only.
 - Both ends follow MVI + Repository: only repositories touch the outside world. Lint (desktop) and
   `ArchitectureTest` (server) enforce it, so fix the design rather than the rule.
 - HTTP/WS contracts are mirrored by hand between `packages/shared/src/api.ts` and the Kotlin `*Route.kt` DTOs.
-  Change both sides together.
+  Change both sides together: `packages/shared/contract.json` holds them to it (`ContractTest` says how to update it).
 - Strict TDD
 - Never edit build output (`apps/desktop/out`, `dist`, `apps/server/build`) or generated test fixtures.
 - Commit subjects: a plain imperative sentence, no prefixes (see `git log`).
