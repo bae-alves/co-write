@@ -21,11 +21,20 @@ const highWaterMarks = (update) => {
   }
   return marks
 }
+/** The clocks the update deletes, per client: from the first of a range to after its last. */
+const deletions = (update) =>
+  Object.fromEntries(
+    [...Y.decodeUpdate(update).ds.clients].map(([client, ranges]) => [
+      String(client),
+      Object.fromEntries(ranges.map(({ clock, len }) => [String(clock), clock + len])),
+    ]),
+  )
 const fixture = (name, update) => ({
   name,
   update: hex(update),
   stateVector: stateVector(update),
   highWaterMarks: highWaterMarks(update),
+  deletions: deletions(update),
 })
 
 const fixtures = []
@@ -102,6 +111,14 @@ bo.getText('content').insert(0, 'zero ')
 fixtures.push(fixture('room: bo full', Y.encodeStateAsUpdate(bo)))
 ana.getText('content').insert(7, ' three')
 fixtures.push(fixture('room: ana 3', anaUpdates[2]))
+
+// Then ana only deletes: updates without a single struct.
+fixtures.push(fixture('room: ana full before deleting', Y.encodeStateAsUpdate(ana)))
+ana.getText('content').delete(1, 4)
+fixtures.push(fixture('room: ana deletes', anaUpdates[3]))
+ana.getText('content').delete(0, 1)
+fixtures.push(fixture('room: ana deletes more', anaUpdates[4]))
+fixtures.push(fixture('room: ana full after deleting', Y.encodeStateAsUpdate(ana)))
 
 const out = new URL('./yjs-fixtures.json', import.meta.url)
 writeFileSync(out, `${JSON.stringify(fixtures, null, 2)}\n`)

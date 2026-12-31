@@ -7,6 +7,11 @@
     },
     "highWaterMarks": {
       "1": 29
+    },
+    "deletions": {
+      "1": {
+        "9": 13
+      }
     }
   },
   {
@@ -17,6 +22,12 @@
     },
     "highWaterMarks": {
       "1": 52
+    },
+    "deletions": {
+      "1": {
+        "9": 13,
+        "29": 30
+      }
     }
   },
   {
@@ -25,7 +36,8 @@
     "stateVector": {},
     "highWaterMarks": {
       "1": 52
-    }
+    },
+    "deletions": {}
   },
   {
     "name": "two clients",
@@ -37,13 +49,20 @@
     "highWaterMarks": {
       "1": 52,
       "2": 11
+    },
+    "deletions": {
+      "1": {
+        "9": 13,
+        "29": 30
+      }
     }
   },
   {
     "name": "empty document",
     "update": "0000",
     "stateVector": {},
-    "highWaterMarks": {}
+    "highWaterMarks": {},
+    "deletions": {}
   },
   {
     "name": "garbage collected",
@@ -53,6 +72,11 @@
     },
     "highWaterMarks": {
       "3": 14
+    },
+    "deletions": {
+      "3": {
+        "0": 9
+      }
     }
   },
   {
@@ -64,6 +88,7 @@
     "highWaterMarks": {
       "4": 3
     },
+    "deletions": {},
     "hasSkip": true
   },
   {
@@ -74,7 +99,8 @@
     },
     "highWaterMarks": {
       "10": 3
-    }
+    },
+    "deletions": {}
   },
   {
     "name": "room: ana 2",
@@ -82,7 +108,8 @@
     "stateVector": {},
     "highWaterMarks": {
       "10": 7
-    }
+    },
+    "deletions": {}
   },
   {
     "name": "room: ana full",
@@ -92,7 +119,8 @@
     },
     "highWaterMarks": {
       "10": 7
-    }
+    },
+    "deletions": {}
   },
   {
     "name": "room: bo full",
@@ -104,7 +132,8 @@
     "highWaterMarks": {
       "10": 7,
       "11": 5
-    }
+    },
+    "deletions": {}
   },
   {
     "name": "room: ana 3",
@@ -112,6 +141,55 @@
     "stateVector": {},
     "highWaterMarks": {
       "10": 13
+    },
+    "deletions": {}
+  },
+  {
+    "name": "room: ana full before deleting",
+    "update": "01010a00040107636f6e74656e740d6f6e652074776f20746872656500",
+    "stateVector": {
+      "10": 13
+    },
+    "highWaterMarks": {
+      "10": 13
+    },
+    "deletions": {}
+  },
+  {
+    "name": "room: ana deletes",
+    "update": "00010a010104",
+    "stateVector": {},
+    "highWaterMarks": {},
+    "deletions": {
+      "10": {
+        "1": 5
+      }
+    }
+  },
+  {
+    "name": "room: ana deletes more",
+    "update": "00010a010001",
+    "stateVector": {},
+    "highWaterMarks": {},
+    "deletions": {
+      "10": {
+        "0": 1
+      }
+    }
+  },
+  {
+    "name": "room: ana full after deleting",
+    "update": "01020a00010107636f6e74656e7405840a0408776f207468726565010a010005",
+    "stateVector": {
+      "10": 13
+    },
+    "highWaterMarks": {
+      "10": 13
+    },
+    "deletions": {
+      "10": {
+        "0": 5
+      }
     }
   }
 ]
