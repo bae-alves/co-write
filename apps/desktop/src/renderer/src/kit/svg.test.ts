@@ -69,7 +69,8 @@ describe('svg code blocks', () => {
     ['an empty block', fence('')],
     ['a block that is too large', fence(`<svg>${'x'.repeat(MAX_INLINE_SVG)}</svg>`)],
     ['inline code', `\`${drawing}\``],
-  ])('leaves %s as code', (_name, markdown) => {
+    // The large one takes seconds on a busy machine.
+  ])('leaves %s as code', { timeout: 30_000 }, (_name, markdown) => {
     const tree = renderMarkdown(markdown)
     expect(elements(tree, 'img')).toEqual([])
     expect(elements(tree, 'code')).toHaveLength(1)

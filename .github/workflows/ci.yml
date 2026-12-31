@@ -49,7 +49,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew test
+      - run: ./gradlew test jacocoTestCoverageVerification
         env:
           TEST_DATABASE_URL: jdbc:postgresql://localhost:5432/cowrite_test
       - name: The release image still builds
