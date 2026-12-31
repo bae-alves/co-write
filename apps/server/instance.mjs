@@ -39,10 +39,13 @@ async function healthy(port) {
 }
 
 /**
- * Starts an instance, runs `use`, and removes the instance with its data. Returns what `use` does:
- * an exit status. Containers in the network `<project>_default` reach the server at `target`.
+ * Starts an instance, with other `services` next to it, runs `use`, and removes the instance with its
+ * data. Returns what `use` does: an exit status. Containers in the network `<project>_default` reach the server at `target`.
  */
-export async function withInstance({ project, port, settings = {}, javaOptions = '' }, use) {
+export async function withInstance(
+  { project, port, settings = {}, services = {}, javaOptions = '' },
+  use,
+) {
   // Ctrl+C reaches the container that is running, too. Without a handler, it would end us before
   // the instance is gone.
   process.on('SIGINT', () => {})
@@ -59,6 +62,8 @@ export async function withInstance({ project, port, settings = {}, javaOptions =
   let status
   try {
     copyFileSync(join(deploy, 'docker-compose.yml'), join(folder, 'docker-compose.yml'))
+    // Compose reads it next to the other one, and YAML includes JSON.
+    writeFileSync(join(folder, 'docker-compose.override.yml'), JSON.stringify({ services }))
     const own = {
       PORT: port,
       PUBLIC_URL: target,
