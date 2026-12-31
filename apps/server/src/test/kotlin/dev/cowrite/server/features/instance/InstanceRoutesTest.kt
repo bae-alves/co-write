@@ -83,6 +83,15 @@ class InstanceRoutesTest {
         }
 
     @Test
+    fun `without accounts, who asks for a ticket gets one all the same`() =
+        withServer(accounts = false) {
+            val doc = Json.parseToJsonElement(client.postJson("/api/docs", """{"title":"Notes"}""").bodyAsText()).jsonObject
+            val response = client.postJson("/api/ws-ticket", """{"documentId":"${doc["id"]!!.jsonPrimitive.content}"}""")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("editor", Json.parseToJsonElement(response.bodyAsText()).jsonObject["role"]!!.jsonPrimitive.content)
+        }
+
+    @Test
     fun `without accounts, account routes do not exist`() =
         withServer(accounts = false) {
             val register = client.postJson("/api/auth/register", """{"username":"ana","password":"password1"}""")

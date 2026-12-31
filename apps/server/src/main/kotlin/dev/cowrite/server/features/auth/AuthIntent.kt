@@ -121,13 +121,18 @@ class AuthIntents(
         repository.deleteSession(Secrets.hashToken(token))
     }
 
-    /** A single-use ticket that opens `documentId`'s WebSocket as `user` (access is the caller's to check). */
+    /**
+     * A single-use ticket that opens `documentId`'s WebSocket as `user` (access is the caller's to
+     * check). Without accounts, there is nobody to store it for, and [redeemTicket] asks for none.
+     */
     suspend fun issueTicket(
         user: User,
         documentId: String,
     ): String {
         val ticket = Secrets.randomId(32)
-        repository.createTicket(Secrets.hashToken(ticket), user.id, documentId, now() + ticketLifetime.inWholeMilliseconds, now())
+        if (accounts) {
+            repository.createTicket(Secrets.hashToken(ticket), user.id, documentId, now() + ticketLifetime.inWholeMilliseconds, now())
+        }
         return ticket
     }
 

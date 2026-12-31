@@ -163,6 +163,7 @@ class FakeDatabase {
                 expiresAt: Long,
                 now: Long,
             ) {
+                check(users.values.any { it.id == userId }) { "ws_tickets refers to users" }
                 tickets[hex(ticketHash)] = Triple(userId, documentId, expiresAt)
             }
 
