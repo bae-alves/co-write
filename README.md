@@ -162,8 +162,8 @@ pnpm package                       # Linux AppImage + .deb into apps/desktop/dis
 docker build -t co-write-server apps/server
 ```
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`: it attaches the AppImage and the `.deb` to a
-GitHub Release and pushes the server image as `:vX.Y.Z` and `:latest`.
+Pushing a `v*` tag runs `.github/workflows/release.yml`: once every check of CI has passed, it attaches
+the AppImage and the `.deb` to a GitHub Release and pushes the server image as `:vX.Y.Z` and `:latest`.
 
 ## Layout
 
