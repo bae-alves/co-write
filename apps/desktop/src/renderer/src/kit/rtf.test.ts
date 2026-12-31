@@ -108,6 +108,7 @@ describe('what is easily got wrong', () => {
   it('is quick with a large picture', () => {
     const start = performance.now()
     renderRtf(`{\\rtf1{\\pict ${'0123456789abcdef'.repeat(125_000)}}a\\par}`)
-    expect(performance.now() - start).toBeLessThan(1000)
+    // CI measures coverage meanwhile, which makes this about 18 times slower.
+    expect(performance.now() - start).toBeLessThan(import.meta.env['CI'] ? 10_000 : 1000)
   })
 })
