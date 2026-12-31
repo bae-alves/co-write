@@ -38,7 +38,7 @@ Architecture and the reasons behind it are in `PLAN.md`. The per-feature rules a
 | `apps/desktop/src/renderer/src/features/`         | One dir per feature, MVI files `model/view/intent/repository` (see its README)                                                               |
 | `apps/desktop/src/renderer/src/kit/`              | Pure helpers: `createDfaModel` (dfa.ts), CodeMirror setup, `renderMarkdown`, Markdown commands and completion                                |
 | `apps/desktop/src/renderer/src/server/`           | Shared HTTP plumbing for feature repositories (`apiRequest`, `desktopApi`, `ApiError`)                                                       |
-| `apps/desktop/e2e/`                               | Real Yjs clients against a running server (CI: `run.mjs`; not in `pnpm test`)                                                                |
+| `apps/desktop/e2e/`                               | Every equivalence class of the server's inputs, against real instances (`README.md`, `classes.json`, CI: `run.mjs`)                          |
 | `packages/shared/src/`                            | Contracts: `ipc.ts` (IPC zod schemas, `CoWriteApi`), `channels.ts` (`IpcChannel`), `commands.ts` (menu commands), `api.ts` (HTTP/WS DTOs)    |
 | `apps/server/src/main/kotlin/dev/cowrite/server/` | `Main.kt` composition root, `Application.kt` Ktor module, `AppConfig.kt` env                                                                 |
 | `…/server/features/<name>/`                       | `<Name>Route/Intent/Model/Repository.kt` per feature: auth, oauth, documents, collab, health, instance                                       |

@@ -88,6 +88,8 @@ fun Application.module(
         pingPeriod = 20.seconds
         timeout = 45.seconds
         maxFrameSize = MAX_FRAME_BYTES
+        // Ktor's own queue has no end by default. Then a room's outbox never fills, however slow the client.
+        channels { outgoing = bounded(8) }
     }
 
     routing {
