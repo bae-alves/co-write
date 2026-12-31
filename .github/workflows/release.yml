@@ -1,13 +1,18 @@
 name: Release
 
 # Pushing a tag such as v0.1.0 publishes that version: the AppImage and the .deb on a GitHub
-# Release, and the server image as ghcr.io/bae-alves/co-write-server:v0.1.0 and :latest.
+# Release, and the server image as ghcr.io/bae-alves/co-write-server:v0.1.0 and :latest. Nothing is
+# published unless every check of CI passes for the tagged commit.
 on:
   push:
     tags: ['v*']
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   desktop:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -33,6 +38,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" apps/desktop/dist/*.AppImage apps/desktop/dist/*.deb --clobber
 
   server:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
