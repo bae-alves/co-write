@@ -138,7 +138,8 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
   `apps/desktop/dist/` (packages), `apps/server/build/`, `.gradle/`, `.kotlin/`. Never edit or grep them.
 - **Hand-mirrored contracts, no codegen.** `packages/shared/src/api.ts` DTOs mirror the Kotlin `*Request`/`*Response`
   classes; `CollabCloseCode` exists in both `api.ts` and `CollabModel.kt`; `TRASH_DAYS` in both `api.ts` and
-  `DocumentsIntents`. Change one, change the other.
+  `DocumentsIntents`. Change one, change the other: `packages/shared/contract.json` is what they have in common, and
+  `ContractTest` (server) and `contract.test.ts` (shared) fail when one of them differs from it.
 - **Migrations are listed by hand:** a new `V<n>__*.sql` does nothing until added to `SchemaRepository.MIGRATIONS`.
 - **Two compose files:** root `docker-compose.yml` is the dev PostgreSQL only; `deploy/docker-compose.yml` is production.
   Its settings are `deploy/.env.example`, copied to an ignored `.env`; `apps/server/.env.example` is the dev reference.

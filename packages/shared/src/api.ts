@@ -1,6 +1,7 @@
 /**
  * The desktop ⇄ Ktor contract: REST bodies and WebSocket close codes.
- * Mirrors the `@Serializable` types in `apps/server` — keep them in sync.
+ * Mirrors the `@Serializable` types in `apps/server`; `contract.json` and its tests on both ends
+ * keep them in sync.
  */
 
 import { z } from 'zod'

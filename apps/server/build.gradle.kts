@@ -38,4 +38,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // ContractTest reads it; without this, Gradle would not run it again when only the file changes.
+    inputs.files("../../packages/shared/contract.json")
 }
