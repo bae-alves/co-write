@@ -85,6 +85,8 @@ let trashed: string[]
 let spelling: (readonly string[])[]
 let remoteImages: boolean[]
 let formatting: [senderId: number, on: boolean][]
+let backgrounds: string[]
+let themeReads: string[]
 
 function fakeEvent(url = FILE_URL, mainFrame = true): IpcMainInvokeEvent {
   const frame = { url }
@@ -127,9 +129,13 @@ beforeEach(async () => {
   spelling = []
   remoteImages = []
   formatting = []
+  backgrounds = []
+  themeReads = []
   ipc = registerIpc({
     ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
-    windowFor: () => null,
+    windowFor: () => ({
+      setBackgroundColor: (color: string) => void backgrounds.push(color),
+    }),
     pickFolder: async () => root,
     pickFile: async () => filePick,
     pickSaveTarget: async (_window: unknown, suggestion: string) => {
@@ -170,6 +176,13 @@ beforeEach(async () => {
       add: async (path: string) => void recent.push(path),
       list: async () => [{ id: '0123456789abcdef', name: 'project', path: '~/project' }],
       find: async (id: string) => (id === '0123456789abcdef' ? root : null),
+    },
+    themes: {
+      list: async () => [{ id: '0123456789abcdef', name: 'Rose' }],
+      read: async (id: string) => {
+        themeReads.push(id)
+        return '{}'
+      },
     },
     // Plays the worker: the same code, but in this thread.
     startSearch: (job: SearchJob) => {
@@ -323,6 +336,55 @@ describe('registerIpc', () => {
     await expect(call(IpcChannel.setSpellcheckLanguages, ['xx-XX'])).rejects.toThrow()
     await expect(call(IpcChannel.setSpellcheckLanguages, 'en-US')).rejects.toThrow()
     expect(spelling).toEqual([['pt-BR', 'en-US']])
+  })
+
+  describe('themes of VS Code', () => {
+    it('are listed, and given by id', async () => {
+      const id = '0123456789abcdef'
+      expect(await call(IpcChannel.listInstalledThemes)).toEqual([{ id, name: 'Rose' }])
+      expect(await call(IpcChannel.readInstalledTheme, id)).toBe('{}')
+      expect(themeReads).toEqual([id])
+    })
+
+    it.each([
+      '../../etc/passwd',
+      '/etc/passwd',
+      '0123456789abcde',
+      '0123456789abcdef0',
+      '0123456789ABCDEF',
+      '',
+      7,
+      null,
+      { id: '0123456789abcdef' },
+      ['0123456789abcdef'],
+    ])('are not looked for by %j', async (id) => {
+      await expect(call(IpcChannel.readInstalledTheme, id)).rejects.toThrow()
+      expect(themeReads).toEqual([])
+    })
+
+    it('are only for the page of the app', async () => {
+      const strangers = [fakeEvent('https://evil.example/'), fakeEvent(FILE_URL, false)]
+      for (const event of strangers) {
+        for (const [channel, ...args] of [
+          [IpcChannel.listInstalledThemes],
+          [IpcChannel.readInstalledTheme, '0123456789abcdef'],
+          [IpcChannel.setBackground, '#ffffff'],
+        ] as const) {
+          await expect(handlers.get(channel)!(event, ...args)).rejects.toBeInstanceOf(
+            UntrustedSenderError,
+          )
+        }
+      }
+      expect([...themeReads, ...backgrounds]).toEqual([])
+    })
+  })
+
+  it('gives the window the background of the page, if it is a color', async () => {
+    await call(IpcChannel.setBackground, '#1d0f14')
+    for (const bad of ['red', '#fff', '#11223344', '#1d0f14;}', 'url(x)', '', 7, null]) {
+      await expect(call(IpcChannel.setBackground, bad)).rejects.toThrow()
+    }
+    expect(backgrounds).toEqual(['#1d0f14'])
   })
 
   it('learns whether the open document can be formatted', async () => {

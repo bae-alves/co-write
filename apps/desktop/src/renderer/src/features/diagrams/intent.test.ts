@@ -1,21 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { schedule } from '@/kit/schedule'
 import type { DiagramKind } from '@co-write/shared'
-import type { Drawing, DiagramTheme } from '@/kit/diagrams'
+import type { Drawing } from '@/kit/diagrams'
+import { PRESETS, type Theme } from '@/kit/themes'
 import { createDiagramIntents } from './intent'
 import { diagramKey, useDiagrams } from './model'
+
+const [dark, light] = PRESETS as [Theme, Theme]
+/** Exports have no theme for it. */
+const paper = null
 
 /** Draws nothing until `finish` or `fail` settles the drawing under way. */
 function setup({ idleResults = 10 } = {}) {
   let current: { resolve(drawing: Drawing): void; reject(error: Error): void } | null = null
   /** What was drawn, oldest first. */
   const drawn: string[] = []
-  const themes: (DiagramTheme | undefined)[] = []
+  const themes: (string | null)[] = []
   const intents = createDiagramIntents({
     model: useDiagrams,
     repository: {
       render: (_kind, source, theme) => {
-        themes.push(theme)
+        themes.push(theme && theme.id)
         expect(current, 'one diagram at a time').toBeNull()
         drawn.push(source)
         return new Promise((resolve, reject) => (current = { resolve, reject }))
@@ -34,9 +39,9 @@ function setup({ idleResults = 10 } = {}) {
   return {
     drawn,
     themes,
-    draw: (source: string, theme: DiagramTheme) => intents.draw('mermaid', source, theme),
-    show: (source: string, typing = false, kind: DiagramKind = 'mermaid') =>
-      intents.request(kind, source, typing),
+    draw: (source: string, theme: Theme | null) => intents.draw('mermaid', source, theme),
+    show: (source: string, typing = false, kind: DiagramKind = 'mermaid', theme = dark) =>
+      intents.request(kind, source, theme, typing),
     finish: () =>
       settle(({ resolve }) => resolve({ url: `data:${drawn.at(-1)}`, width: 10, height: 20 })),
     fail: (reason: string) => settle(({ reject }) => reject(new Error(reason))),
@@ -45,8 +50,8 @@ function setup({ idleResults = 10 } = {}) {
   }
 }
 
-const result = (source: string, kind: DiagramKind = 'mermaid') =>
-  useDiagrams.getState().state.results.get(diagramKey(kind, source))
+const result = (source: string, kind: DiagramKind = 'mermaid', theme = dark) =>
+  useDiagrams.getState().state.results.get(diagramKey(kind, source, theme.id))
 const ready = (source: string) => ({
   status: 'ready',
   drawing: { url: `data:${source}`, width: 10, height: 20 },
@@ -242,10 +247,60 @@ describe('diagrams that are no longer shown', () => {
   })
 })
 
+describe('another theme', () => {
+  const inTheme = (show: ReturnType<typeof setup>['show'], source: string, theme: Theme) =>
+    show(source, false, 'mermaid', theme)
+
+  it('has what is on screen drawn again, and what it was before if it comes back', async () => {
+    const { show, wait, finish, themes } = setup()
+    const release = show('a')
+    await wait()
+    await finish()
+    release()
+    const releaseLight = inTheme(show, 'a', light)
+    await wait()
+    await finish()
+    expect(themes).toEqual([dark.id, light.id])
+    expect(result('a', 'mermaid', light)).toEqual(ready('a'))
+    releaseLight()
+    show('a')
+    await wait()
+    expect(themes).toHaveLength(2)
+  })
+
+  it('does not get what was being drawn for the one before', async () => {
+    const { show, wait, finish, themes } = setup()
+    const release = show('a')
+    await wait()
+    release()
+    inTheme(show, 'a', light)
+    await wait()
+    await finish()
+    expect(result('a')).toEqual(ready('a'))
+    expect(result('a', 'mermaid', light)).toBeUndefined()
+    await finish()
+    expect(result('a', 'mermaid', light)).toEqual(ready('a'))
+    expect(themes).toEqual([dark.id, light.id])
+  })
+
+  it('leaves out what was only waiting to be drawn for the one before', async () => {
+    const { show, wait, finish, drawn, themes } = setup()
+    show('a')
+    await wait()
+    const release = show('b')
+    release()
+    inTheme(show, 'b', light)
+    await finish()
+    await finish()
+    expect(drawn).toEqual(['a', 'b'])
+    expect(themes).toEqual([dark.id, light.id])
+  })
+})
+
 describe('for an export', () => {
   it('draws in the colors asked for, after what the reader waits for', async () => {
     const { show, draw, wait, finish, drawn, themes } = setup()
-    const paper = draw('a', 'light')
+    const printed = draw('a', paper)
     show('a')
     show('b')
     await wait()
@@ -253,17 +308,17 @@ describe('for an export', () => {
     await finish()
     await finish()
     expect(drawn).toEqual(['a', 'b', 'a'])
-    expect(themes).toEqual(['dark', 'dark', 'light'])
-    expect(await paper).toEqual(ready('a').drawing)
+    expect(themes).toEqual([dark.id, dark.id, null])
+    expect(await printed).toEqual(ready('a').drawing)
     expect(result('a')).toEqual(ready('a'))
   })
 
   it('never draws at the same time as the page: the engines know one set of colors', async () => {
     const { show, draw, wait, finish, drawn, themes } = setup()
-    void draw('paper', 'light')
+    void draw('paper', paper)
     await wait()
     show('screen') // while the one for paper is being drawn
-    void draw('more paper', 'light')
+    void draw('more paper', paper)
     await wait()
     expect(drawn).toEqual(['paper'])
     await finish()
@@ -271,9 +326,9 @@ describe('for an export', () => {
     await finish()
     expect(drawn).toEqual(['paper', 'screen', 'more paper'])
     await finish()
-    expect(themes).toEqual(['light', 'dark', 'light'])
+    expect(themes).toEqual([null, dark.id, null])
     expect([...useDiagrams.getState().state.results.keys()]).toEqual([
-      diagramKey('mermaid', 'screen'),
+      diagramKey('mermaid', 'screen', dark.id),
     ])
   })
 
@@ -282,29 +337,33 @@ describe('for an export', () => {
     show('a')
     await wait()
     await finish()
-    expect(await draw('a', 'dark')).toEqual(ready('a').drawing)
+    expect(await draw('a', dark)).toEqual(ready('a').drawing)
     expect(drawn).toEqual(['a'])
-    void draw('a', 'light')
+    void draw('a', paper)
     await wait()
     expect(drawn).toEqual(['a', 'a'])
+    await finish()
+    void draw('a', light)
+    await wait()
+    expect(drawn).toEqual(['a', 'a', 'a'])
   })
 
   it('does not hold on to what it drew, nor mix up the colors', async () => {
     const { show, draw, wait, finish, themes } = setup()
-    const paper = draw('a', 'light')
+    const printed = draw('a', paper)
     await wait()
     await finish()
-    await paper
+    await printed
     expect(useDiagrams.getState().state.results.size).toBe(0)
     show('a')
     await wait()
     await finish()
-    expect(themes).toEqual(['light', 'dark'])
+    expect(themes).toEqual([null, dark.id])
   })
 
   it('gives up on a diagram with an error, and goes on', async () => {
     const { draw, wait, fail, finish } = setup()
-    const [bad, good] = [draw('bad', 'dark'), draw('good', 'dark')]
+    const [bad, good] = [draw('bad', dark), draw('good', dark)]
     await wait()
     await fail('oops')
     await finish()
@@ -316,7 +375,7 @@ describe('for an export', () => {
     show('bad')
     await wait()
     await fail('oops')
-    expect(await draw('bad', 'dark')).toBeNull()
+    expect(await draw('bad', dark)).toBeNull()
     expect(drawn).toEqual(['bad'])
   })
 })

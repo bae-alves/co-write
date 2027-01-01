@@ -7,9 +7,6 @@ export const DIAGRAM_NAMES: Readonly<Record<DiagramKind, string>> = {
   plantuml: 'PlantUML diagram',
 }
 
-/** For the screen, or for paper. */
-export type DiagramTheme = 'dark' | 'light'
-
 /** A diagram as an image. */
 export interface Drawing {
   readonly url: string

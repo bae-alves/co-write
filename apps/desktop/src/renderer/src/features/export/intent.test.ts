@@ -2,11 +2,13 @@ import { MAX_EXPORT_LENGTH, type ExportFormat } from '@co-write/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Drawing } from '@/kit/diagrams'
 import { renderMarkdown } from '@/kit/markdown'
+import { PRESETS, themeCss, type Theme } from '@/kit/themes'
 import { useDocument } from '@/features/document/model'
 import { useProject, type Project } from '@/features/project/model'
 import { createExportIntents, openDocument, type ExportDeps } from './intent'
 import { useExport } from './model'
 
+const [dark, light] = PRESETS as [Theme, Theme]
 const DRAWING: Drawing = { url: 'data:image/svg+xml,x', width: 30, height: 20 }
 
 function setup(markdown: string | null = '# Hi') {
@@ -20,6 +22,7 @@ function setup(markdown: string | null = '# Hi') {
       ),
     },
     css: 'p{}',
+    theme: vi.fn(() => dark),
     page: vi.fn(async () => (markdown === null ? null : renderMarkdown(markdown))),
     open: () => ({ ...open }),
     draw: vi.fn<ExportDeps['draw']>(async () => DRAWING),
@@ -63,15 +66,28 @@ describe('exporting', () => {
   })
 
   it.each([
-    ['html', 'dark', 'Exported as HTML'],
-    ['pdf', 'light', 'Exported as PDF'],
-    ['print', 'light', 'Sent to the printer'],
-  ] as const)('%s: has diagrams drawn %s', async (format, theme, notice) => {
+    ['html', 'the theme', dark, 'Exported as HTML'],
+    ['pdf', 'paper', null, 'Exported as PDF'],
+    ['print', 'paper', null, 'Sent to the printer'],
+  ] as const)('%s: has diagrams drawn for %s', async (format, _for, theme, notice) => {
     const { intents, draw, written } = setup('```mermaid\nx\n```\n\n```mermaid\nx\n```')
     await intents.start(format)
     expect(draw).toHaveBeenCalledExactlyOnceWith('mermaid', 'x', theme)
     expect(written().page.split(DRAWING.url)).toHaveLength(3)
     expect(state()).toMatchObject({ notice })
+  })
+
+  it('looks on a screen like the app does, and on paper always the same', async () => {
+    const { intents, theme, written } = setup()
+    for (const shown of [dark, light]) {
+      theme.mockReturnValue(shown)
+      await intents.start('html')
+      expect(written().page).toContain(`<style>p{}@media screen{${themeCss(shown)}}</style>`)
+    }
+    for (const format of ['pdf', 'print'] as const) {
+      await intents.start(format)
+      expect(written().page).toContain('<style>p{}</style>')
+    }
   })
 
   it('brings the images of the folder along, by their path from the document', async () => {

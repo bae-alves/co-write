@@ -13,7 +13,9 @@ export interface Diagrams {
   readonly results: ReadonlyMap<string, DiagramResult>
 }
 
-export const diagramKey = (kind: DiagramKind, source: string): string => `${kind}\n${source}`
+/** A drawing has the colors of a theme in it, so there is one for each theme. */
+export const diagramKey = (kind: DiagramKind, source: string, themeId: string): string =>
+  `${themeId}\n${kind}\n${source}`
 
 /** ready ⟲ */
 export const useDiagrams = createDfaModel<Diagrams>(

@@ -9,7 +9,7 @@
   }
   .prose-wolfrose :where(h1, h2, h3, h4, h5, h6) {
     @apply mt-8 mb-3 font-semibold leading-tight;
-    color: var(--syntax-type);
+    color: var(--markup-heading);
   }
   .prose-wolfrose h1 {
     @apply text-3xl;
@@ -50,10 +50,10 @@
   }
   .prose-wolfrose strong {
     @apply font-semibold;
-    color: var(--syntax-type);
+    color: var(--markup-strong);
   }
   .prose-wolfrose em {
-    color: var(--syntax-constant);
+    color: var(--markup-emphasis);
   }
   .prose-wolfrose del {
     color: var(--syntax-keyword);
@@ -66,7 +66,7 @@
   .prose-wolfrose code {
     @apply rounded-sm px-1.5 py-0.5 font-mono text-[0.88em];
     background: var(--surface);
-    color: var(--syntax-string);
+    color: var(--markup-code);
   }
   .prose-wolfrose pre {
     @apply overflow-x-auto rounded-md p-4 font-mono text-[13px] leading-6;
@@ -121,7 +121,7 @@
   .prose-wolfrose th {
     @apply font-semibold;
     background: var(--surface);
-    color: var(--syntax-type);
+    color: var(--markup-heading);
   }
   .prose-wolfrose tr:nth-child(even) td {
     background: color-mix(in srgb, var(--surface) 55%, transparent);

@@ -376,7 +376,7 @@ export function PeersView() {
         <li
           key={peer.clientId}
           title={peer.name}
-          className="grid size-5 place-items-center rounded-full text-[10px] font-semibold text-background uppercase ring-2 ring-surface"
+          className="grid size-5 place-items-center rounded-full text-[10px] font-semibold text-on-person uppercase ring-2 ring-surface"
           style={{ backgroundColor: peer.color }}
         >
           {peer.name.slice(0, 1)}

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { accountIntents } from '@/features/account/intent'
 import { commandIntents } from '@/features/commands/intent'
 import { documentIntents } from '@/features/document/intent'
@@ -7,6 +7,7 @@ import { OutlineView } from '@/features/outline/view'
 import { PreviewView } from '@/features/preview/view'
 import { serverStatusIntents } from '@/features/server-status/intent'
 import { settingsIntents } from '@/features/settings/intent'
+import { ThemeStyle } from '@/features/settings/view'
 import { projectIntents } from '@/features/project/intent'
 import { FilesView } from '@/features/project/view'
 import { SearchView } from '@/features/search/view'
@@ -18,6 +19,8 @@ import { Toolbar } from './Toolbar'
 
 /** Composition root of the renderer: toolbar, the three columns and the tabs, status bar. */
 export function App() {
+  // Before anything is painted, or it would be in the colors of another theme at first.
+  useLayoutEffect(() => settingsIntents.start(), [])
   useEffect(() => {
     // The account needs to know how the server signs people in, so it waits for the first check.
     void serverStatusIntents.start().then(() => accountIntents.restore())
@@ -28,16 +31,15 @@ export function App() {
     }
     window.addEventListener('beforeunload', flush)
     const stopCommands = commandIntents.listen()
-    const stopSettings = settingsIntents.start()
     return () => {
       window.removeEventListener('beforeunload', flush)
       stopCommands()
-      stopSettings()
     }
   }, [])
 
   return (
     <div className="flex h-full flex-col">
+      <ThemeStyle />
       <WindowTitle />
       <Toolbar />
       <Workbench

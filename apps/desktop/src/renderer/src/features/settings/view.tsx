@@ -1,9 +1,95 @@
 import { SPELLCHECK_LANGUAGES } from '@co-write/shared'
 import { Minus, Plus } from 'lucide-react'
+import { useEffect, type ChangeEvent } from 'react'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/section'
+import { workbenchIntents } from '@/features/workbench/intent'
 import { FONT_SIZE, TAB_SIZE, type Settings } from '@/kit/settings'
+import { PRESETS, themeCss, themeOf } from '@/kit/themes'
+import { cn } from '@/lib/utils'
 import { settingsIntents, type Switch } from './intent'
-import { useSettings } from './model'
+import { useInstalledThemes, useSettings } from './model'
+
+/** The colors of the whole app, which everything else takes from these variables. */
+export function ThemeStyle() {
+  const theme = useSettings((s) => themeOf(s.state.settings))
+  return <style>{themeCss(theme)}</style>
+}
+
+const SELECT =
+  'h-7 max-w-52 min-w-0 rounded-md bg-input px-2 text-[13px] text-foreground focus:ring-1 focus:ring-ring focus:outline-none'
+
+/** Runs what may fail with something to tell, which the dialog then shows. */
+const attempt = (action: () => Promise<null>) =>
+  void workbenchIntents.submitDialog(action, { keepOpen: true })
+
+/** Before the id of a theme that is not added yet. */
+const INSTALLED = 'installed:'
+
+function ThemeField() {
+  const settings = useSettings((s) => s.state.settings)
+  const installed = useInstalledThemes((s) => s.state.themes)
+  const theme = themeOf(settings)
+  useEffect(() => void settingsIntents.findInstalled(), [])
+
+  const choose = ({ target: { value } }: ChangeEvent<HTMLSelectElement>) => {
+    if (!value.startsWith(INSTALLED)) return settingsIntents.update({ theme: value })
+    attempt(() => settingsIntents.addInstalled(value.slice(INSTALLED.length)))
+  }
+  const pick = ({ target }: ChangeEvent<HTMLInputElement>) => {
+    const file = target.files?.[0]
+    target.value = '' // so that picking the same file again is a change
+    if (file) attempt(() => settingsIntents.importTheme(file))
+  }
+
+  const groups = [
+    { label: 'Built in', prefix: '', themes: PRESETS },
+    { label: 'Added', prefix: '', themes: settings.themes },
+    { label: 'Installed in VS Code', prefix: INSTALLED, themes: installed },
+  ]
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="flex items-center justify-between gap-4 text-sm">
+        Theme
+        <select value={theme.id} onChange={choose} className={SELECT}>
+          {groups
+            .filter(({ themes }) => themes.length > 0)
+            .map(({ label, prefix, themes }) => (
+              <optgroup key={label} label={label}>
+                {themes.map(({ id, name }) => (
+                  <option key={id} value={prefix + id}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+        </select>
+      </label>
+      <div className="flex justify-end gap-1">
+        {settings.themes.includes(theme) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            type="button"
+            className="hover:bg-surface"
+            onClick={() => settingsIntents.removeTheme(theme.id)}
+          >
+            Remove
+          </Button>
+        )}
+        <label
+          className={cn(
+            buttonVariants({ size: 'sm', variant: 'ghost' }),
+            'cursor-pointer focus-within:ring-2 focus-within:ring-ring hover:bg-surface',
+          )}
+        >
+          Import VS Code theme…
+          <input type="file" accept=".json,.jsonc" className="sr-only" onChange={pick} />
+        </label>
+      </div>
+    </div>
+  )
+}
 
 function Stepper({
   label,
@@ -87,6 +173,7 @@ export function SettingsFields() {
   const settings = useSettings((s) => s.state.settings)
   return (
     <>
+      <ThemeField />
       <Stepper
         label="Font size"
         value={settings.fontSize}
@@ -114,7 +201,7 @@ export function SettingsFields() {
           onChange={({ target }) =>
             settingsIntents.update({ autoSave: target.value as Settings['autoSave'] })
           }
-          className="h-7 rounded-md bg-input px-2 text-[13px] text-foreground focus:ring-1 focus:ring-ring focus:outline-none"
+          className={SELECT}
         >
           {AUTO_SAVE.map(({ value, label }) => (
             <option key={value} value={value}>

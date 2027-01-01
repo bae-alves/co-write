@@ -6,6 +6,7 @@ left. See [PLAN.md](PLAN.md) for the architecture and roadmap.
 
 - **Local folders.** Open a folder or a single file and edit what is in it, in tabs that keep their place, their undo history and their unsaved changes. Create, rename, move and trash them; nothing is ever overwritten by that. Save with `Ctrl+S`, or let the settings save for you. Unsaved drafts survive restarts.
 - **Many formats.** Markdown first, but also RTF and PDF with a preview, and JSON, YAML, CSV, source code and other text in color. See [File types](#file-types).
+- **Themes.** Classic Dark and Light, WolfRose Dark and Light, and those of VS Code. See [Themes](#themes).
 - **Finding your way.** Go to a file by some letters of its name, search all files (also with regular expressions, unsaved text included), jump along the outline, and go back to where you were.
 - **A real editor.** Several cursors, folding, find and replace, auto-closing brackets and markup, and spelling in six languages that never goes online.
 - **Help with Markdown.** Bold, headings, lists, links, tables and more by shortcut, menu or right-click, on every cursor at once. File names, headings and code languages complete themselves, numbered lists renumber, and tables can be lined up.
@@ -29,6 +30,21 @@ left. See [PLAN.md](PLAN.md) for the architecture and roadmap.
 | Images (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO)            | facts  | the image, with zoom                                        |
 
 Text files have to be UTF-8. Others are not opened, as saving would damage them.
+
+## Themes
+
+Choose one in the settings (`Ctrl+,`). It colors everything: the editor, the preview, diagrams and
+exported HTML. PDFs and prints are always dark on white.
+
+Color themes made for VS Code work, too:
+
+- **Installed in VS Code.** Those of your extensions are in the list already (of VS Code and VSCodium). Choosing one adds it.
+- **From a file.** _Import VS Code theme…_ takes the `.json` file of a theme, often called
+  `something-color-theme.json`. Adding one with the same name again replaces it.
+- **Anything else.** For VS Code's own themes, or a file that builds on another: choose the theme in VS Code, run
+  _Developer: Generate Color Theme From Current Settings_, save what it writes and import that.
+
+co-write only reads the colors of a theme. What a theme leaves out is made of the colors it has.
 
 ## Install the app
 

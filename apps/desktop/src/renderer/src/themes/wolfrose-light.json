@@ -1,0 +1,38 @@
+{
+  "name": "WolfRose Light",
+  "type": "light",
+  "colors": {
+    "editor.background": "#F3E7EA",
+    "editor.foreground": "#26171C",
+    "editor.selectionBackground": "#B8006933",
+    "sideBar.background": "#FFF0F3",
+    "dropdown.background": "#FCE1E8",
+    "input.background": "#FFF0F3",
+    "input.placeholderForeground": "#9E8C91",
+    "editorLineNumber.activeForeground": "#8C6F78",
+    "activityBarBadge.background": "#B80069",
+    "activityBarBadge.foreground": "#FFF8F8",
+    "button.background": "#B80069",
+    "button.hoverBackground": "#8D004F",
+    "focusBorder": "#B80069",
+    "editorError.foreground": "#B02C2C",
+    "editorWarning.foreground": "#7D5800",
+    "editorInfo.foreground": "#3E656B",
+    "terminal.ansiGreen": "#4F8A5B",
+    "textLink.foreground": "#2E657B",
+    "textLink.activeForeground": "#3E656B",
+    "scrollbarSlider.background": "#9E8C9155",
+    "scrollbarSlider.hoverBackground": "#9E8C9188"
+  },
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#9E8C91" } },
+    { "scope": "punctuation", "settings": { "foreground": "#8C6F78" } },
+    { "scope": "string", "settings": { "foreground": "#7D5800" } },
+    { "scope": "keyword", "settings": { "foreground": "#B02C2C" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#B80069" } },
+    { "scope": "entity.name.function", "settings": { "foreground": "#2E657B" } },
+    { "scope": "variable", "settings": { "foreground": "#3E656B" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#695680" } },
+    { "scope": "markup.list", "settings": { "foreground": "#B02C2C" } }
+  ]
+}

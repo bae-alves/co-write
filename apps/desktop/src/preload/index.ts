@@ -1,5 +1,5 @@
 import type { CoWriteApi, MenuCommand, ProjectChange } from '@co-write/shared'
-import { IpcChannel } from '@co-write/shared/channels'
+import { IpcChannel, USED_BEFORE } from '@co-write/shared/channels'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
 /**
@@ -27,6 +27,7 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 const api: CoWriteApi = {
+  usedBefore: process.argv.includes(USED_BEFORE),
   openProject: () => invoke(IpcChannel.openProject),
   openFile: () => invoke(IpcChannel.openFile),
   listProject: () => invoke(IpcChannel.listProject),
@@ -59,6 +60,9 @@ const api: CoWriteApi = {
   loadCredentials: () => invoke(IpcChannel.loadCredentials),
   storeCredentials: (credentials) => invoke(IpcChannel.storeCredentials, credentials),
   clearCredentials: () => invoke(IpcChannel.clearCredentials),
+  listInstalledThemes: () => invoke(IpcChannel.listInstalledThemes),
+  readInstalledTheme: (id) => invoke(IpcChannel.readInstalledTheme, id),
+  setBackground: (color) => invoke(IpcChannel.setBackground, color),
   setFormatting: (on) => invoke(IpcChannel.setFormatting, on),
   setSpellcheckLanguages: (languages) => invoke(IpcChannel.setSpellcheckLanguages, languages),
   onProjectChanged: (listener) => subscribe<ProjectChange>(IpcChannel.projectChanged, listener),

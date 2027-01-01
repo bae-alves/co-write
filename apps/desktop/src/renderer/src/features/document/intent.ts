@@ -84,7 +84,7 @@ export interface DocumentDeps {
   readonly sessionRejected: () => void
 }
 
-/** Peer colours: the WolfRose accents, so cursors read well on the editor background. */
+/** Of people's cursors: the WolfRose accents. They are sent to everyone, whatever theme they have. */
 const COLORS = ['#FFB0CB', '#5EA9C8', '#E7AF55', '#A8E6B0', '#C4A7E7', '#85C3CE', '#F1A59C']
 
 export function colorFor(name: string): string {

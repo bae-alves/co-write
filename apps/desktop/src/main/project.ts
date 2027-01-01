@@ -104,7 +104,8 @@ export const documentPaths = (tree: readonly FileNode[]): string[] =>
     kind === 'dir' ? documentPaths(children) : isTextFile(path) ? [path] : [],
   )
 
-async function checkFile(absolute: string, path: string, maxBytes: number): Promise<void> {
+/** Fails unless it is a regular file, and no larger than that: reading a pipe would never end. */
+export async function checkFile(absolute: string, path: string, maxBytes: number): Promise<void> {
   const info = await stat(absolute).catch((error: NodeJS.ErrnoException) => {
     throw error.code === 'ENOENT' ? new Error(`There is no file ${path}`) : error
   })

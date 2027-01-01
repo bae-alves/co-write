@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { DiagramKind } from '@co-write/shared'
+import { PRESETS, type Theme } from '@/kit/themes'
 import { diagramRepository } from './repository'
+
+const themeNamed = (id: string): Theme => PRESETS.find((theme) => theme.id === id)!
+const dark = themeNamed('wolfrose-dark')
+const light = themeNamed('wolfrose-light')
 
 // The real engines draw here. jsdom has no text layout, so the letters get a size by hand.
 beforeAll(() => {
-  for (const token of ['background', 'surface', 'foreground', 'subtle-foreground', 'primary']) {
-    document.documentElement.style.setProperty(`--${token}`, '#a78992')
-  }
-  document.documentElement.style.setProperty('--raised', '#35262b')
   const widthOf = (text: string) => text.length * 7
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     () => ({ measureText: (text: string) => ({ width: widthOf(text) }) }) as never,
@@ -49,7 +51,7 @@ function svgOf({ url }: { url: string }): Element {
 const textsOf = (drawing: { url: string }) =>
   [...svgOf(drawing).querySelectorAll('text')].map((text) => text.textContent.trim())
 
-const { render } = diagramRepository
+const render = (kind: DiagramKind, source: string) => diagramRepository.render(kind, source, dark)
 
 describe('mermaid', () => {
   it('draws a diagram as an image that knows its size', async () => {
@@ -161,17 +163,33 @@ describe('plantuml', () => {
 })
 
 describe('themes', () => {
-  const svgOf = async (kind: 'mermaid' | 'plantuml', source: string, theme: 'dark' | 'light') =>
+  const svgOf = async (kind: DiagramKind, source: string, theme: Theme | null) =>
     decodeURIComponent((await diagramRepository.render(kind, source, theme)).url)
 
   it.each([
     ['mermaid', 'graph TD; a --> b'],
     ['plantuml', 'a -> b'],
   ] as const)('%s: draws for the screen and for paper by turns', async (kind, source) => {
-    const dark = await svgOf(kind, source, 'dark')
-    const light = await svgOf(kind, source, 'light')
-    expect(light).not.toBe(dark)
-    expect(await svgOf(kind, source, 'dark')).toBe(dark)
-    expect(await svgOf(kind, source, 'light')).toBe(light)
+    const screen = await svgOf(kind, source, dark)
+    const paper = await svgOf(kind, source, null)
+    expect(paper).not.toBe(screen)
+    expect(await svgOf(kind, source, dark)).toBe(screen)
+    expect(await svgOf(kind, source, null)).toBe(paper)
+  })
+
+  it('mermaid: has the colors of the theme, whatever the page looks like', async () => {
+    const source = 'graph TD; a --> b'
+    for (const theme of [dark, light]) {
+      const svg = await svgOf('mermaid', source, theme)
+      expect(svg).toContain(theme.colors.raised)
+      expect(svg).toContain(theme.colors.primary)
+    }
+    expect(await svgOf('mermaid', source, light)).not.toContain(dark.colors.raised)
+  })
+
+  it('plantuml: is dark for a dark theme, and as on paper for a light one', async () => {
+    const source = 'a -> b'
+    expect(await svgOf('plantuml', source, light)).toBe(await svgOf('plantuml', source, null))
+    expect(await svgOf('plantuml', source, light)).not.toBe(await svgOf('plantuml', source, dark))
   })
 })

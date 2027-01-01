@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { indentUnit, language, syntaxTree } from '@codemirror/language'
+import { history, undo } from '@codemirror/commands'
+import { foldedRanges, foldEffect, indentUnit, language, syntaxTree } from '@codemirror/language'
 import { searchPanelOpen } from '@codemirror/search'
-import { EditorSelection, EditorState } from '@codemirror/state'
+import { EditorSelection, EditorState, StateEffect } from '@codemirror/state'
 import { EditorView, runScopeHandlers } from '@codemirror/view'
 import type { TextKind } from '@co-write/shared'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -240,6 +241,30 @@ describe('settings', () => {
     open('|a', { tabSize: 3 })
     press('Tab', 9)
     expect(view.state.doc.toString()).toBe('   a')
+  })
+})
+
+describe('the theme', () => {
+  const withTheme = (theme: string): Settings => ({ ...DEFAULT_SETTINGS, theme })
+  const isDark = () => view.state.facet(EditorView.darkTheme)
+
+  it('says whether the editor is dark, for what it styles by itself', () => {
+    open('a', { theme: 'classic-light' })
+    expect(isDark()).toBe(false)
+    applyEditorSettings(view, withTheme('wolfrose-dark'))
+    expect(isDark()).toBe(true)
+  })
+
+  it('changes without losing the text, the cursors, the folds or the history', () => {
+    open('# a|\n\ntext\n\n# b|')
+    view.dispatch({ effects: StateEffect.appendConfig.of(history()) })
+    type('!')
+    view.dispatch({ effects: foldEffect.of({ from: 4, to: 10 }) })
+    applyEditorSettings(view, withTheme('wolfrose-light'))
+    expect(shown()).toBe('# a!|\n\ntext\n\n# b!|')
+    expect(foldedRanges(view.state).size).toBe(1)
+    undo(view)
+    expect(shown()).toBe('# a|\n\ntext\n\n# b|')
   })
 })
 

@@ -7,7 +7,8 @@ import { loadRecentFolders, storeRecentFolders } from './storage'
 const MAX_RECENT = 10
 
 /** The page asks for a folder by this: it never gets to name a path. */
-const idOf = (path: string): string => createHash('sha256').update(path).digest('hex').slice(0, 16)
+export const idOf = (path: string): string =>
+  createHash('sha256').update(path).digest('hex').slice(0, 16)
 
 const isFolder = (path: string): Promise<boolean> =>
   stat(path).then(

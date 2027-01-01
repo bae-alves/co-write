@@ -42,6 +42,9 @@ export const IpcChannel = {
   setSpellcheckLanguages: 'spellcheck:set-languages',
   setRemoteImages: 'images:set-remote',
   setFormatting: 'menu:set-formatting',
+  listInstalledThemes: 'theme:list-installed',
+  readInstalledTheme: 'theme:read-installed',
+  setBackground: 'window:set-background',
   /** main → renderer: the project tree or a file in it changed on disk. */
   projectChanged: 'project:changed',
   /** main → renderer: a recent folder was chosen in the native menu. */
@@ -49,3 +52,6 @@ export const IpcChannel = {
   /** main → renderer: a native menu item was chosen. */
   menuCommand: 'menu:command',
 } as const
+
+/** What main starts a page's process with if the app was used before. */
+export const USED_BEFORE = '--co-write-used-before'

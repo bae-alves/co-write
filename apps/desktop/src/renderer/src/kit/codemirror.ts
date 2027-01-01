@@ -37,115 +37,101 @@ import { formulaSyntax } from './formula-syntax'
 import { grammarFor, grammarOfFile } from './highlight'
 import { rtfSyntax } from './rtf-syntax'
 import type { Settings } from './settings'
+import { themeOf } from './themes'
 
-/** WolfRose Dark, from the VS Code theme's `colors`. */
-const palette = {
-  background: '#1D0F14',
-  surface: '#26171C',
-  raised: '#35262B',
-  foreground: '#F6DCE2',
-  subtle: '#A78992',
-  muted: '#695B5F',
-  pink: '#FFB0CB',
-  red: '#F1A59C',
-  green: '#A8E6B0',
-  yellow: '#E7AF55',
-  blue: '#5EA9C8',
-  cyan: '#85C3CE',
-  purple: '#C4A7E7',
-}
+/** Some of a color of the theme. */
+const tint = (token: string, percent: number) =>
+  `color-mix(in srgb, var(--${token}) ${percent}%, transparent)`
 
-const wolfRoseTheme = EditorView.theme(
-  {
-    '&': {
-      color: palette.foreground,
-      backgroundColor: palette.background,
-      height: '100%',
-    },
-    '&.cm-focused': { outline: 'none' },
-    '.cm-scroller': {
-      fontFamily: 'var(--font-mono)',
-      lineHeight: '1.65',
-    },
-    '.cm-content': { caretColor: palette.pink, padding: '16px 0 40vh' },
-    '.cm-line': { padding: '0 24px 0 12px' },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: palette.pink, borderLeftWidth: '2px' },
-    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
-      { backgroundColor: '#FFB0CB33' },
-    '.cm-selectionMatch': { backgroundColor: '#FFB0CB22' },
-    '.cm-searchMatch': { backgroundColor: '#E7AF5533' },
-    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: '#E7AF5555' },
-    '.cm-activeLine': { backgroundColor: `${palette.raised}88` },
-    '.cm-gutters': {
-      backgroundColor: palette.background,
-      color: palette.muted,
-      border: 'none',
-      paddingLeft: '8px',
-    },
-    '.cm-activeLineGutter': { backgroundColor: 'transparent', color: palette.subtle },
-    '.cm-lineNumbers .cm-gutterElement': { minWidth: '3ch' },
-    '.cm-foldGutter .cm-gutterElement': { cursor: 'pointer' },
-    '.cm-foldPlaceholder': {
-      backgroundColor: palette.raised,
-      color: palette.subtle,
-      border: 'none',
-      padding: '0 6px',
-    },
-    '&.cm-focused .cm-matchingBracket': {
-      backgroundColor: palette.raised,
-      outline: `1px solid ${palette.subtle}`,
-    },
-    '.cm-panels': { backgroundColor: palette.surface, color: palette.foreground, border: 'none' },
-    '.cm-panels.cm-panels-top': { borderBottom: 'none' },
-    '.cm-panels.cm-panels-bottom': { borderTop: 'none' },
-    '.cm-panel.cm-search, .cm-panel.cm-dialog': { padding: '6px 10px' },
-    '.cm-panel input, .cm-panel button': {
-      backgroundColor: palette.raised,
-      color: palette.foreground,
-      border: 'none',
-      borderRadius: '4px',
-      backgroundImage: 'none',
-    },
-    '.cm-panel input:focus': { outline: `1px solid ${palette.pink}` },
-    '.cm-panel label': { color: palette.subtle },
-    '.cm-tooltip': { backgroundColor: palette.raised, color: palette.foreground, border: 'none' },
-    '.cm-ySelectionInfo': {
-      fontFamily: 'var(--font-sans, system-ui)',
-      fontWeight: '600',
-      color: palette.background,
-      padding: '1px 4px',
-      borderRadius: '3px 3px 3px 0',
-      opacity: '1',
-    },
+/** In the colors of the theme, which the page sets: an open editor follows without being told. */
+const editorTheme = EditorView.theme({
+  '&': {
+    color: 'var(--foreground)',
+    backgroundColor: 'var(--background)',
+    height: '100%',
   },
-  { dark: true },
-)
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': {
+    fontFamily: 'var(--font-mono)',
+    lineHeight: '1.65',
+  },
+  '.cm-content': { caretColor: 'var(--primary)', padding: '16px 0 40vh' },
+  '.cm-line': { padding: '0 24px 0 12px' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--primary)', borderLeftWidth: '2px' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+    { backgroundColor: 'var(--selection)' },
+  '.cm-selectionMatch': { backgroundColor: tint('primary', 13.33) },
+  '.cm-searchMatch': { backgroundColor: tint('warning', 20) },
+  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: tint('warning', 33.33) },
+  '.cm-activeLine': { backgroundColor: tint('raised', 53.33) },
+  '.cm-gutters': {
+    backgroundColor: 'var(--background)',
+    color: 'var(--muted-foreground)',
+    border: 'none',
+    paddingLeft: '8px',
+  },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--subtle-foreground)' },
+  '.cm-lineNumbers .cm-gutterElement': { minWidth: '3ch' },
+  '.cm-foldGutter .cm-gutterElement': { cursor: 'pointer' },
+  '.cm-foldPlaceholder': {
+    backgroundColor: 'var(--raised)',
+    color: 'var(--subtle-foreground)',
+    border: 'none',
+    padding: '0 6px',
+  },
+  '&.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'var(--raised)',
+    outline: '1px solid var(--subtle-foreground)',
+  },
+  '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--foreground)', border: 'none' },
+  '.cm-panels.cm-panels-top': { borderBottom: 'none' },
+  '.cm-panels.cm-panels-bottom': { borderTop: 'none' },
+  '.cm-panel.cm-search, .cm-panel.cm-dialog': { padding: '6px 10px' },
+  '.cm-panel input, .cm-panel button': {
+    backgroundColor: 'var(--raised)',
+    color: 'var(--foreground)',
+    border: 'none',
+    borderRadius: '4px',
+    backgroundImage: 'none',
+  },
+  '.cm-panel input:focus': { outline: '1px solid var(--primary)' },
+  '.cm-panel label': { color: 'var(--subtle-foreground)' },
+  '.cm-tooltip': { backgroundColor: 'var(--raised)', color: 'var(--foreground)', border: 'none' },
+  '.cm-ySelectionInfo': {
+    fontFamily: 'var(--font-sans, system-ui)',
+    fontWeight: '600',
+    color: 'var(--on-person)',
+    padding: '1px 4px',
+    borderRadius: '3px 3px 3px 0',
+    opacity: '1',
+  },
+})
 
-/** WolfRose `tokenColors`, mapped onto Lezer's tags (Markdown first, then embedded code). */
-const wolfRoseHighlight = HighlightStyle.define([
+/** The theme's syntax colors, mapped onto Lezer's tags (Markdown first, then embedded code). */
+const editorHighlight = HighlightStyle.define([
   // Markdown
-  { tag: t.heading, color: palette.pink, fontWeight: '700' },
-  { tag: t.heading1, color: palette.pink, fontWeight: '700', fontSize: '1.2em' },
-  { tag: t.heading2, color: palette.pink, fontWeight: '700', fontSize: '1.1em' },
-  { tag: t.strong, color: palette.pink, fontWeight: '700' },
-  { tag: t.emphasis, color: palette.purple, fontStyle: 'italic' },
-  { tag: t.strikethrough, color: palette.red, textDecoration: 'line-through' },
-  { tag: t.link, color: palette.blue },
-  { tag: t.url, color: palette.cyan, textDecoration: 'underline' },
-  { tag: t.monospace, color: palette.yellow },
-  { tag: t.quote, color: palette.subtle, fontStyle: 'italic' },
-  { tag: t.list, color: palette.red },
-  { tag: t.contentSeparator, color: palette.muted },
-  { tag: [t.processingInstruction, t.labelName], color: palette.subtle },
+  { tag: t.heading, color: 'var(--markup-heading)', fontWeight: '700' },
+  { tag: t.heading1, color: 'var(--markup-heading)', fontWeight: '700', fontSize: '1.2em' },
+  { tag: t.heading2, color: 'var(--markup-heading)', fontWeight: '700', fontSize: '1.1em' },
+  { tag: t.strong, color: 'var(--markup-strong)', fontWeight: '700' },
+  { tag: t.emphasis, color: 'var(--markup-emphasis)', fontStyle: 'italic' },
+  { tag: t.strikethrough, color: 'var(--syntax-keyword)', textDecoration: 'line-through' },
+  { tag: t.link, color: 'var(--link)' },
+  { tag: t.url, color: 'var(--link-active)', textDecoration: 'underline' },
+  { tag: t.monospace, color: 'var(--markup-code)' },
+  { tag: t.quote, color: 'var(--subtle-foreground)', fontStyle: 'italic' },
+  { tag: t.list, color: 'var(--markup-list)' },
+  { tag: t.contentSeparator, color: 'var(--muted-foreground)' },
+  { tag: [t.processingInstruction, t.labelName], color: 'var(--subtle-foreground)' },
   // Code (fenced blocks highlighted through @codemirror/language-data)
   {
     tag: [t.comment, t.lineComment, t.blockComment, t.docComment],
-    color: palette.muted,
+    color: 'var(--syntax-comment)',
     fontStyle: 'italic',
   },
-  { tag: [t.punctuation, t.bracket, t.separator, t.meta], color: palette.subtle },
-  { tag: [t.string, t.special(t.string), t.regexp, t.escape], color: palette.yellow },
-  { tag: [t.attributeName], color: palette.yellow },
+  { tag: [t.punctuation, t.bracket, t.separator, t.meta], color: 'var(--syntax-punctuation)' },
+  { tag: [t.string, t.special(t.string), t.regexp, t.escape], color: 'var(--syntax-string)' },
+  { tag: [t.attributeName], color: 'var(--syntax-string)' },
   {
     tag: [
       t.keyword,
@@ -155,28 +141,31 @@ const wolfRoseHighlight = HighlightStyle.define([
       t.definitionKeyword,
       t.moduleKeyword,
     ],
-    color: palette.red,
+    color: 'var(--syntax-keyword)',
   },
-  { tag: [t.macroName, t.tagName, t.angleBracket], color: palette.red },
-  { tag: t.deleted, color: palette.red },
-  { tag: t.inserted, color: palette.green },
-  { tag: t.invalid, color: palette.red, textDecoration: 'underline' },
-  { tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)], color: palette.pink },
+  { tag: [t.macroName, t.tagName, t.angleBracket], color: 'var(--syntax-keyword)' },
+  { tag: t.deleted, color: 'var(--syntax-keyword)' },
+  { tag: t.inserted, color: 'var(--syntax-inserted)' },
+  { tag: t.invalid, color: 'var(--destructive)', textDecoration: 'underline' },
+  {
+    tag: [t.typeName, t.className, t.namespace, t.standard(t.typeName)],
+    color: 'var(--syntax-type)',
+  },
   {
     tag: [
       t.function(t.variableName),
       t.function(t.propertyName),
       t.definition(t.function(t.variableName)),
     ],
-    color: palette.blue,
+    color: 'var(--syntax-function)',
   },
   {
     tag: [t.variableName, t.propertyName, t.self, t.definition(t.variableName)],
-    color: palette.cyan,
+    color: 'var(--syntax-variable)',
   },
   {
     tag: [t.number, t.bool, t.atom, t.null, t.constant(t.variableName), t.annotation],
-    color: palette.purple,
+    color: 'var(--syntax-constant)',
   },
 ])
 
@@ -184,6 +173,7 @@ const settingsCompartment = new Compartment()
 
 function settingsExtensions(settings: Settings): Extension[] {
   return [
+    EditorView.darkTheme.of(themeOf(settings).dark),
     EditorView.editorAttributes.of({ style: `font-size: ${settings.fontSize}px` }),
     // CodeMirror turns the browser's spellcheck off by default.
     EditorView.contentAttributes.of({ spellcheck: String(settings.spellcheck) }),
@@ -299,8 +289,8 @@ export function editorExtensions(kind: TextKind, settings: Settings): Extension[
     autocompletion(),
     highlightSelectionMatches(),
     search({ top: true }),
-    syntaxHighlighting(wolfRoseHighlight),
-    wolfRoseTheme,
+    syntaxHighlighting(editorHighlight),
+    editorTheme,
     keymap.of([
       { key: 'Mod-g', run: gotoLine },
       { key: 'Mod-h', run: openReplacePanel },
