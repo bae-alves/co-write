@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   CredentialsSchema,
+  BackgroundSchema,
   DocRefSchema,
   AssetSchema,
   DocStateSchema,
   ExternalUrlSchema,
   MAX_ASSET_BYTES,
   FileContentSchema,
+  InstalledThemeIdSchema,
   MAX_FILE_BYTES,
   MenuCommandSchema,
   RelativePathSchema,
@@ -45,6 +47,30 @@ describe('IPC payload schemas', () => {
     expect(DocRefSchema.safeParse({ kind: 'local', path: 'a.md', extra: 1 }).success).toBe(false)
     expect(DocRefSchema.safeParse({ kind: 'other' }).success).toBe(false)
   })
+
+  it.each([
+    '../../etc/passwd',
+    '/home/me/.vscode/extensions/a/themes/a.json',
+    '0123456789abcde',
+    '0123456789abcdef0',
+    '0123456789ABCDEF',
+    '0123456789abcdef\n',
+    '',
+    7,
+    null,
+    { id: '0123456789abcdef' },
+  ])('takes no theme id like %j', (id) => {
+    expect(InstalledThemeIdSchema.safeParse('0123456789abcdef').success).toBe(true)
+    expect(InstalledThemeIdSchema.safeParse(id).success).toBe(false)
+  })
+
+  it.each(['red', '#fff', '#11223344', '#1d0f14\n', '#1d0f14;x', 'url(x)', 7, null])(
+    'takes no background like %j',
+    (color) => {
+      expect(BackgroundSchema.safeParse('#1d0f14').success).toBe(true)
+      expect(BackgroundSchema.safeParse(color).success).toBe(false)
+    },
+  )
 
   it('only takes binary doc state', () => {
     expect(DocStateSchema.safeParse(new Uint8Array([1, 2])).success).toBe(true)

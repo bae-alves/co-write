@@ -1,45 +1,46 @@
 import type { DiagramKind } from '@co-write/shared'
-import type { DiagramTheme, Drawing } from '@/kit/diagrams'
+import type { Drawing } from '@/kit/diagrams'
 import type { MermaidConfig } from 'mermaid'
 import { lazy } from '@/kit/lazy'
 import { plantUmlError } from '@/kit/plantuml'
 import { svgDataUrl } from '@/kit/svg'
+import type { Theme } from '@/kit/themes'
 
 export interface DiagramRepository {
-  /** Draws a diagram, for the screen unless told otherwise. Rejects with what is wrong with it, for its author to read. */
-  render(kind: DiagramKind, source: string, theme?: DiagramTheme): Promise<Drawing>
+  /** Draws a diagram, for paper if there is no theme. Rejects with what is wrong with it, for its author to read. */
+  render(kind: DiagramKind, source: string, theme: Theme | null): Promise<Drawing>
 }
-
-/** Images don't see the styles of the page, so the colors are handed to the engine. */
-const color = (token: string) =>
-  getComputedStyle(document.documentElement).getPropertyValue(`--${token}`).trim()
 
 const mermaid = lazy(async () => (await import('mermaid')).default)
 
-/** Mermaid's own `neutral` is made for paper. */
-const mermaidTheme = (theme: DiagramTheme): MermaidConfig => {
-  if (theme === 'light') return { theme: 'neutral' }
+/**
+ * Images don't see the styles of the page, so the colors are handed to the engine. Its own `neutral`
+ * is made for paper.
+ */
+const mermaidTheme = (theme: Theme | null): MermaidConfig => {
+  if (!theme) return { theme: 'neutral' }
+  const { dark, colors } = theme
   return {
     theme: 'base',
     themeVariables: {
-      darkMode: true,
-      background: color('background'),
-      textColor: color('foreground'),
-      lineColor: color('subtle-foreground'),
-      primaryColor: color('raised'),
-      primaryTextColor: color('foreground'),
-      primaryBorderColor: color('primary'),
-      secondaryColor: color('surface'),
-      tertiaryColor: color('surface'),
-      edgeLabelBackground: color('background'),
-      noteBkgColor: color('surface'),
-      noteTextColor: color('foreground'),
-      noteBorderColor: color('warning'),
+      darkMode: dark,
+      background: colors.background,
+      textColor: colors.foreground,
+      lineColor: colors['subtle-foreground'],
+      primaryColor: colors.raised,
+      primaryTextColor: colors.foreground,
+      primaryBorderColor: colors.primary,
+      secondaryColor: colors.surface,
+      tertiaryColor: colors.surface,
+      edgeLabelBackground: colors.background,
+      noteBkgColor: colors.surface,
+      noteTextColor: colors.foreground,
+      noteBorderColor: colors.warning,
     },
   }
 }
 
-async function renderMermaid(source: string, theme: DiagramTheme): Promise<Drawing> {
+async function renderMermaid(source: string, theme: Theme | null): Promise<Drawing> {
   const engine = await mermaid()
   engine.initialize({
     startOnLoad: false,
@@ -75,14 +76,14 @@ const plantUml = lazy(async () => {
   return import('@plantuml/core')
 })
 
-async function renderPlantUml(source: string, theme: DiagramTheme): Promise<Drawing> {
+async function renderPlantUml(source: string, theme: Theme | null): Promise<Drawing> {
   const { renderToString } = await plantUml()
   const svg = await new Promise<string>((resolve, reject) =>
     renderToString(
       source.split('\n'),
       resolve,
       (error) => reject(new Error(String(error).replace(/^[\w.]+Exception: /, ''))),
-      { dark: theme === 'dark', maxSvgSize: 0 },
+      { dark: theme?.dark ?? false, maxSvgSize: 0 },
     ),
   )
   const { documentElement } = new DOMParser().parseFromString(svg, 'image/svg+xml')
@@ -97,6 +98,6 @@ async function renderPlantUml(source: string, theme: DiagramTheme): Promise<Draw
 }
 
 export const diagramRepository: DiagramRepository = {
-  render: (kind, source, theme = 'dark') =>
+  render: (kind, source, theme) =>
     kind === 'mermaid' ? renderMermaid(source, theme) : renderPlantUml(source, theme),
 }

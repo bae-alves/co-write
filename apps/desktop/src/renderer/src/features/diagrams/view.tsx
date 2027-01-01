@@ -1,10 +1,12 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useSettings } from '@/features/settings/model'
 import { LiveImage, Nothing } from '@/features/viewer/view'
 import type { DiagramKind } from '@co-write/shared'
 import { DIAGRAM_NAMES, type Drawing } from '@/kit/diagrams'
 import { useNear } from '@/kit/near'
+import { themeOf } from '@/kit/themes'
 import { diagramIntents } from './intent'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'
 
@@ -17,11 +19,12 @@ interface Shown {
 }
 
 /**
- * The diagram `source` describes, once it is `wanted`. Until it is drawn, what the calling view
- * showed before stays.
+ * The diagram `source` describes, in the colors of the theme, once it is `wanted`. Until it is
+ * drawn, what the calling view showed before stays.
  */
 function useDiagram(kind: DiagramKind, source: string, wanted: boolean): Shown {
-  const result = useDiagrams((s) => s.state.results.get(diagramKey(kind, source)))
+  const theme = useSettings((s) => themeOf(s.state.settings))
+  const result = useDiagrams((s) => s.state.results.get(diagramKey(kind, source, theme.id)))
   const [before, setBefore] = useState<Shown>({ result: undefined, drawing: null, error: null })
   let shown = before
   if (result && result !== before.result) {
@@ -32,14 +35,15 @@ function useDiagram(kind: DiagramKind, source: string, wanted: boolean): Shown {
     setBefore(shown)
   }
 
-  const asked = useRef(false)
+  const asked = useRef<string | null>(null)
   useEffect(() => {
     // What is known is on screen already, so hold on to it before it is forgotten.
-    if (!wanted && !useDiagrams.getState().state.results.has(diagramKey(kind, source))) return
-    const typing = asked.current
-    asked.current = true
-    return diagramIntents.request(kind, source, typing)
-  }, [kind, source, wanted])
+    const key = diagramKey(kind, source, theme.id)
+    if (!wanted && !useDiagrams.getState().state.results.has(key)) return
+    const typing = asked.current !== null && asked.current !== source
+    asked.current = source
+    return diagramIntents.request(kind, source, theme, typing)
+  }, [kind, source, theme, wanted])
   return shown
 }
 

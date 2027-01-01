@@ -17,7 +17,13 @@ import {
   type SaveDialogOptions,
   type WebContents,
 } from 'electron'
-import { extensionsOf, IpcChannel, isTextKind, type MenuCommand } from '@co-write/shared'
+import {
+  extensionsOf,
+  IpcChannel,
+  isTextKind,
+  USED_BEFORE,
+  type MenuCommand,
+} from '@co-write/shared'
 import { contextMenuTemplate, type ContextMenuActions } from './context-menu'
 import { buildCsp } from './csp'
 import { createPaper } from './export'
@@ -27,8 +33,9 @@ import { launchTarget } from './project'
 import { APP_ORIGIN, APP_SCHEME, resolveAppAsset } from './protocol'
 import { openRecent } from './recent'
 import { keepSpellcheckOffline, seedDictionaries } from './spellcheck'
-import { loadRemoteImages, loadServer, storeRemoteImages, storeServer } from './storage'
+import { loadRemoteImages, loadServer, storeRemoteImages, storeServer, usedBefore } from './storage'
 import { sandboxProblem } from './sandbox'
+import { createVsCodeThemes } from './vscode-themes'
 import createSearchWorker from './search-worker?nodeWorker'
 import icon from '../../resources/icon.png?asset'
 
@@ -37,6 +44,9 @@ const RENDERER_DIR = join(__dirname, '../renderer')
 
 // One process: launching again (another file from the file manager) opens a window here.
 if (!app.requestSingleInstanceLock()) app.exit()
+
+/** Asked here, as this start leaves its own traces from `ready` on. */
+const wasUsedBefore = usedBefore(app.getPath('userData'))
 
 // Must happen before `ready`: `app://` behaves like https (secure context, fetch, origin).
 protocol.registerSchemesAsPrivileged([
@@ -74,6 +84,9 @@ async function askWhereToSave(
 /** The pages with a document that can be formatted. */
 const formatting = new WeakSet<WebContents>()
 
+/** Of VS Code and of its build without Microsoft's parts. */
+const EXTENSION_DIRS = ['.vscode/extensions', '.vscode-oss/extensions']
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1400,
@@ -82,7 +95,7 @@ function createWindow(): BrowserWindow {
     minHeight: 400,
     show: false,
     title: 'co-write',
-    backgroundColor: '#1D0F14',
+    backgroundColor: '#1e1e1e', // Classic Dark's, until the page says what its own is
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -91,6 +104,7 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       webSecurity: true,
       spellcheck: true,
+      additionalArguments: wasUsedBefore ? [USED_BEFORE] : [],
     },
   })
 
@@ -242,6 +256,7 @@ void app.whenReady().then(async () => {
     revealFile: (path) => shell.showItemInFolder(path),
     copyText: (text) => clipboard.writeText(text),
     recent,
+    themes: createVsCodeThemes(EXTENSION_DIRS.map((dir) => join(homedir(), dir))),
     startSearch: (job) => createSearchWorker({ workerData: job }),
     trashItem: (path) => shell.trashItem(path),
     setSpellcheckLanguages: (languages) =>

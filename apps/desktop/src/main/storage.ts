@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CredentialsSchema, ServerUrlSchema, type Credentials, type DocRef } from '@co-write/shared'
@@ -48,7 +49,16 @@ export async function removeFile(file: string): Promise<void> {
   await rm(file, { force: true })
 }
 
-/** The chosen server, kept as `{ "url": origin }`; null when none was chosen or the file is unreadable. */
+/** What any use of the app leaves in its folder. Every release so far has the first at each start. */
+const TRACES = ['Dictionaries', 'doc-state', 'recent.json', 'server.json']
+
+/**
+ * Whether the app has been used before this start. Answers at once, because it has to be asked before
+ * the app is ready: Chromium makes the first of the traces as soon as there is a session.
+ */
+export const usedBefore = (userDataDir: string): boolean =>
+  TRACES.some((name) => existsSync(join(userDataDir, name)))
+
 /** A small JSON file; null if it is missing or doesn't hold what `schema` says. */
 async function loadJson<T>(file: string, schema: z.ZodType<T>): Promise<T | null> {
   const bytes = await loadBytes(file)
@@ -65,6 +75,7 @@ const storeJson = (file: string, value: unknown): Promise<void> =>
 
 const ServerFileSchema = z.object({ url: ServerUrlSchema })
 
+/** The chosen server; null when none was chosen or the file is unreadable. */
 export const loadServer = async (file: string): Promise<string | null> =>
   (await loadJson(file, ServerFileSchema))?.url ?? null
 

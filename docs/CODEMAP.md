@@ -82,6 +82,9 @@ column last touched is the `leader`; `kit/scroll-map.ts` and `kit/source-scroll.
 and stores added ones (`kit/image-input.ts` → `assetIntents.add` → `writeAsset`); `features/viewer` zooms the one that is open. PDFs: `features/pdf`. RTF: `kit/rtf.ts` → a tree as of Markdown. Shared files: `meta.file` in the `Y.Doc`.
 Code blocks → `kit/diagrams.ts` `<cw-diagram>` → `DiagramView` → `diagramIntents.request` (queue, cache) → `diagrams/repository.ts` (engines).
 
+**Theme:** the settings hold its id and the added ones; `ThemeStyle` (`settings/view.tsx`) writes its colors as CSS variables (`COLOR_TOKENS`), `styles/tokens.css` names
+Tailwind's after them. Diagrams are images, so they are drawn once per theme. Theme files are untrusted: only hex colors, written anew by `kit/color.ts` `rewrite`, get into a stylesheet.
+
 **Export:** `exportIntents.start(format)` → `previewIntents.page` + `diagramIntents.draw` + `assetIntents.embed` → `kit/export-page.ts` (HTML, `styles/export.css`) →
 `exportDocument` → `main/export.ts` (a file, or a hidden window for PDF and print).
 
@@ -111,6 +114,7 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 | Config             | Server URL chosen at runtime: `IpcChannel.setServer`, `server/repository.ts` `loadServer`          | `AppConfig.fromEnv`; documented in `apps/server/.env.example`                                                        |
 | Errors             | `ApiError` thrown by `apiRequest` (server `{error}` body → message)                                | No StatusPages: routes respond `ErrorResponse(...)` explicitly; sealed `*Result` types in `*Model.kt`                |
 | Settings           | `kit/settings.ts` (schema, defaults), `features/settings/*`; editor ones via `applyEditorSettings` | —                                                                                                                    |
+| Themes             | `themes/*.json`, `kit/vscode-theme.ts`, `kit/themes.ts`; those of VS Code: `main/vscode-themes.ts` | —                                                                                                                    |
 | Spelling           | `main/spellcheck.ts`, dictionaries in `resources/dictionaries` (git-ignored, fetched)              | —                                                                                                                    |
 | Remote images      | Setting → `IpcChannel.setRemoteImages` → `buildCsp`; `Picture` in `preview/view.tsx`               | —                                                                                                                    |
 | Logging            | none (no logger module)                                                                            | `logback.xml`; the only logger is in `Main.kt`                                                                       |
@@ -136,6 +140,9 @@ installs plugins and the `routing { … }` block that registers every `*Routes` 
 
 ## Traps
 
+- **No colors in code:** a component uses a token (`bg-surface`, `var(--syntax-string)`), never a hex value; `styles.test.ts` fails otherwise. A new token
+  goes into `COLOR_TOKENS`, gets its value in `convert`, and one for paper in `styles/export.css` if the preview uses it.
+- **A new install or not:** `main/storage.ts` `usedBefore` looks for what earlier starts left behind, so it has to run before the app is `ready`: Chromium makes one of those (`Dictionaries`) with the first session.
 - **Build output, ignored:** `apps/desktop/out/` (electron-vite, and what `package.json` `main` points at),
   `apps/desktop/dist/` (packages), `apps/server/build/`, `.gradle/`, `.kotlin/`. Never edit or grep them.
 - **Hand-mirrored contracts, no codegen.** `packages/shared/src/api.ts` DTOs mirror the Kotlin `*Request`/`*Response`

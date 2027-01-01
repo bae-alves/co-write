@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { COMMANDS, type MenuCommand } from './commands'
 
-export { IpcChannel } from './channels'
+export { IpcChannel, USED_BEFORE } from './channels'
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 export const MAX_DOC_STATE_BYTES = 64 * 1024 * 1024
@@ -160,6 +160,18 @@ export interface RecentFolder {
 /** A `RecentFolder`'s id, all the renderer can open one by. */
 export const RecentIdSchema = z.string().regex(/^[0-9a-f]{16}$/)
 
+/** A color theme of a VS Code extension on this machine. */
+export interface InstalledTheme {
+  readonly id: string
+  readonly name: string
+}
+
+/** An `InstalledTheme`'s id, all the renderer can ask for one by. */
+export const InstalledThemeIdSchema = z.string().regex(/^[0-9a-f]{16}$/)
+
+/** Of a window: a solid color, as the renderer writes them. */
+export const BackgroundSchema = z.string().regex(/^#[0-9a-f]{6}$/)
+
 /** What a window shows after a file dialog. */
 export interface OpenedFile {
   readonly project: ProjectInfo
@@ -216,6 +228,8 @@ export type FileMenuChoice = 'open' | 'rename' | 'trash'
 
 /** What preload exposes as `window.api`. */
 export interface CoWriteApi {
+  /** Whether co-write has been used on this machine before it was started this time. */
+  readonly usedBefore: boolean
   /** Shows a folder picker; the chosen folder becomes the only place file calls may touch. */
   openProject(): Promise<ProjectInfo | null>
   /**
@@ -298,6 +312,12 @@ export interface CoWriteApi {
   clearCredentials(): Promise<void>
   /** The languages to check spelling in, in every window; none turns checking off. */
   setSpellcheckLanguages(languages: readonly SpellcheckLanguage[]): Promise<void>
+  /** The color themes of the VS Code extensions on this machine. */
+  listInstalledThemes(): Promise<readonly InstalledTheme[]>
+  /** One of them as the text of a VS Code theme that needs no other file. Fails if it is gone. */
+  readInstalledTheme(id: string): Promise<string>
+  /** What this window shows where the page has not drawn yet. */
+  setBackground(color: string): Promise<void>
   /** Whether this window has a document to format, for the menus to offer it. */
   setFormatting(on: boolean): Promise<void>
   /** Returns an unsubscribe function. */

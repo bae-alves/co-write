@@ -6,6 +6,7 @@ import { assetIntents } from '@/features/assets/intent'
 import { useAssets } from '@/features/assets/model'
 import { diagramIntents } from '@/features/diagrams/intent'
 import { diagramKey, useDiagrams, type DiagramResult } from '@/features/diagrams/model'
+import { DEFAULT_THEME } from '@/kit/themes'
 import { useDocument } from '@/features/document/model'
 import { editorIntents } from '@/features/editor/intent'
 import { linkIntents } from '@/features/links/intent'
@@ -289,7 +290,10 @@ describe('PreviewView', () => {
   describe('diagrams', () => {
     const put = (source: string, result: DiagramResult) =>
       useDiagrams.setState({
-        state: { tag: 'ready', results: new Map([[diagramKey('mermaid', source), result]]) },
+        state: {
+          tag: 'ready',
+          results: new Map([[diagramKey('mermaid', source, DEFAULT_THEME), result]]),
+        },
       })
     const drawing = { url: 'data:a', width: 30, height: 20 }
     const markdown = '# Hi\n\n```mermaid\na\n```\n'

@@ -1,8 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { loadRemoteImages, loadServer, storeRemoteImages, storeServer } from './storage'
+import { loadRemoteImages, loadServer, storeRemoteImages, storeServer, usedBefore } from './storage'
 
 let dir: string
 let file: string
@@ -28,6 +28,25 @@ describe('remote images', () => {
       expect(await loadRemoteImages(file)).toBe(false)
     },
   )
+})
+
+describe('whether the app was used before', () => {
+  it('is not so on a new install, which has no folder or hardly anything in it', async () => {
+    expect(usedBefore(join(dir, 'missing'))).toBe(false)
+    expect(usedBefore(dir)).toBe(false)
+    await writeFile(join(dir, 'SingletonLock'), '') // there before the app gets to ask
+    expect(usedBefore(dir)).toBe(false)
+  })
+
+  it.each(['Dictionaries', 'doc-state'])('shows by the folder %s', async (name) => {
+    await mkdir(join(dir, name))
+    expect(usedBefore(dir)).toBe(true)
+  })
+
+  it.each(['recent.json', 'server.json'])('shows by the file %s', async (name) => {
+    await writeFile(join(dir, name), '{}')
+    expect(usedBefore(dir)).toBe(true)
+  })
 })
 
 describe('server', () => {

@@ -5,11 +5,13 @@ import { diagramIntents } from '@/features/diagrams/intent'
 import { localPath, useDocument } from '@/features/document/model'
 import { useProject } from '@/features/project/model'
 import { previewIntents } from '@/features/preview/intent'
+import { useSettings } from '@/features/settings/model'
 import { formatBytes } from '@/kit/bytes'
 import { remoteMessage } from '@/kit/errors'
 import { exportPage, partsOf } from '@/kit/export-page'
 import { resolveLink } from '@/kit/links'
 import { schedule, type Schedule } from '@/kit/schedule'
+import { themeCss, themeOf, type Theme } from '@/kit/themes'
 import css from '@/styles/export.css?inline'
 import { useExport } from './model'
 import { exportRepository, type ExportRepository } from './repository'
@@ -26,6 +28,7 @@ export interface ExportDeps {
   readonly model: typeof useExport
   readonly repository: ExportRepository
   readonly css: string
+  readonly theme: () => Theme
   readonly open: () => Open | null
   /** The open document, rendered; null if it has no pages. */
   readonly page: () => Promise<Root | null>
@@ -79,7 +82,7 @@ export function createExportIntents(deps: ExportDeps) {
     if (deps.open()?.session !== open.session) throw new Error('Another document was opened')
 
     // On the screen of whoever opens it a page looks as it does here; paper is white.
-    const theme = format === 'html' ? 'dark' : 'light'
+    const theme = format === 'html' ? deps.theme() : null
     const keyOf = (kind: string, source: string) => `${kind}\n${source}`
     const drawings = new Map(
       await Promise.all(
@@ -93,7 +96,7 @@ export function createExportIntents(deps: ExportDeps) {
     const title = open.path === null ? open.title : open.title.replace(/\.\w+$/, '')
     const html = exportPage(tree, {
       title,
-      css: deps.css,
+      css: theme ? `${deps.css}@media screen{${themeCss(theme)}}` : deps.css,
       image: (src) => images.get(src) ?? null,
       diagram: (kind, source) => drawings.get(keyOf(kind, source)) ?? null,
     })
@@ -135,6 +138,7 @@ export const exportIntents = createExportIntents({
   model: useExport,
   repository: exportRepository,
   css,
+  theme: () => themeOf(useSettings.getState().state.settings),
   open: openDocument,
   page: () => previewIntents.page(),
   draw: (kind, source, theme) => diagramIntents.draw(kind, source, theme),

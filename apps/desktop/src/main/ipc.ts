@@ -3,6 +3,7 @@ import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, basename, join } from 'node:path'
 import {
   AssetSchema,
+  BackgroundSchema,
   CredentialsSchema,
   DocRefSchema,
   DocStateSchema,
@@ -11,6 +12,7 @@ import {
   ExportTitleSchema,
   ExternalUrlSchema,
   FileContentSchema,
+  InstalledThemeIdSchema,
   IpcChannel,
   NonceSchema,
   ProviderIdSchema,
@@ -80,6 +82,7 @@ import {
   storeCredentials,
   type Cipher,
 } from './storage'
+import type { VsCodeThemes } from './vscode-themes'
 
 export class UntrustedSenderError extends Error {
   constructor(url: string) {
@@ -131,6 +134,7 @@ export interface IpcDeps {
     purpose: 'import' | 'export',
   ) => Promise<string | null>
   readonly recent: RecentFolders
+  readonly themes: VsCodeThemes
   /** Origin of the renderer page: the dev server, or `app://co-write`. */
   readonly appOrigin: string
   readonly userDataDir: string
@@ -515,6 +519,16 @@ export function registerIpc(deps: IpcDeps): {
     IpcChannel.setSpellcheckLanguages,
     z.tuple([SpellcheckLanguagesSchema]),
     async (_event, [languages]) => deps.setSpellcheckLanguages(languages),
+  )
+
+  handle(IpcChannel.listInstalledThemes, NoArgs, async () => deps.themes.list())
+
+  handle(IpcChannel.readInstalledTheme, z.tuple([InstalledThemeIdSchema]), async (_event, [id]) =>
+    deps.themes.read(id),
+  )
+
+  handle(IpcChannel.setBackground, z.tuple([BackgroundSchema]), async (event, [color]) =>
+    deps.windowFor(event.sender)?.setBackgroundColor(color),
   )
 
   handle(IpcChannel.setFormatting, z.tuple([z.boolean()]), async (event, [on]) =>

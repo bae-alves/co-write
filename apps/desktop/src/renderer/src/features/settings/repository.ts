@@ -1,6 +1,6 @@
-import type { SpellcheckLanguage } from '@co-write/shared'
+import type { InstalledTheme, SpellcheckLanguage } from '@co-write/shared'
 import type { Settings } from '@/kit/settings'
-import { desktopApi } from '@/server/repository'
+import { desktopApi, requireApi } from '@/server/repository'
 
 export interface SettingsRepository {
   /** Whatever was stored last, unchecked; null if nothing (readable) was. */
@@ -12,6 +12,14 @@ export interface SettingsRepository {
   checkSpelling(languages: readonly SpellcheckLanguage[]): void
   /** Main decides what pages may load. It reloads every window if this changes. */
   allowRemoteImages(allowed: boolean): void
+  /** Whether co-write has been used on this machine before this start. */
+  usedBefore(): boolean
+  /** What the window shows where the page has not drawn yet, as while it is resized. */
+  setBackground(color: string): void
+  /** The color themes of the VS Code extensions on this machine. */
+  installedThemes(): Promise<readonly InstalledTheme[]>
+  /** One of them, as the text of a theme file. */
+  readInstalledTheme(id: string): Promise<string>
 }
 
 const KEY = 'co-write.settings'
@@ -50,6 +58,14 @@ export function createSettingsRepository(storage: Storage | undefined): Settings
       void desktopApi()
         ?.setRemoteImages(allowed)
         .catch(() => {}),
+    usedBefore: () => desktopApi()?.usedBefore ?? false,
+    setBackground: (color) =>
+      void desktopApi()
+        ?.setBackground(color)
+        .catch(() => {}),
+    installedThemes: async () => (await desktopApi()?.listInstalledThemes()) ?? [],
+    readInstalledTheme: async (id) =>
+      requireApi('Only the desktop app reads themes').readInstalledTheme(id),
   }
 }
 

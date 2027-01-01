@@ -1,6 +1,6 @@
 /*
- * All the styles of an exported page, which holds them as text. It looks like the preview; on paper
- * it is dark on light, and laid out for that.
+ * All the styles of an exported page, which holds them as text. On a screen it looks like the preview,
+ * for which the theme is added to these; on paper it is dark on light, and laid out for that.
  */
 @layer theme, base, components;
 @import 'tailwindcss/theme.css' layer(theme);
@@ -50,6 +50,11 @@ math * {
     --syntax-variable: #22707d;
     --syntax-constant: #6b46a3;
     --syntax-inserted: #22702f;
+
+    --markup-heading: #a02c5c;
+    --markup-strong: #a02c5c;
+    --markup-emphasis: #6b46a3;
+    --markup-code: #87590a;
   }
   .prose-wolfrose {
     max-width: none;

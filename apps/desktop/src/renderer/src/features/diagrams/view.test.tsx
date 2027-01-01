@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSettings } from '@/features/settings/model'
+import { DEFAULT_SETTINGS } from '@/kit/settings'
+import { PRESETS, type Theme } from '@/kit/themes'
 import { diagramIntents } from './intent'
 import { diagramKey, useDiagrams, type DiagramResult } from './model'
 import { DiagramView, OpenDiagram } from './view'
@@ -15,10 +18,11 @@ const drawn = (name: string): DiagramResult => ({
   drawing: { url: `data:${name}`, width: 300, height: 200 },
 })
 const failed = (reason: string): DiagramResult => ({ status: 'failed', reason })
-const put = (source: string, result: DiagramResult) =>
+const [dark, light] = PRESETS as [Theme, Theme]
+const put = (source: string, result: DiagramResult, theme = dark) =>
   act(() => {
     const results = new Map(useDiagrams.getState().state.results)
-    results.set(diagramKey('mermaid', source), result)
+    results.set(diagramKey('mermaid', source, theme.id), result)
     useDiagrams.getState().go({ tag: 'ready', results })
   })
 
@@ -55,6 +59,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   useDiagrams.setState(useDiagrams.getInitialState(), true)
+  useSettings.setState(useSettings.getInitialState(), true)
 })
 
 describe('DiagramView', () => {
@@ -63,7 +68,7 @@ describe('DiagramView', () => {
     expect(diagramIntents.request).not.toHaveBeenCalled()
     expect(screen.getByText('Drawing…')).toBeTruthy()
     near()
-    expect(diagramIntents.request).toHaveBeenCalledExactlyOnceWith('mermaid', 'a', false)
+    expect(diagramIntents.request).toHaveBeenCalledExactlyOnceWith('mermaid', 'a', dark, false)
     put('a', drawn('a'))
     expect(image()).toBe('data:a')
     expect(screen.queryByText('Drawing…')).toBeNull()
@@ -85,7 +90,7 @@ describe('DiagramView', () => {
     near()
     put('a', drawn('a'))
     rerender(view('ab'))
-    expect(diagramIntents.request).toHaveBeenLastCalledWith('mermaid', 'ab', true)
+    expect(diagramIntents.request).toHaveBeenLastCalledWith('mermaid', 'ab', dark, true)
     expect(release).toHaveBeenCalledOnce()
     expect(image()).toBe('data:a')
     put('ab', failed('Line 1: oops'))
@@ -97,6 +102,19 @@ describe('DiagramView', () => {
     put('abc', drawn('abc'))
     expect(screen.queryByRole('status')).toBeNull()
     expect(image()).toBe('data:abc')
+  })
+
+  it('is drawn again at once for another theme, and stays as it was until then', () => {
+    render(view('a'))
+    near()
+    put('a', drawn('dark'))
+    const settings = { ...DEFAULT_SETTINGS, theme: light.id }
+    act(() => useSettings.getState().go({ tag: 'ready', settings }))
+    expect(diagramIntents.request).toHaveBeenLastCalledWith('mermaid', 'a', light, false)
+    expect(release).toHaveBeenCalledOnce()
+    expect(image()).toBe('data:dark')
+    put('a', drawn('light'), light)
+    expect(image()).toBe('data:light')
   })
 
   it('has only the message if there never was a drawing', () => {
@@ -157,7 +175,7 @@ describe('an opened diagram file', () => {
 
   it('is drawn at once and follows its text', () => {
     const { rerender, container } = render(file('a'))
-    expect(diagramIntents.request).toHaveBeenCalledExactlyOnceWith('mermaid', 'a', false)
+    expect(diagramIntents.request).toHaveBeenCalledExactlyOnceWith('mermaid', 'a', dark, false)
     expect(container.textContent).toBe('')
     put('a', drawn('a'))
     expect(image()).toBe('data:a')

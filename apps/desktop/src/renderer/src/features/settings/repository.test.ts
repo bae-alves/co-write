@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '@/kit/settings'
 import { createSettingsRepository } from './repository'
 
@@ -15,6 +15,7 @@ const fromOtherWindow = (key: string | null, newValue: string | null) =>
   window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
 
 beforeEach(() => saved.clear())
+afterEach(() => void Reflect.deleteProperty(window, 'api'))
 
 describe('settings repository', () => {
   it('returns what was stored', () => {
@@ -59,5 +60,29 @@ describe('settings repository', () => {
     stop()
     fromOtherWindow(KEY, '{}')
     expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks main about the machine', async () => {
+    const api = {
+      usedBefore: true,
+      setBackground: vi.fn(async () => {}),
+      listInstalledThemes: vi.fn(async () => [{ id: 'a', name: 'A' }]),
+      readInstalledTheme: vi.fn(async (id: string) => `theme ${id}`),
+    }
+    Object.assign(window, { api })
+    const repository = createSettingsRepository(storage)
+    expect(repository.usedBefore()).toBe(true)
+    repository.setBackground('#ffffff')
+    expect(api.setBackground).toHaveBeenCalledExactlyOnceWith('#ffffff')
+    expect(await repository.installedThemes()).toEqual([{ id: 'a', name: 'A' }])
+    expect(await repository.readInstalledTheme('a')).toBe('theme a')
+  })
+
+  it('does without main', async () => {
+    const repository = createSettingsRepository(storage)
+    expect(repository.usedBefore()).toBe(false)
+    expect(() => repository.setBackground('#ffffff')).not.toThrow()
+    expect(await repository.installedThemes()).toEqual([])
+    await expect(repository.readInstalledTheme('a')).rejects.toThrow()
   })
 })
